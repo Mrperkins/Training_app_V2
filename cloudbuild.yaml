@@ -112,41 +112,39 @@ steps:
         DATABASE_URL="$$TCP_URL" npm run db:push
         kill $$PROXY_PID || true
 
-  # 4. Deploy revision with no traffic
+  # 4. Deploy revision (--no-traffic skipped on first deploy when service does not exist yet)
   - id: deploy-norush
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     waitFor: ["migrate"]
-    entrypoint: gcloud
+    entrypoint: bash
     args:
-      - run
-      - deploy
-      - "${_SERVICE}"
-      - --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${SHORT_SHA}
-      - --region=${_REGION}
-      - --platform=managed
-      - --service-account=${_RUN_SERVICE_ACCOUNT}
-      - --add-cloudsql-instances=${_CLOUD_SQL_INSTANCE}
-      - --vpc-connector=${_VPC_CONNECTOR}
-      - --vpc-egress=private-ranges-only
-      - --allow-unauthenticated
-      - --no-traffic
-      - --tag=candidate-${SHORT_SHA}
-      - --port=8080
-      - --cpu=2
-      - --memory=2Gi
-      - --concurrency=80
-      - --min-instances=1
-      - --max-instances=10
-      - --timeout=300
-      # @google-cloud/storage is in dependencies, so the gcs driver
-      # is safe to enable. Lab-report uploads + reads round-trip through
-      # the bucket end-to-end. Other multer endpoints still write data
-      # URIs (see deploy/gcp/README.md → "Scope of upload backend
-      # changes") — they're harmless under the gcs driver because they
-      # never call putObject(), they just persist to Postgres directly.
-      - --set-env-vars=NODE_ENV=production,CLOUD_SQL_INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_INSTANCE},OBJECT_STORAGE_DRIVER=gcs,GCS_BUCKET=${_GCS_BUCKET}
-      - --update-secrets=DATABASE_URL=SM_DATABASE_URL:latest,SESSION_SECRET=SM_SESSION_SECRET:latest,STRIPE_SECRET_KEY=SM_STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=SM_STRIPE_WEBHOOK_SECRET:latest,AI_INTEGRATIONS_OPENAI_API_KEY=SM_OPENAI_API_KEY:latest,AI_INTEGRATIONS_ANTHROPIC_API_KEY=SM_ANTHROPIC_API_KEY:latest,RESEND_API_KEY=SM_RESEND_API_KEY:latest
-
+      - -ceu
+      - |
+        if gcloud run services describe ${_SERVICE} --region=${_REGION} --project=${PROJECT_ID} >/dev/null 2>&1; then
+          TRAFFIC_FLAG="--no-traffic"
+        else
+          TRAFFIC_FLAG=""
+        fi
+        gcloud run deploy ${_SERVICE} \
+          --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${SHORT_SHA} \
+          --region=${_REGION} \
+          --platform=managed \
+          --service-account=${_RUN_SERVICE_ACCOUNT} \
+          --add-cloudsql-instances=${_CLOUD_SQL_INSTANCE} \
+          --vpc-connector=${_VPC_CONNECTOR} \
+          --vpc-egress=private-ranges-only \
+          --allow-unauthenticated \
+          ${TRAFFIC_FLAG} \
+          --tag=candidate-${SHORT_SHA} \
+          --port=8080 \
+          --cpu=2 \
+          --memory=2Gi \
+          --concurrency=80 \
+          --min-instances=1 \
+          --max-instances=10 \
+          --timeout=300 \
+          --set-env-vars=NODE_ENV=production,CLOUD_SQL_INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_INSTANCE},OBJECT_STORAGE_DRIVER=gcs,GCS_BUCKET=${_GCS_BUCKET} \
+          --update-secrets=DATABASE_URL=SM_DATABASE_URL:latest,SESSION_SECRET=SM_SESSION_SECRET:latest,STRIPE_SECRET_KEY=SM_STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=SM_STRIPE_WEBHOOK_SECRET:latest,AI_INTEGRATIONS_OPENAI_API_KEY=SM_OPENAI_API_KEY:latest,AI_INTEGRATIONS_ANTHROPIC_API_KEY=SM_ANTHROPIC_API_KEY:latest,RESEND_API_KEY=SM_RESEND_API_KEY:latest
   # 5. Smoke test
   - id: smoke
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
