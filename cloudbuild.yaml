@@ -105,7 +105,7 @@ steps:
         SOCK_URL="$$DATABASE_URL"
         CREDS="$${SOCK_URL#postgresql://}"          # USER:PASS@/DB?host=...
         USERPASS="$${CREDS%%@*}"                    # USER:PASS
-        DBPART="$${CREDS#*@/}"                      # DB?host=...
+        DBPART="$${CREDS#*@*/}"                      # DB?host=...
         DBNAME="$${DBPART%%\?*}"                    # DB
         TCP_URL="postgresql://$${USERPASS}@127.0.0.1:5432/$${DBNAME}"
                 npm install --no-audit --no-fund
@@ -143,7 +143,9 @@ steps:
           --timeout=300 \
           --set-env-vars=NODE_ENV=production,CLOUD_SQL_INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_INSTANCE},OBJECT_STORAGE_DRIVER=gcs \
           --update-secrets=DATABASE_URL=SM_DATABASE_URL:latest,SESSION_SECRET=SM_SESSION_SECRET:latest,STRIPE_SECRET_KEY=SM_STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=SM_STRIPE_WEBHOOK_SECRET:latest,AI_INTEGRATIONS_OPENAI_API_KEY=SM_OPENAI_API_KEY:latest,AI_INTEGRATIONS_ANTHROPIC_API_KEY=SM_ANTHROPIC_API_KEY:latest,RESEND_API_KEY=SM_RESEND_API_KEY:latest,GOOGLE_CLIENT_ID=GOOGLE_CLIENT_ID:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest,FITBIT_CLIENT_ID=SM_FITBIT_CLIENT_ID:latest,FITBIT_CLIENT_SECRET=SM_FITBIT_CLIENT_SECRET:latest,GCS_BUCKET=SM_GCS_BUCKET:latest
-  # 5. Smoke test
+  # 5. Smoke test. Derives the candidate URL from the service main URL.
+  # Tagged URLs are always: https://TAG---SERVICE_DOMAIN — no gcloud
+  # projection filter needed (gcloud filter syntax != JMESPath).
   - id: smoke
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     waitFor: ["deploy-norush"]
@@ -151,8 +153,10 @@ steps:
     args:
       - -ceu
       - |
-        URL=$$(gcloud run services describe ${_SERVICE} --region=${_REGION} --format='value(status.traffic[?tag=candidate-${SHORT_SHA}].url)' | head -n1)
-        if [ -z "$$URL" ]; then echo "Could not resolve candidate URL"; exit 1; fi
+        SVC_URL=$$(gcloud run services describe ${_SERVICE} --region=${_REGION} --project=${PROJECT_ID} --format='value(status.address.url)')
+        if [ -z "$$SVC_URL" ]; then echo "Could not get service URL"; exit 1; fi
+        HOST="$${SVC_URL#https://}"
+        URL="https://candidate-${SHORT_SHA}---$${HOST}"
         echo "Smoke testing $$URL/healthz"
         for i in $$(seq 1 10); do
           STATUS=$$(curl -s -o /dev/null -w '%{http_code}' "$$URL/healthz" || echo 000)
@@ -161,7 +165,7 @@ steps:
         done
         echo "healthz failed after 10 tries"; exit 1
 
-  # 6. Promote
+# 6. Promote
   - id: promote
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     waitFor: ["smoke"]
