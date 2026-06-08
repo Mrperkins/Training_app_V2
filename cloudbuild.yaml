@@ -63,8 +63,10 @@ steps:
       - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}
 
   # 3 — Run DB migrations via Cloud SQL Auth Proxy.
+  #     Uses node:20-slim so npm/npx/drizzle-kit are available.
+  #     Cloud SQL Auth Proxy v2 is a static binary — no gcloud needed.
   - id: migrate
-    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    name: node:20-slim
     waitFor: ["push"]
     entrypoint: bash
     secretEnv:
