@@ -163,6 +163,17 @@ export async function setupAuth(app: Express) {
     return;
   }
 
+  // Replit OIDC requires REPL_ID (set automatically on Replit).
+  // On Cloud Run and other non-Replit hosts REPL_ID is absent; skip
+  // Replit OIDC entirely — local auth and Google OAuth are already active.
+  if (!process.env.REPL_ID) {
+    console.warn("[auth] REPL_ID not set — Replit OIDC disabled. Local/Google auth active.");
+    app.get("/api/logout", (req, res) => {
+      req.logout(() => res.redirect("/"));
+    });
+    return;
+  }
+
   const config = await getOidcConfig();
 
   const verify: VerifyFunction = async (
