@@ -10,7 +10,12 @@ npm-debug.log*
 .DS_Store
 .vscode
 .idea
-attached_assets
+# Exclude the 122MB of attached_assets from the build context, but keep the
+# one image the client bundles (client/src/components/landing/PhoneFrame.tsx
+# imports @assets/iphone_mockup.png). Excluding the dir contents (not the dir
+# itself) so the re-include exception below is honored by Docker/BuildKit.
+attached_assets/*
+!attached_assets/iphone_mockup.png
 screenshots
 local-uploads
 tmp
