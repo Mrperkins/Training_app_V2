@@ -144,13 +144,32 @@ steps:
                  STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY \
                  ANTHROPIC_API_KEY OPENAI_API_KEY MAGIC_LINK_SECRET \
                  TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN \
-                 VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY; do
+                 VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY \
+                 STRIPE_COUPON_AFFILIATE STRIPE_RETENTION_COUPON \
+                 STRIPE_PRICE_ATHLETE_STARTER_MONTHLY STRIPE_PRICE_ATHLETE_STARTER_YEARLY \
+                 STRIPE_PRICE_ATHLETE_PRO_MONTHLY STRIPE_PRICE_ATHLETE_PRO_YEARLY \
+                 STRIPE_PRICE_ATHLETE_ELITE_MONTHLY STRIPE_PRICE_ATHLETE_ELITE_YEARLY \
+                 STRIPE_PRICE_ATHLETE_LIFETIME \
+                 STRIPE_PRICE_COACH_SOLO_MONTHLY STRIPE_PRICE_COACH_SOLO_YEARLY \
+                 STRIPE_PRICE_COACH_STUDIO_MONTHLY STRIPE_PRICE_COACH_STUDIO_YEARLY \
+                 STRIPE_PRICE_COACH_PRO_MONTHLY STRIPE_PRICE_COACH_PRO_YEARLY \
+                 STRIPE_PRICE_COACH_AGENCY_MONTHLY STRIPE_PRICE_COACH_AGENCY_YEARLY \
+                 STRIPE_PRICE_COACH_SOLO_OVERAGE_METER STRIPE_PRICE_COACH_STUDIO_OVERAGE_METER \
+                 STRIPE_PRICE_COACH_PRO_OVERAGE_METER STRIPE_PRICE_COACH_AGENCY_OVERAGE_METER; do
           if gcloud secrets describe "$$S" --project=${PROJECT_ID} >/dev/null 2>&1; then
             SECRETS="$$SECRETS,$$S=$$S:latest"
           else
             echo "NOTE: secret $$S not found in Secret Manager — deploying without it"
           fi
         done
+        # Some modules read the Replit-injected AI_INTEGRATIONS_* names with no
+        # fallback (audio/image/chat clients) — alias them to the same secrets.
+        if gcloud secrets describe OPENAI_API_KEY --project=${PROJECT_ID} >/dev/null 2>&1; then
+          SECRETS="$$SECRETS,AI_INTEGRATIONS_OPENAI_API_KEY=OPENAI_API_KEY:latest"
+        fi
+        if gcloud secrets describe ANTHROPIC_API_KEY --project=${PROJECT_ID} >/dev/null 2>&1; then
+          SECRETS="$$SECRETS,AI_INTEGRATIONS_ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest"
+        fi
         echo "Wiring secrets: $$SECRETS"
         gcloud run deploy ${_SERVICE} \
           --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${SHORT_SHA} \
