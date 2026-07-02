@@ -4,6 +4,7 @@
  * Passport strategies for Google OAuth and local email/password auth.
  */
 
+import { randomBytes } from "crypto";
 import { Strategy as LocalStrategy } from "passport-local";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 
@@ -41,7 +42,14 @@ export const DEV_USER = {
 
 export function getSession() {
   if (!process.env.SESSION_SECRET) {
-    throw new Error("SESSION_SECRET environment variable is required");
+    if (!IS_DEV) {
+      throw new Error("SESSION_SECRET environment variable is required");
+    }
+    // Dev-only convenience: sessions won't survive restarts, but the app
+    // boots instead of failing readiness forever. Prod still fails fast
+    // (here and in server/index.ts).
+    console.warn("[auth] SESSION_SECRET not set — using a random dev-only session secret");
+    process.env.SESSION_SECRET = randomBytes(32).toString("hex");
   }
   const sessionTtl = 7 * 24 * 60 * 60 * 1000;
   const pgStore = connectPg(session);
@@ -155,8 +163,13 @@ export const isAuthenticated: RequestHandler = (req, res, next) => {
     return res.status(401).json({ message: "Unauthorized" });
   }
 
-  // Local and Google auth users have no token expiry — pass through directly
-  if (user.authMethod === "local" || user.authMethod === "google") {
+  // Sessions created by our own login paths carry an authMethod tag; none
+  // of them have refreshable token expiry, so pass through directly.
+  if (
+    user.authMethod === "local" ||
+    user.authMethod === "google" ||
+    user.authMethod === "magic-link"
+  ) {
     return next();
   }
 

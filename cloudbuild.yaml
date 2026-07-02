@@ -136,6 +136,9 @@ steps:
         # The rest are optional integrations — wired automatically IF the
         # secret exists in Secret Manager, skipped otherwise, so a missing
         # optional secret can't abort the deploy.
+        # One Secret Manager list call instead of ~30 sequential describes.
+        EXISTING_SECRETS=$$(gcloud secrets list --project=${PROJECT_ID} --format='value(name)')
+        have_secret() { printf '%s\n' "$$EXISTING_SECRETS" | grep -qx "$$1"; }
         SECRETS="DATABASE_URL=DATABASE_URL:latest"
         for S in SESSION_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
                  STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY \
@@ -153,7 +156,7 @@ steps:
                  STRIPE_PRICE_COACH_AGENCY_MONTHLY STRIPE_PRICE_COACH_AGENCY_YEARLY \
                  STRIPE_PRICE_COACH_SOLO_OVERAGE_METER STRIPE_PRICE_COACH_STUDIO_OVERAGE_METER \
                  STRIPE_PRICE_COACH_PRO_OVERAGE_METER STRIPE_PRICE_COACH_AGENCY_OVERAGE_METER; do
-          if gcloud secrets describe "$$S" --project=${PROJECT_ID} >/dev/null 2>&1; then
+          if have_secret "$$S"; then
             SECRETS="$$SECRETS,$$S=$$S:latest"
           else
             echo "NOTE: secret $$S not found in Secret Manager — deploying without it"
@@ -161,13 +164,19 @@ steps:
         done
         # Some modules read the Replit-injected AI_INTEGRATIONS_* names with no
         # fallback (audio/image/chat clients) — alias them to the same secrets.
-        if gcloud secrets describe OPENAI_API_KEY --project=${PROJECT_ID} >/dev/null 2>&1; then
+        if have_secret OPENAI_API_KEY; then
           SECRETS="$$SECRETS,AI_INTEGRATIONS_OPENAI_API_KEY=OPENAI_API_KEY:latest"
         fi
-        if gcloud secrets describe ANTHROPIC_API_KEY --project=${PROJECT_ID} >/dev/null 2>&1; then
+        if have_secret ANTHROPIC_API_KEY; then
           SECRETS="$$SECRETS,AI_INTEGRATIONS_ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest"
         fi
         echo "Wiring secrets: $$SECRETS"
+        # GCS object storage: only wire the driver when a bucket is configured
+        # (empty GCS_BUCKET with driver=gcs would break uploads at runtime).
+        ENVVARS="NODE_ENV=production,CLOUD_SQL_INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_INSTANCE}"
+        if [ -n "${_GCS_BUCKET}" ]; then
+          ENVVARS="$$ENVVARS,OBJECT_STORAGE_DRIVER=gcs,GCS_BUCKET=${_GCS_BUCKET}"
+        fi
         gcloud run deploy ${_SERVICE} \
           --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${SHORT_SHA} \
           --region=${_REGION} \
@@ -178,7 +187,7 @@ steps:
           --add-cloudsql-instances=${_CLOUD_SQL_INSTANCE} \
           --allow-unauthenticated \
           --port=8080 \
-          --set-env-vars=NODE_ENV=production,CLOUD_SQL_INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_INSTANCE} \
+          --set-env-vars="$$ENVVARS" \
           --update-secrets="$$SECRETS" \
           --min-instances=1
 

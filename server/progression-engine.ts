@@ -529,7 +529,18 @@ export async function scanRoster(coachUserId: string): Promise<number> {
   let emitted = 0;
   for (const c of clients) {
     try {
-      emitted += await evaluateClient(coachUserId, c.clientUserId);
+      // Build the shared context so the readiness/pain/cycle gates inside
+      // evaluateClient actually fire; without it they default to "green"
+      // and the safety gating is dead code. Context failure degrades to an
+      // ungated evaluation rather than skipping the client.
+      let ctxHint: ProgressionCtxHint | undefined;
+      try {
+        const { buildUserContext } = await import("./user-context");
+        ctxHint = await buildUserContext(c.clientUserId);
+      } catch (ctxErr) {
+        console.warn(`[progression] context build failed for ${c.clientUserId}:`, (ctxErr as Error).message);
+      }
+      emitted += await evaluateClient(coachUserId, c.clientUserId, ctxHint);
     } catch (err) {
       console.error(`[progression] Failed for client ${c.clientUserId}:`, (err as Error).message);
     }

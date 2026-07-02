@@ -19256,6 +19256,9 @@ async function registerImportRoutes(app: Express): Promise<void> {
               exp: Math.floor((Date.now() + 30 * 24 * 60 * 60 * 1000) / 1000),
             },
             expires_at: Math.floor((Date.now() + 30 * 24 * 60 * 60 * 1000) / 1000),
+            // isAuthenticated only passes sessions with a known authMethod —
+            // without this, magic-link users are 401'd on every request.
+            authMethod: "magic-link",
           };
           (req as unknown as { login: (u: unknown, cb: (err?: Error | null) => void) => void })
             .login(sessionUser, (err) => err ? reject(err) : resolve());

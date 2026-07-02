@@ -110,10 +110,12 @@ export async function buildUserContext(
 
   // ── Wave 2: depends on Wave 1 ────────────────────────────────────────────
 
-  // Cycle phase (opt-in gate)
+  // Cycle phase (opt-in gate). Opt-in is the explicit user signal; exclude
+  // only explicit male profiles so athletes with sex unset/other who opted in
+  // keep the feature (pre-refactor behavior gated on opt-in alone).
   let cyclePhase: UserContext["cyclePhase"] = null;
   let lutealSymptomSeverity: number | null = null;
-  if (profile?.cycleTrackingOptIn && profile?.sex === "female" && periodStart?.periodStartDate) {
+  if (profile?.cycleTrackingOptIn && profile?.sex !== "male" && periodStart?.periodStartDate) {
     const result = computeCyclePhase({
       periodStartDate: periodStart.periodStartDate,
       cycleLengthDays: periodStart.cycleLengthDays ?? null,
@@ -140,7 +142,15 @@ export async function buildUserContext(
   let readinessScore: number | null = null;
   if (includeReadiness) {
     try {
-      readiness = await computeReadinessForUser(userId, asOf);
+      // Pass the already-fetched context so the engine's pain/cycle/stimulant
+      // modifiers fire (and it skips re-fetching what Wave 1 loaded).
+      readiness = await computeReadinessForUser(userId, asOf, {
+        recentPainReports,
+        cyclePhase,
+        lutealSymptomSeverity,
+        recentSupplementLogs,
+        activeSupplements,
+      });
       readinessScore = verdictToScore(readiness.verdict);
     } catch {
       // leave null — insufficient data is expected for new users

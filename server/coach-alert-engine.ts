@@ -531,7 +531,9 @@ async function ruleShiftAdaptation(clientUserId: string): Promise<RuleResult | n
 
 async function ruleCyclePhaseLoad(clientUserId: string): Promise<RuleResult | null> {
   const profile = await storage.getUserProfile(clientUserId);
-  if (!profile?.cycleTrackingOptIn || profile?.sex !== "female") return null;
+  // Match buildUserContext's gate: opt-in is the signal; exclude only
+  // explicit male profiles so opted-in athletes with sex unset keep it.
+  if (!profile?.cycleTrackingOptIn || profile?.sex === "male") return null;
   const [latestCycle, periodStart] = await Promise.all([
     storage.getLatestMenstrualCycleLog(clientUserId),
     storage.getLatestMenstrualPeriodStart(clientUserId),
