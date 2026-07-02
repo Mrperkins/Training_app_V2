@@ -18,8 +18,13 @@ substitutions:
   _VPC_CONNECTOR: ""
   _GCS_BUCKET: ""
 
+# Global build timeout — the default (10m) is too tight for a full docker
+# build + npm install in the migrate step on the default worker.
+timeout: 1800s
+
 options:
   logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
 
 steps:
   # 0 — Ensure Artifact Registry Docker repo exists (idempotent).
@@ -86,7 +91,19 @@ steps:
           "${_CLOUD_SQL_INSTANCE}" &
         PROXY_PID=$$!
         # Wait for the proxy to accept connections before migrating.
-        for i in $$(seq 1 30); do (echo > /dev/tcp/127.0.0.1/5432) >/dev/null 2>&1 && break || sleep 1; done
+        PROXY_UP=0
+        for i in $$(seq 1 30); do (echo > /dev/tcp/127.0.0.1/5432) >/dev/null 2>&1 && PROXY_UP=1 && break || sleep 1; done
+        if [ "$$PROXY_UP" != "1" ]; then
+          echo "ERROR: Cloud SQL proxy never accepted connections. Check that the"
+          echo "Cloud Build service account has roles/cloudsql.client on ${_CLOUD_SQL_INSTANCE}."
+          exit 1
+        fi
+        # DATABASE_URL must be socket-form (postgresql://USER:PASS@/DB?host=/cloudsql/...).
+        # A TCP-form secret would silently parse into a garbage URL below, so fail loud.
+        case "$$DATABASE_URL" in
+          postgresql://*@/*) ;;
+          *) echo "ERROR: DATABASE_URL secret is not socket-form (expected postgresql://USER:PASS@/DB?host=/cloudsql/INSTANCE)"; exit 1 ;;
+        esac
         # Rewrite socket-form DATABASE_URL to a TCP URL on the local proxy.
         CREDS="$${DATABASE_URL#postgresql://}"   # USER:PASS@/DB?host=...
         USERPASS="$${CREDS%%@*}"                 # USER:PASS
@@ -95,7 +112,9 @@ steps:
         TCP_URL="postgresql://$${USERPASS}@127.0.0.1:5432/$${DBNAME}"
         cd /workspace
         npm install
-        DATABASE_URL="$$TCP_URL" ./node_modules/.bin/drizzle-kit push
+        # --force: drizzle-kit prompts interactively on ambiguous diffs; there is
+        # no TTY here, so an un-forced push can hang until the build times out.
+        DATABASE_URL="$$TCP_URL" ./node_modules/.bin/drizzle-kit push --force
         kill $$PROXY_PID 2>/dev/null || true
 
   # 4 — Deploy new revision with --no-traffic so smoke test runs first.
@@ -111,10 +130,25 @@ steps:
         # CLOUD_SQL_INSTANCE_CONNECTION_NAME (server/db.ts). Without it the
         # revision boots but /healthz (SELECT 1) fails the smoke test, so the
         # candidate is never promoted — the live URL keeps the old revision.
-        # Only DATABASE_URL is required at boot; SESSION_SECRET / STRIPE_SECRET_KEY
-        # are optional (the app has fallbacks). Add them to --update-secrets
-        # once their Secret Manager versions exist:
-        #   ...,SESSION_SECRET=SESSION_SECRET:latest,STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest
+        #
+        # Secrets: DATABASE_URL and SESSION_SECRET are required for a working
+        # app (the server refuses readiness without SESSION_SECRET in prod).
+        # The rest are optional integrations — wired automatically IF the
+        # secret exists in Secret Manager, skipped otherwise, so a missing
+        # optional secret can't abort the deploy.
+        SECRETS="DATABASE_URL=DATABASE_URL:latest"
+        for S in SESSION_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
+                 STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET RESEND_API_KEY \
+                 ANTHROPIC_API_KEY OPENAI_API_KEY MAGIC_LINK_SECRET \
+                 TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN \
+                 VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY; do
+          if gcloud secrets describe "$$S" --project=${PROJECT_ID} >/dev/null 2>&1; then
+            SECRETS="$$SECRETS,$$S=$$S:latest"
+          else
+            echo "NOTE: secret $$S not found in Secret Manager — deploying without it"
+          fi
+        done
+        echo "Wiring secrets: $$SECRETS"
         gcloud run deploy ${_SERVICE} \
           --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${SHORT_SHA} \
           --region=${_REGION} \
@@ -126,7 +160,7 @@ steps:
           --allow-unauthenticated \
           --port=8080 \
           --set-env-vars=NODE_ENV=production,CLOUD_SQL_INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_INSTANCE} \
-          --update-secrets=DATABASE_URL=DATABASE_URL:latest \
+          --update-secrets="$$SECRETS" \
           --min-instances=1
 
   # 5 — Smoke test /healthz on the candidate revision.
@@ -146,14 +180,28 @@ steps:
         if [ -z "$$SVC_URL" ]; then echo "ERROR: Could not get service URL"; exit 1; fi
         HOST="$${SVC_URL#https://}"
         URL="https://candidate-${SHORT_SHA}---$$HOST"
-        echo "Smoke testing $$URL/healthz (up to 20 attempts x 10s)"
-        for i in $$(seq 1 20); do
-          STATUS=$$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$$URL/healthz" || echo 000)
-          echo "Attempt $$i/20: HTTP $$STATUS"
-          if [ "$$STATUS" = "200" ]; then echo "healthz OK — smoke test passed"; exit 0; fi
-          sleep 10
-        done
-        echo "ERROR: healthz did not return 200 after 20 attempts"; exit 1
+
+        probe() {
+          # probe <path> <expected-status> <label> — retries up to 20x10s.
+          for i in $$(seq 1 20); do
+            STATUS=$$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$$URL$$1" || echo 000)
+            echo "$$3 attempt $$i/20: HTTP $$STATUS (want $$2)"
+            if [ "$$STATUS" = "$$2" ]; then return 0; fi
+            sleep 10
+          done
+          echo "ERROR: $$3 ($$URL$$1) never returned $$2"
+          return 1
+        }
+
+        # 1. Liveness: process up + DB reachable.
+        probe /healthz 200 healthz
+        # 2. Readiness: migrations/seed/route registration completed.
+        probe /readyz 200 readyz
+        # 3. Session-backed route answers 401 (not 500) — catches a revision
+        #    whose session layer is broken (e.g. missing SESSION_SECRET),
+        #    which /healthz alone would happily wave through.
+        probe /api/auth/user 401 auth-check
+        echo "smoke test passed — healthz, readyz, and auth-check all OK"
 
   # 6 — Promote candidate revision to 100% traffic.
   - id: promote

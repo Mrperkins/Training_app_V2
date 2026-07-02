@@ -76,13 +76,16 @@ app.use((req, res, next) => {
 });
 
 (async () => {
-  // Cloud Run health checks (task #439). Mounted BEFORE registerRoutes so
-  // they keep responding even while the heavy boot path (migrations,
-  // seed, scheduler bootstrap) is still running. Both endpoints do a
-  // bounded DB ping with a 1.5s deadline — fast enough that liveness
-  // probes don't stall behind a slow query, but real enough to catch
-  // a Cloud SQL outage. /readyz is a documented alias for /healthz so
-  // existing infra (k8s-style probes, smoke tests) keeps working.
+  // Boot state machine: the port is bound BEFORE the heavy boot path
+  // (migrations, seed, route registration) runs, so Cloud Run's startup
+  // probe and the Cloud Build smoke test can reach the process while it
+  // boots. /healthz = liveness (process up + DB reachable). /readyz =
+  // readiness (boot complete + DB reachable) — stays 503 until the boot
+  // path finishes, and permanently 503 if boot failed, so the deploy
+  // pipeline never promotes a revision that can't actually serve.
+  let bootState: "booting" | "ready" | "failed" = "booting";
+  let bootErrorMessage: string | null = null;
+
   const dbHealthCheck = async (res: Response) => {
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -100,41 +103,28 @@ app.use((req, res, next) => {
     }
   };
   app.get("/healthz", (_req, res) => { void dbHealthCheck(res); });
-  app.get("/readyz", (_req, res) => { void dbHealthCheck(res); });
-
-  // Surface which integrations are configured vs degraded at boot (warns in prod).
-  const { logEnvStatus } = await import("./env-check");
-  logEnvStatus();
-
-  await registerRoutes(httpServer, app);
-
-  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
-    console.error("Internal Server Error:", err);
-
-    if (res.headersSent) {
-      return next(err);
+  app.get("/readyz", (_req, res) => {
+    if (bootState !== "ready") {
+      res.status(503).json({ ok: false, state: bootState, ...(bootErrorMessage ? { error: bootErrorMessage } : {}) });
+      return;
     }
-
-    return res.status(status).json({ message });
+    void dbHealthCheck(res);
   });
 
-  // importantly only setup vite in development and after
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
-  if (process.env.NODE_ENV === "production") {
-    serveStatic(app);
-  } else {
-    const { setupVite } = await import("./vite");
-    await setupVite(httpServer, app);
-  }
+  // Boot gate: registered before every app route, so while the boot path
+  // is still running (or has failed) all non-health traffic gets an
+  // honest 503 instead of hanging or hitting half-registered routes.
+  app.use((_req, res, next) => {
+    if (bootState === "ready") return next();
+    res.set("Retry-After", "2");
+    res.status(503).json({
+      message: bootState === "failed" ? "server boot failed — see logs" : "server is starting",
+    });
+  });
 
-  // ALWAYS serve the app on the port specified in the environment variable PORT
-  // Other ports are firewalled. Default to 5000 if not specified.
-  // this serves both the API and the client.
-  // It is the only port that is not firewalled.
+  // Bind the port FIRST. Everything heavy happens after the socket is
+  // listening, so Cloud Run startup probes pass immediately and a slow
+  // migration/seed can't make the smoke test see a dead port.
   const port = parseInt(process.env.PORT || "5000", 10);
   httpServer.listen(
     {
@@ -142,40 +132,88 @@ app.use((req, res, next) => {
       host: "0.0.0.0",
       reusePort: true,
     },
-    () => {
-      log(`serving on port ${port}`);
-      import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
-      import("./progression-engine").then(m => m.startProgressionEngineScheduler()).catch(e => log(`progression-engine bootstrap failed: ${e.message}`));
-      // Task #299 — Boot the dynamic-programming state machine
-      // scheduler. The bundled wedding pathway graph is already
-      // registered via the top-level static import above, so it's
-      // safe to start the sweep here — getPathwayGraph() will resolve
-      // to a real graph for every active athlete on the very first
-      // sweep iteration.
-      import("./state-machine/scheduler")
-        .then(m => m.startScheduler())
-        .catch(e => log(`state-machine bootstrap failed: ${e.message}`));
-      // Task #280 — Daily HRV × ACWR auto-deload scan. Runs every 24h after
-      // an initial 60s warm-up. Skipped under NODE_ENV=test by the helper.
-      import("./readiness-engine").then(m => m.startReadinessAutoDeloadScheduler()).catch(e => log(`readiness-auto-deload bootstrap failed: ${e.message}`));
-      // Unified Daily Synthesis — precompute the fused cross-domain plan for
-      // every athlete daily so the dashboard + coach roster read a warm row.
-      import("./daily-synthesis-service").then(m => m.startDailySynthesisScheduler()).catch(e => log(`daily-synthesis bootstrap failed: ${e.message}`));
-      import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler(7 * 24 * 60 * 60 * 1000)).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
-      import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
-      import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));
-      import("./affiliate-service").then(m => m.startAffiliatePayoutScheduler()).catch(e => log(`affiliate bootstrap failed: ${e.message}`));
-      // Boot-time backfill: promote affiliates whose user is currently
-      // paid to vetted=true so they jump to the Platinum tier floor.
-      // Runs once per process, bounded to 2k rows, fully idempotent.
-      import("./affiliate-service").then(m => m.runPaidFloorBackfill()).catch(e => log(`affiliate paid-floor backfill failed: ${e.message}`));
-      import("./session-reminder-scheduler").then(m => m.startSessionReminderScheduler()).catch(e => log(`session-reminder bootstrap failed: ${e.message}`));
-      // Task #396 — AI Notifications Inbox sweep
-      import("./ai-notifications").then(m => m.startAiNotificationsScheduler()).catch(e => log(`ai-notifications bootstrap failed: ${e.message}`));
-      // Task #419 — Commitment Contract daily settlement sweep.
-      import("./commitment-contract-service").then(m => m.startCommitmentSettlementScheduler()).catch(e => log(`commitment-settlement bootstrap failed: ${e.message}`));
-    },
+    () => log(`listening on port ${port} (boot continuing in background)`),
   );
+
+  try {
+    if (process.env.NODE_ENV === "production" && !process.env.SESSION_SECRET) {
+      // Without it express-session 500s every session-backed request while
+      // /healthz still looks fine — fail readiness loudly instead.
+      throw new Error(
+        "SESSION_SECRET is required in production. Create it in Secret Manager and wire it into the Cloud Run deploy via --update-secrets (see cloudbuild.yaml / FOUNDER_CHECKLIST.md).",
+      );
+    }
+
+    // Surface which integrations are configured vs degraded at boot (warns in prod).
+    const { logEnvStatus } = await import("./env-check");
+    logEnvStatus();
+
+    await registerRoutes(httpServer, app);
+
+    app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+      const status = err.status || err.statusCode || 500;
+      const message = err.message || "Internal Server Error";
+
+      console.error("Internal Server Error:", err);
+
+      if (res.headersSent) {
+        return next(err);
+      }
+
+      return res.status(status).json({ message });
+    });
+
+    // importantly only setup vite in development and after
+    // setting up all the other routes so the catch-all route
+    // doesn't interfere with the other routes
+    if (process.env.NODE_ENV === "production") {
+      serveStatic(app);
+    } else {
+      const { setupVite } = await import("./vite");
+      await setupVite(httpServer, app);
+    }
+
+    bootState = "ready";
+    log(`boot complete — serving on port ${port}`);
+
+    import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
+    import("./progression-engine").then(m => m.startProgressionEngineScheduler()).catch(e => log(`progression-engine bootstrap failed: ${e.message}`));
+    // Task #299 — Boot the dynamic-programming state machine
+    // scheduler. The bundled wedding pathway graph is already
+    // registered via the top-level static import above, so it's
+    // safe to start the sweep here — getPathwayGraph() will resolve
+    // to a real graph for every active athlete on the very first
+    // sweep iteration.
+    import("./state-machine/scheduler")
+      .then(m => m.startScheduler())
+      .catch(e => log(`state-machine bootstrap failed: ${e.message}`));
+    // Task #280 — Daily HRV × ACWR auto-deload scan. Runs every 24h after
+    // an initial 60s warm-up. Skipped under NODE_ENV=test by the helper.
+    import("./readiness-engine").then(m => m.startReadinessAutoDeloadScheduler()).catch(e => log(`readiness-auto-deload bootstrap failed: ${e.message}`));
+    // Unified Daily Synthesis — precompute the fused cross-domain plan for
+    // every athlete daily so the dashboard + coach roster read a warm row.
+    import("./daily-synthesis-service").then(m => m.startDailySynthesisScheduler()).catch(e => log(`daily-synthesis bootstrap failed: ${e.message}`));
+    import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler(7 * 24 * 60 * 60 * 1000)).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
+    import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
+    import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));
+    import("./affiliate-service").then(m => m.startAffiliatePayoutScheduler()).catch(e => log(`affiliate bootstrap failed: ${e.message}`));
+    // Boot-time backfill: promote affiliates whose user is currently
+    // paid to vetted=true so they jump to the Platinum tier floor.
+    // Runs once per process, bounded to 2k rows, fully idempotent.
+    import("./affiliate-service").then(m => m.runPaidFloorBackfill()).catch(e => log(`affiliate paid-floor backfill failed: ${e.message}`));
+    import("./session-reminder-scheduler").then(m => m.startSessionReminderScheduler()).catch(e => log(`session-reminder bootstrap failed: ${e.message}`));
+    // Task #396 — AI Notifications Inbox sweep
+    import("./ai-notifications").then(m => m.startAiNotificationsScheduler()).catch(e => log(`ai-notifications bootstrap failed: ${e.message}`));
+    // Task #419 — Commitment Contract daily settlement sweep.
+    import("./commitment-contract-service").then(m => m.startCommitmentSettlementScheduler()).catch(e => log(`commitment-settlement bootstrap failed: ${e.message}`));
+  } catch (e) {
+    // Keep the process alive: /healthz stays truthful about liveness, the
+    // gate 503s traffic, /readyz reports the failure, and the deploy
+    // pipeline's smoke test refuses to promote this revision.
+    bootState = "failed";
+    bootErrorMessage = (e as Error).message;
+    console.error("FATAL: server boot failed — refusing readiness. Cause:", e);
+  }
 
   // Graceful shutdown for Cloud Run (task #439). Cloud Run sends SIGTERM
   // before stopping a revision and gives the container ~10s to exit before
