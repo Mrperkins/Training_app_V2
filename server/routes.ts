@@ -20295,101 +20295,59 @@ async function registerWearableAndBillingRoutes(
     } = await import("@shared/recovery-modalities");
     const { computeCyclePhase } = await import("@shared/cycle-phase");
 
-    type CyclePhase = "menstrual" | "follicular" | "ovulatory" | "luteal" | null;
-
     const todayStr = () => new Date().toISOString().slice(0, 10);
 
     async function loadHubContext(userId: string) {
-      const [profile, latestCheckIn, toolRow, latestBio, latestCycleLog, periodStart, recentLogs] =
-        await Promise.all([
-          storage.getUserProfile(userId).catch(() => undefined),
-          storage.getLatestCheckIn(userId).catch(() => undefined),
-          storage.getRecoveryToolInventory(userId).catch(() => undefined),
-          storage.getLatestBiometric(userId).catch(() => undefined),
-          storage.getLatestMenstrualCycleLog(userId).catch(() => undefined),
-          storage.getLatestMenstrualPeriodStart(userId).catch(() => undefined),
-          storage.getAllWorkoutLogs(userId).catch(() => []),
-        ]);
+      const { buildUserContext } = await import("./user-context");
+      const [ctx, toolRow] = await Promise.all([
+        buildUserContext(userId),
+        storage.getRecoveryToolInventory(userId).catch(() => undefined),
+      ]);
 
-      // Readiness score (0–100). Prefer the HRV/ACWR engine when it can
-      // produce a real verdict (mapped to a numeric score); otherwise
-      // fall back to the wellness check-in formula already used by
-      // /api/recovery-status. Only null when neither is available.
-      let readinessScoreVal: number | null = null;
-      try {
-        const { computeReadinessForUser } = await import("./readiness-engine");
-        const r = await computeReadinessForUser(userId);
-        if (r.verdict === "green") readinessScoreVal = 85;
-        else if (r.verdict === "caution") readinessScoreVal = 55;
-        else if (r.verdict === "stop") readinessScoreVal = 25;
-      } catch {}
-      if (readinessScoreVal == null && latestCheckIn) {
-        const sleepScore = latestCheckIn.sleepHours == null ? 50
-          : (latestCheckIn.sleepHours >= 7 && latestCheckIn.sleepHours <= 9) ? 100
-          : (latestCheckIn.sleepHours >= 6 && latestCheckIn.sleepHours < 7) ? 60
-          : (latestCheckIn.sleepHours > 9 && latestCheckIn.sleepHours <= 10) ? 70
+      const score = ctx.readinessScore ?? (() => {
+        // Fallback: check-in-based wellness score when HRV data is unavailable.
+        const ci = ctx.latestCheckIn;
+        if (!ci) return null;
+        const sleepScore = ci.sleepHours == null ? 50
+          : (ci.sleepHours >= 7 && ci.sleepHours <= 9) ? 100
+          : (ci.sleepHours >= 6 && ci.sleepHours < 7) ? 60
+          : (ci.sleepHours > 9 && ci.sleepHours <= 10) ? 70
           : 20;
         const inv = (v: number | null) => v == null ? 50 : Math.round(((5 - v) / 4) * 100);
         const dir = (v: number | null) => v == null ? 50 : Math.round(((v - 1) / 4) * 100);
-        readinessScoreVal = Math.round(
+        return Math.round(
           sleepScore * 0.3
-          + inv(latestCheckIn.stressLevel) * 0.2
-          + inv(latestCheckIn.sorenessLevel) * 0.2
-          + dir(latestCheckIn.mood) * 0.15
-          + dir(latestCheckIn.energy) * 0.15,
+          + inv(ci.stressLevel) * 0.2
+          + inv(ci.sorenessLevel) * 0.2
+          + dir(ci.mood) * 0.15
+          + dir(ci.energy) * 0.15,
         );
-      }
+      })();
 
       let lastSession: string | null = null;
       try {
-        const last = recentLogs?.[0];
+        const last = ctx.recentWorkoutLogs[0];
         if (last) {
           if (last.programWorkoutId) {
             const pw = await storage.getProgramWorkout(last.programWorkoutId).catch(() => undefined);
-            // ProgramWorkout has `dayLabel`, not `name` — readiness summary
-            // shows the day label so it matches what the athlete saw.
-            lastSession = (pw as any)?.name ?? pw?.dayLabel ?? last.sessionType ?? null;
+            lastSession = (pw as any)?.name ?? pw?.dayLabel ?? (last as any).sessionType ?? null;
           } else {
-            lastSession = last.sessionType ?? null;
+            lastSession = (last as any).sessionType ?? null;
           }
         }
       } catch {}
 
-      const fdu = profile?.forcedDeloadUntil ?? null;
-      const inForcedDeload = !!fdu && new Date(fdu).getTime() > Date.now();
-      // Only consult cycle symptom severity when the user has opted in
-      // to cycle tracking — otherwise we'd surface health data the user
-      // never agreed to expose.
-      const lutealSev = profile?.cycleTrackingOptIn
-        ? (latestCycleLog?.lutealSymptomSeverity ?? null)
-        : null;
-      const passiveOnly = inForcedDeload || (typeof lutealSev === "number" && lutealSev >= 4);
-
-      let cyclePhase: CyclePhase = null;
-      if (profile?.cycleTrackingOptIn && periodStart?.periodStartDate) {
-        const phase = computeCyclePhase({
-          periodStartDate: periodStart.periodStartDate,
-          cycleLengthDays: periodStart.cycleLengthDays,
-        });
-        if (phase.phase === "menstrual" || phase.phase === "follicular"
-          || phase.phase === "ovulatory" || phase.phase === "luteal") {
-          cyclePhase = phase.phase;
-        }
-      }
-
-      const trainingGoal = profile?.pathway
-        ? profile.pathway.charAt(0).toUpperCase() + profile.pathway.slice(1)
+      // Cycle fields on ctx are already gated behind cycleTrackingOptIn
+      // inside buildUserContext — no extra opt-in check needed here.
+      const lutealSev = ctx.lutealSymptomSeverity;
+      const passiveOnly = ctx.inForcedDeload || (typeof lutealSev === "number" && lutealSev >= 4);
+      const trainingGoal = ctx.profile?.pathway
+        ? ctx.profile.pathway.charAt(0).toUpperCase() + ctx.profile.pathway.slice(1)
         : "Hypertrophy";
 
-      const score = readinessScoreVal;
-      const sorenessLocation = latestCheckIn?.painLocation ?? null;
-      const sorenessScore = latestCheckIn?.sorenessLevel ?? null;
-      const hrv = latestBio?.hrvMs ?? null;
-      const sleep = latestBio?.sleepHours ?? latestCheckIn?.sleepHours ?? null;
-
       const today = todayStr();
-      const checkInDate = latestCheckIn?.recordedAt
-        ? new Date(latestCheckIn.recordedAt).toISOString().slice(0, 10)
+      const checkInDate = ctx.latestCheckIn?.recordedAt
+        ? new Date(ctx.latestCheckIn.recordedAt).toISOString().slice(0, 10)
         : null;
       const hasCheckInToday = checkInDate === today;
 
@@ -20397,17 +20355,20 @@ async function registerWearableAndBillingRoutes(
         toolIds: toolRow?.toolIds ?? [],
         readiness: score,
         readinessLevel: getReadinessLevel(score),
-        hrv,
-        sleep,
-        sorenessLocation,
-        sorenessScore,
+        hrv: ctx.latestBiometric?.hrvMs ?? null,
+        sleep: ctx.latestBiometric?.sleepHours ?? ctx.latestCheckIn?.sleepHours ?? null,
+        sorenessLocation: ctx.latestCheckInPainLocation,
+        sorenessScore: ctx.latestCheckIn?.sorenessLevel ?? null,
         lastSession,
         passiveOnly,
-        inForcedDeload,
+        inForcedDeload: ctx.inForcedDeload,
         lutealHigh: typeof lutealSev === "number" && lutealSev >= 4,
-        cyclePhase,
+        // Recovery planners accept only the four concrete phases.
+        cyclePhase: ctx.cyclePhase === "unknown" ? null : ctx.cyclePhase,
         trainingGoal,
         hasCheckInToday,
+        // Expose full context for AI prompt builders in this closure
+        _ctx: ctx,
       };
     }
 

@@ -176,36 +176,54 @@ app.use((req, res, next) => {
     bootState = "ready";
     log(`boot complete — serving on port ${port}`);
 
-    import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
-    import("./progression-engine").then(m => m.startProgressionEngineScheduler()).catch(e => log(`progression-engine bootstrap failed: ${e.message}`));
-    // Task #299 — Boot the dynamic-programming state machine
-    // scheduler. The bundled wedding pathway graph is already
-    // registered via the top-level static import above, so it's
-    // safe to start the sweep here — getPathwayGraph() will resolve
-    // to a real graph for every active athlete on the very first
-    // sweep iteration.
-    import("./state-machine/scheduler")
-      .then(m => m.startScheduler())
-      .catch(e => log(`state-machine bootstrap failed: ${e.message}`));
-    // Task #280 — Daily HRV × ACWR auto-deload scan. Runs every 24h after
-    // an initial 60s warm-up. Skipped under NODE_ENV=test by the helper.
-    import("./readiness-engine").then(m => m.startReadinessAutoDeloadScheduler()).catch(e => log(`readiness-auto-deload bootstrap failed: ${e.message}`));
-    // Unified Daily Synthesis — precompute the fused cross-domain plan for
-    // every athlete daily so the dashboard + coach roster read a warm row.
-    import("./daily-synthesis-service").then(m => m.startDailySynthesisScheduler()).catch(e => log(`daily-synthesis bootstrap failed: ${e.message}`));
-    import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler(7 * 24 * 60 * 60 * 1000)).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
+    // Schedulers are staggered to avoid competing for DB connections during
+    // the cold-start window when Cloud SQL is accepting new connections.
+    // Tier 0 (immediate): lightweight pollers that need to start right away.
     import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
-    import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));
-    import("./affiliate-service").then(m => m.startAffiliatePayoutScheduler()).catch(e => log(`affiliate bootstrap failed: ${e.message}`));
+    import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler(7 * 24 * 60 * 60 * 1000)).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
+    import("./session-reminder-scheduler").then(m => m.startSessionReminderScheduler()).catch(e => log(`session-reminder bootstrap failed: ${e.message}`));
     // Boot-time backfill: promote affiliates whose user is currently
     // paid to vetted=true so they jump to the Platinum tier floor.
     // Runs once per process, bounded to 2k rows, fully idempotent.
     import("./affiliate-service").then(m => m.runPaidFloorBackfill()).catch(e => log(`affiliate paid-floor backfill failed: ${e.message}`));
-    import("./session-reminder-scheduler").then(m => m.startSessionReminderScheduler()).catch(e => log(`session-reminder bootstrap failed: ${e.message}`));
-    // Task #396 — AI Notifications Inbox sweep
-    import("./ai-notifications").then(m => m.startAiNotificationsScheduler()).catch(e => log(`ai-notifications bootstrap failed: ${e.message}`));
-    // Task #419 — Commitment Contract daily settlement sweep.
-    import("./commitment-contract-service").then(m => m.startCommitmentSettlementScheduler()).catch(e => log(`commitment-settlement bootstrap failed: ${e.message}`));
+
+    // Tier 1 (30s): billing and settlements — depend on DB but not on seed data.
+    setTimeout(() => {
+      import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));
+      import("./affiliate-service").then(m => m.startAffiliatePayoutScheduler()).catch(e => log(`affiliate bootstrap failed: ${e.message}`));
+      // Task #419 — Commitment Contract daily settlement sweep.
+      import("./commitment-contract-service").then(m => m.startCommitmentSettlementScheduler()).catch(e => log(`commitment-settlement bootstrap failed: ${e.message}`));
+    }, 30_000);
+
+    // Tier 2 (60s): AI inbox, state machine, daily synthesis — depend on seeded catalog.
+    setTimeout(() => {
+      // Task #396 — AI Notifications Inbox sweep
+      import("./ai-notifications").then(m => m.startAiNotificationsScheduler()).catch(e => log(`ai-notifications bootstrap failed: ${e.message}`));
+      // Task #299 — Dynamic-programming state machine scheduler. Pathway
+      // graphs are registered via the top-level static import above.
+      import("./state-machine/scheduler")
+        .then(m => m.startScheduler())
+        .catch(e => log(`state-machine bootstrap failed: ${e.message}`));
+      // Unified Daily Synthesis — precompute the fused cross-domain plan for
+      // every athlete daily so the dashboard + coach roster read a warm row.
+      import("./daily-synthesis-service").then(m => m.startDailySynthesisScheduler()).catch(e => log(`daily-synthesis bootstrap failed: ${e.message}`));
+    }, 60_000);
+
+    // Tier 3 (90s): progression engine — reads programs + exercise catalog.
+    setTimeout(() => {
+      import("./progression-engine").then(m => m.startProgressionEngineScheduler()).catch(e => log(`progression-engine bootstrap failed: ${e.message}`));
+    }, 90_000);
+
+    // Tier 4 (120s): coach alert engine — reads entire roster; most expensive startup.
+    setTimeout(() => {
+      import("./coach-alert-engine").then(m => m.startAlertEngineScheduler()).catch(e => log(`alert-engine bootstrap failed: ${e.message}`));
+    }, 120_000);
+
+    // Tier 5 (150s): readiness auto-deload — last to start; reads 35d of workout logs.
+    // Task #280 — Daily HRV × ACWR auto-deload scan. Skipped under NODE_ENV=test.
+    setTimeout(() => {
+      import("./readiness-engine").then(m => m.startReadinessAutoDeloadScheduler()).catch(e => log(`readiness-auto-deload bootstrap failed: ${e.message}`));
+    }, 150_000);
   } catch (e) {
     // Keep the process alive: /healthz stays truthful about liveness, the
     // gate 503s traffic, /readyz reports the failure, and the deploy

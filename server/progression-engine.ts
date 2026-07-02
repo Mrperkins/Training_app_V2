@@ -8,9 +8,49 @@ import { storage } from "./storage";
 import { db } from "./db";
 import { programExercises } from "@shared/schema";
 import { eq } from "drizzle-orm";
-import type { SetLog, ProgressionSuggestion, InsertProgressionSuggestion } from "@shared/schema";
+import type { SetLog, ProgressionSuggestion, InsertProgressionSuggestion, PainReport } from "@shared/schema";
 import { doubleProgressionDecision, deloadTrigger, type DeloadWeekSnapshot } from "./algorithms";
 import { computeEnergyAvailabilityForUser, recompVolumeCapForLowEa } from "./energy-availability-service";
+import type { UserContext } from "@shared/types/user-context";
+
+/** Maps pain body locations to exercise muscle group tokens for the pain gate. */
+const PAIN_LOCATION_TO_MUSCLE: Record<string, string[]> = {
+  shoulder_left:      ["shoulders", "arms", "chest"],
+  shoulder_right:     ["shoulders", "arms", "chest"],
+  elbow_left:         ["arms", "biceps", "triceps"],
+  elbow_right:        ["arms", "biceps", "triceps"],
+  wrist_hand_left:    ["arms", "biceps", "triceps"],
+  wrist_hand_right:   ["arms", "biceps", "triceps"],
+  lower_back:         ["back", "glutes", "core"],
+  upper_back:         ["back", "shoulders"],
+  hip_left:           ["glutes", "legs", "hip flexors"],
+  hip_right:          ["glutes", "legs", "hip flexors"],
+  knee_left:          ["legs", "quads", "hamstrings", "calves"],
+  knee_right:         ["legs", "quads", "hamstrings", "calves"],
+  ankle_foot_left:    ["legs", "calves"],
+  ankle_foot_right:   ["legs", "calves"],
+  chest:              ["chest", "shoulders"],
+  neck:               ["shoulders", "upper_back"],
+  abdomen:            ["core", "abs"],
+};
+
+function painBlocksMuscleGroup(painReports: PainReport[], muscleGroup: string): boolean {
+  const mg = muscleGroup.toLowerCase();
+  return painReports.some(p => {
+    if (p.resolvedAt != null) return false;
+    if ((p.severity ?? 0) < 6) return false;
+    const mapped = PAIN_LOCATION_TO_MUSCLE[p.location] ?? [];
+    return mapped.some(m => mg.includes(m) || m.includes(mg));
+  });
+}
+
+function painBlocksAll(painReports: PainReport[]): boolean {
+  return painReports.some(p => p.resolvedAt == null && (p.severity ?? 0) >= 8);
+}
+
+export type ProgressionCtxHint = Pick<UserContext,
+  "readiness" | "cyclePhase" | "lutealSymptomSeverity" | "recentPainReports"
+>;
 
 // Task #276 — All progression suggestions emitted with weekly volume reduced
 // for low Energy Availability are tagged with this prefix in the reasoning
@@ -171,11 +211,21 @@ function decide(
 
   return null;
 }
-export async function evaluateClient(coachUserId: string, clientUserId: string): Promise<number> {
+export async function evaluateClient(
+  coachUserId: string,
+  clientUserId: string,
+  ctxHint?: ProgressionCtxHint,
+): Promise<number> {
   const activeProgram = await storage.getActiveUserProgram(clientUserId);
   if (!activeProgram) return 0;
   const allLogs = await storage.getAllWorkoutLogs(clientUserId);
   if (allLogs.length < MIN_SESSIONS_REQUIRED) return 0;
+
+  // Resolve readiness verdict from pre-built context or default to "green".
+  const readinessVerdict = ctxHint?.readiness?.verdict ?? "green";
+  const cyclePhase = ctxHint?.cyclePhase ?? null;
+  const lutealSev = ctxHint?.lutealSymptomSeverity ?? null;
+  const activePainReports = (ctxHint?.recentPainReports ?? []).filter(p => p.resolvedAt == null);
 
   // ── Task #276 — Low Energy Availability volume cap (Recomp pathway) ──
   //
@@ -390,6 +440,34 @@ export async function evaluateClient(coachUserId: string, clientUserId: string):
     // "maintain" decisions are persisted as informational suggestions (the
     // coach can still see "no change recommended" entries); they carry the
     // proposed values equal to current targets.
+
+    // ── Context-aware gates (when ctxHint provided) ─────────────────────────
+
+    // Readiness gate: block load increases when verdict is "stop".
+    if (decision.type === "load_increase" && readinessVerdict === "stop") {
+      decision.type = "maintain";
+      decision.reasoning = `[readiness_gate] Readiness verdict is "stop" — holding load. ${decision.reasoning}`;
+    }
+
+    // Pain region gate: block load increases for exercises near active pain.
+    if (decision.type === "load_increase" && activePainReports.length > 0) {
+      if (painBlocksAll(activePainReports)) {
+        decision.type = "maintain";
+        decision.reasoning = `[pain_gate_severe] Active pain severity ≥8 — holding all loads. ${decision.reasoning}`;
+      } else if (painBlocksMuscleGroup(activePainReports, exercise.muscleGroup)) {
+        decision.type = "maintain";
+        decision.reasoning = `[pain_gate_region] Active pain near ${exercise.muscleGroup} — holding load for this exercise. ${decision.reasoning}`;
+      }
+    }
+
+    // Cycle phase volume modifier: reduce sets during high-severity luteal.
+    if (cyclePhase === "luteal" && typeof lutealSev === "number" && lutealSev >= 3 && decision.proposedSets != null) {
+      const reduced = Math.max(1, Math.round(decision.proposedSets * 0.875));
+      if (reduced < decision.proposedSets) {
+        decision.proposedSets = reduced;
+        decision.reasoning = `[luteal_phase_volume_adj] Sets reduced by ~12% (luteal severity ${lutealSev}/5). ${decision.reasoning}`;
+      }
+    }
 
     // Idempotency: skip if open suggestion already exists for this client+exercise
     const existing = await storage.findOpenSuggestion(coachUserId, clientUserId, programExerciseId, exerciseId);
