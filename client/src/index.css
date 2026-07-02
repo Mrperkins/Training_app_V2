@@ -676,3 +676,14 @@ html[data-skin="clinic"] {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Coach desktop shell ─────────────────────────────────────────────────
+   Coach pages are authored mobile-first with centered `max-w-lg` columns.
+   Inside the coach shell on lg+ screens (persistent sidebar present) we
+   widen those columns so tables/rosters/analytics get real desktop room,
+   without touching each page. Athlete surfaces stay phone-width. */
+@media (min-width: 1024px) {
+  [data-coach-shell] .max-w-lg {
+    max-width: 56rem;
+  }
+}

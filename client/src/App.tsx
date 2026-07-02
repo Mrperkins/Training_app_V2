@@ -103,7 +103,7 @@ import PowerProfilePage from "@/pages/power-profile";
 import CleanSportPage from "@/pages/clean-sport";
 import { BrandingProvider } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
-import { CoachSlideMenu } from "@/components/coach-slide-menu";
+import { CoachSlideMenu, CoachDesktopSidebar } from "@/components/coach-slide-menu";
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
 import { resolveUiMode } from "@shared/ui-mode";
 import { C, Ic, Dots, tint } from "@/lib/volt";
@@ -362,7 +362,7 @@ function CoachBottomNav() {
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom lg:hidden"
       style={{
         background: tint(C.ink, 92),
         backdropFilter: "blur(24px) saturate(180%)",
@@ -428,12 +428,12 @@ function CoachHeader({
         <button
           data-testid="button-coach-open-menu"
           onClick={onMenu}
+          className="flex items-center justify-center lg:hidden"
           style={{
             background: "none",
             border: `1px solid ${C.seam}`,
             borderRadius: "50%",
             width: 30, height: 30,
-            display: "flex", alignItems: "center", justifyContent: "center",
             cursor: "pointer",
           }}
         >
@@ -539,24 +539,27 @@ function CoachAppShell({
   const hideNav = isOnboarding;
 
   return (
-    <div className="min-h-screen" style={{ background: C.ink, color: C.t1 }}>
-      {!hideHeader && (
-        <header
-          className="sticky top-0 z-50"
-          style={{
-            background: tint(C.ink, 92),
-            backdropFilter: "blur(24px) saturate(180%)",
-            borderBottom: `1px solid ${C.seam}`,
-          }}
-        >
-          <CoachHeader user={user} onMenu={() => setMenuOpen(true)} />
-        </header>
-      )}
-      <main className={hideNav ? "" : "pb-20"}>
-        <ErrorBoundary>
-          <Router />
-        </ErrorBoundary>
-      </main>
+    <div className="min-h-screen lg:flex" data-coach-shell style={{ background: C.ink, color: C.t1 }}>
+      {!hideNav && <CoachDesktopSidebar />}
+      <div className="flex-1 min-w-0">
+        {!hideHeader && (
+          <header
+            className="sticky top-0 z-50"
+            style={{
+              background: tint(C.ink, 92),
+              backdropFilter: "blur(24px) saturate(180%)",
+              borderBottom: `1px solid ${C.seam}`,
+            }}
+          >
+            <CoachHeader user={user} onMenu={() => setMenuOpen(true)} />
+          </header>
+        )}
+        <main className={hideNav ? "" : "pb-20 lg:pb-8"}>
+          <ErrorBoundary>
+            <Router />
+          </ErrorBoundary>
+        </main>
+      </div>
       {!hideNav && <CoachBottomNav />}
       {!hideNav && <CoachSlideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />}
       <PWAInstallPrompt />

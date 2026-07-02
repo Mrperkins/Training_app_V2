@@ -44,6 +44,114 @@ const COACH_GROUPS: Group[] = [
   },
 ];
 
+// "Affiliate Program" is open enrollment — every coach gets their referral
+// code on first dashboard visit. The menu entry only depends on the launch
+// flag so the link stays hidden until the program is live in production.
+// Shared by the mobile slide menu and the desktop sidebar.
+export function useCoachMenuGroups(enabled: boolean = true): Group[] {
+  const flagQuery = useQuery<{ enabled: boolean }>({
+    queryKey: ["/api/affiliate/feature-flag"],
+    enabled,
+    staleTime: 60 * 1000,
+  });
+  const showAffiliate = flagQuery.data?.enabled === true;
+
+  return useMemo<Group[]>(() => {
+    if (!showAffiliate) return COACH_GROUPS;
+    return COACH_GROUPS.map(g =>
+      g.title === "Account"
+        ? {
+            ...g,
+            items: g.items.some(i => i.href === "/affiliate")
+              ? g.items
+              : [...g.items, { label: "Affiliate Program", href: "/affiliate", icon: "trophy" as IconName, color: C.volt }],
+          }
+        : g,
+    );
+  }, [showAffiliate]);
+}
+
+function isItemActive(location: string, href: string): boolean {
+  return href === "/coach" ? location === "/coach" : location.startsWith(href);
+}
+
+/**
+ * Persistent desktop sidebar (lg and up). Same groups/items as the mobile
+ * slide menu; the shell hides the bottom nav and hamburger at lg so this
+ * is the sole navigation surface on wide screens.
+ */
+export function CoachDesktopSidebar() {
+  const [location, setLocation] = useLocation();
+  const renderedGroups = useCoachMenuGroups(true);
+
+  return (
+    <aside
+      data-testid="coach-desktop-sidebar"
+      className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen"
+      style={{ background: C.ink2, borderRight: `1px solid ${C.seam}` }}
+    >
+      <div style={{ padding: "18px 20px", borderBottom: `1px solid ${C.seam}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ width: 28, height: 28, borderRadius: 7, background: C.volt, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <Ic n="bolt" sz={14} col="#000" />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", lineHeight: 1 }}>
+            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithos.Fit</span>
+            <span style={{ color: C.t4, fontSize: 8, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", marginTop: 2 }}>Coach</span>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ flex: 1, overflowY: "auto", padding: "12px 0" }}>
+        {renderedGroups.map(group => (
+          <div key={group.title} style={{ padding: "8px 16px 12px" }}>
+            <Label color={C.t5} style={{ marginBottom: 8 }}>{group.title}</Label>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              {group.items.map(item => {
+                const active = isItemActive(location, item.href);
+                return (
+                  <button
+                    key={item.href}
+                    data-testid={`coach-sidebar-link-${item.href.replace(/\//g, "-")}`}
+                    onClick={() => setLocation(item.href)}
+                    style={{
+                      display: "flex", alignItems: "center", gap: 12,
+                      padding: "9px 8px", borderRadius: 6,
+                      background: active ? tint(C.volt, 6) : "none",
+                      border: "none", textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div style={{
+                      width: 26, height: 26, borderRadius: 6,
+                      background: tint(item.color || C.t4, 8),
+                      border: `1px solid ${tint(item.color || C.seam, 16)}`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                    }}>
+                      <Ic n={item.icon} sz={12} col={item.color || C.t3} />
+                    </div>
+                    <span style={{ color: active ? C.t1 : C.t2, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ padding: "12px 16px", borderTop: `1px solid ${C.seam}` }}>
+        <a href="/api/logout" data-testid="coach-sidebar-link-logout" style={{
+          display: "flex", alignItems: "center", gap: 10,
+          padding: "9px 8px", borderRadius: 6, textDecoration: "none",
+        }}>
+          <Ic n="logout" sz={13} col={C.t4} />
+          <span style={{ color: C.t3, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>Sign out</span>
+        </a>
+      </div>
+    </aside>
+  );
+}
+
 export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [location, setLocation] = useLocation();
 
@@ -60,30 +168,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
     initialLocation.current = location;
   }, [location, open, onClose]);
 
-  // "Affiliate Program" is now open enrollment — every coach gets their
-  // referral code on first dashboard visit. The menu entry only depends
-  // on the launch flag so the link stays hidden until the program is
-  // live in production, then appears for everyone.
-  const flagQuery = useQuery<{ enabled: boolean }>({
-    queryKey: ["/api/affiliate/feature-flag"],
-    enabled: open,
-    staleTime: 60 * 1000,
-  });
-  const showAffiliate = flagQuery.data?.enabled === true;
-
-  const renderedGroups = useMemo<Group[]>(() => {
-    if (!showAffiliate) return COACH_GROUPS;
-    return COACH_GROUPS.map(g =>
-      g.title === "Account"
-        ? {
-            ...g,
-            items: g.items.some(i => i.href === "/affiliate")
-              ? g.items
-              : [...g.items, { label: "Affiliate Program", href: "/affiliate", icon: "trophy" as IconName, color: C.volt }],
-          }
-        : g,
-    );
-  }, [showAffiliate]);
+  const renderedGroups = useCoachMenuGroups(open);
 
   if (!open) return null;
   return (
@@ -132,9 +217,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
               <Label color={C.t5} style={{ marginBottom: 10 }}>{group.title}</Label>
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 {group.items.map(item => {
-                  const active = item.href === "/coach"
-                    ? location === "/coach"
-                    : location.startsWith(item.href);
+                  const active = isItemActive(location, item.href);
                   return (
                     <button
                       key={item.href}
