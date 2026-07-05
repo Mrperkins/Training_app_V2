@@ -291,7 +291,7 @@ function Nav({ onGetStarted, onLogin }) {
       <div style={{ maxWidth: 1280, margin: '0 auto', padding: '20px 48px',
         display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Wordmark size={21}/>
-        <nav style={{ display: 'flex', gap: 34, alignItems: 'center' }}>
+        <nav className="al-nav-links" style={{ display: 'flex', gap: 34, alignItems: 'center' }}>
           {[['Platform', '#platform'], ['For Coaches', '#coaches'], ['Evidence', '#evidence'], ['Pricing', '#pricing']].map(([l, h]) => (
             <a key={l} href={h} style={{ fontFamily: FF.sans, fontSize: 13, color: C.t2,
               textDecoration: 'none', fontWeight: 500, letterSpacing: '0.02em', transition: 'color .2s' }}
@@ -342,7 +342,7 @@ function Hero({ onGetStarted }) {
             velocity, adherence — and writes the next session against it.
             Built for the practices that train champions.
           </Body>
-          <div style={{ display: 'flex', gap: 14, marginTop: 48, alignItems: 'center' }}>
+          <div className="al-cta-row" style={{ display: 'flex', gap: 14, marginTop: 48, alignItems: 'center' }}>
             <Button variant="solid" size="lg" icon="arrow" onClick={onGetStarted}>Get Started</Button>
             <Button variant="ghost" size="lg" icon="play">Enter Portal</Button>
           </div>
@@ -819,7 +819,8 @@ function AithosDarkLanding() {
   const onGetStarted = () => navigate("/login-choice");
   const onLogin = () => navigate("/login-choice");
   return (
-    <div style={{ background: C.bg, minHeight: '100vh' }}>
+    <div className="aithos-landing" style={{ background: C.bg, minHeight: '100vh' }}>
+      <style>{AITHOS_LANDING_RESPONSIVE_CSS}</style>
       <Nav onGetStarted={onGetStarted} onLogin={onLogin}/>
       <Hero onGetStarted={onGetStarted}/>
       <Marquee/>
@@ -834,6 +835,24 @@ function AithosDarkLanding() {
     </div>
   );
 }
+
+// Responsive layer for the desktop-designed landing. Overrides specific
+// inline styles below the given breakpoints (inline styles need !important
+// to lose to a stylesheet). Desktop pixels are untouched.
+const AITHOS_LANDING_RESPONSIVE_CSS = `
+@media (max-width: 900px) {
+  .aithos-landing [style*="grid-template-columns"] { grid-template-columns: 1fr !important; grid-auto-rows: auto !important; }
+  .aithos-landing [style*="px 48px"] { padding-left: 20px !important; padding-right: 20px !important; }
+  .aithos-landing [style*="padding-left: 48px"] { padding-left: 20px !important; }
+  .aithos-landing [style*="padding-right: 48px"] { padding-right: 20px !important; }
+  .aithos-landing [style*="position: sticky"] { position: static !important; }
+}
+@media (max-width: 760px) {
+  .aithos-landing header nav { display: none !important; }
+  .aithos-landing .al-cta-row { flex-direction: column !important; align-items: stretch !important; }
+  .aithos-landing .al-cta-row > * { width: 100% !important; justify-content: center !important; }
+}
+`;
 
 export default function LandingAithos() {
   return <AithosDarkLanding/>;
