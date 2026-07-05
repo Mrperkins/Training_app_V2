@@ -3,11 +3,10 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import {
-  Icon, HRV_TREND, RECOV_WEEK, WEEK_DAYS, STRENGTH_TRAJECTORY, VOLUME_BY_MUSCLE,
-  TODAY_WORKOUT, MEALS, SUPPLEMENTS, useCountUp, useDraw, useTimer, formatMMSS,
-  ADHERENCE_30, SLEEP_STAGES, HR_LIVE, LIFT_SERIES, BODY_COMP, HYDRATION_DAY, MICRO,
-  COACH_MESSAGES, UPCOMING,
+  Icon, WEEK_DAYS, useCountUp, useDraw, useTimer, formatMMSS,
+  ADHERENCE_30, SLEEP_STAGES, HR_LIVE, HYDRATION_DAY,
 } from "./runtime";
+import { useAithosData } from "./data";
 
 // ATLAS — Clinical Data direction
 // Whoop / Levels DNA. Midnight obsidian + porcelain + steel blue accent.
@@ -348,20 +347,21 @@ function AScreen({ T, children, active, headTime='9:41' }) {
 // HOME / TODAY
 // ───────────────────────────────────────────────────────────────
 function AtlasHome({ mode='dark', d=1 }) {
+  const D = useAithosData();
   const T = atlasTokens(mode);
   const [, navigate] = useLocation();
   return (
     <AScreen T={T} active="home">
-      <AHeader T={T} kicker="Tuesday · May 20" title="Good morning, Alex." sub="Recovery primed. Lower-body strength on deck."/>
+      <AHeader T={T} kicker={D.kickerShort} title={`${D.greeting}, ${D.firstName}.`} sub="Recovery primed. Lower-body strength on deck."/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 12 * d }}>
         {/* Recovery hero */}
         <APanel T={T} d={d} pad={20}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
-            <ARing T={T} value={78} size={108} stroke={5} label="Primed"/>
+            <ARing T={T} value={D.readinessPct} size={108} stroke={5} label={D.readinessLabel}/>
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <AMetric T={T} value="74" unit="ms" label="HRV" delta="+9% vs 28d" big={24}/>
-              <AMetric T={T} value="48" unit="bpm" label="Resting HR" delta="-2" big={24}/>
-              <AMetric T={T} value="7:42" label="Sleep" delta="92% quality" big={24}/>
+              <AMetric T={T} value={D.hrv} unit="ms" label="HRV" delta={D.hrvDelta} big={24}/>
+              <AMetric T={T} value={D.rhr} unit="bpm" label="Resting HR" delta="" big={24}/>
+              <AMetric T={T} value={D.sleep} label="Sleep" delta={D.sleepQuality} big={24}/>
             </div>
           </div>
         </APanel>
@@ -376,8 +376,8 @@ function AtlasHome({ mode='dark', d=1 }) {
               : 'linear-gradient(180deg, transparent 30%, rgba(255,255,255,0.92) 100%)' }}/>
             <div style={{ position: 'absolute', left: 18, bottom: 14, right: 18 }}>
               <ALabel T={T}>Today · 09:30</ALabel>
-              <div style={{ fontFamily: atlasFont.body, fontSize: 20, fontWeight: 500, color: T.t1, marginTop: 4, letterSpacing: '-0.01em' }}>{TODAY_WORKOUT.name}</div>
-              <div style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2, marginTop: 4 }}>{TODAY_WORKOUT.block} · 5 exercises · {TODAY_WORKOUT.duration} min</div>
+              <div style={{ fontFamily: atlasFont.body, fontSize: 20, fontWeight: 500, color: T.t1, marginTop: 4, letterSpacing: '-0.01em' }}>{D.todayWorkout?.name ?? "—"}</div>
+              <div style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2, marginTop: 4 }}>{D.todayWorkout?.block ?? "—"} · {D.todayWorkout?.exercises?.length ?? 0} exercises · {D.todayWorkout?.duration ?? "—"} min</div>
             </div>
           </div>
           <div style={{ display: 'flex', borderTop: `1px solid ${T.line}` }}>
@@ -400,9 +400,7 @@ function AtlasHome({ mode='dark', d=1 }) {
             <div style={{ flex: 1 }}>
               <ALabel T={T}>Today's read</ALabel>
               <div style={{ fontFamily: atlasFont.body, fontSize: 13, color: T.t1, marginTop: 6, lineHeight: 1.5 }}>
-                HRV is 9% above your 28-day baseline and sleep was deep.
-                You're cleared for the prescribed loads — consider adding the
-                optional back-off set on RDL.
+                {D.aiRead ?? "HRV is 9% above your 28-day baseline and sleep was deep. You're cleared for the prescribed loads — consider adding the optional back-off set on RDL."}
               </div>
             </div>
           </div>
@@ -415,7 +413,7 @@ function AtlasHome({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.pos }}>+12% optimal</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, marginTop: 16, height: 64 }}>
-            {RECOV_WEEK.map((v, i) => (
+            {D.recovWeek.map((v, i) => (
               <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
                 <div style={{ width: '100%', height: (v/100)*54, background: i === 6 ? T.accent : T.chip, borderRadius: 2 }}/>
                 <span style={{ fontFamily: atlasFont.mono, fontSize: 9, color: T.t3 }}>{WEEK_DAYS[i][0]}</span>
@@ -432,7 +430,7 @@ function AtlasHome({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 10, color: T.accent, letterSpacing: '0.16em', textTransform: 'uppercase' }}>Open</span>
           </div>
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column' }}>
-            {COACH_MESSAGES.slice(0,2).map((m, i, arr) => (
+            {D.coachMessages.slice(0,2).map((m, i, arr) => (
               <div key={i} style={{ display: 'flex', gap: 12, padding: '12px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none', alignItems: 'flex-start' }}>
                 <div style={{ width: 30, height: 30, borderRadius: 15, background: T.chip, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 30px' }}>
                   <Icon name={i === 0 ? 'user' : 'sparkle'} size={13} color={i === 0 ? T.t1 : T.accent}/>
@@ -463,7 +461,7 @@ function AtlasHome({ mode='dark', d=1 }) {
           <APanel T={T} d={d} pad={16}>
             <ALabel T={T}>Streak</ALabel>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 8 }}>
-              <span style={{ fontFamily: atlasFont.mono, fontSize: 22, color: T.t1, fontWeight: 500, letterSpacing: '-0.02em' }}>23</span>
+              <span style={{ fontFamily: atlasFont.mono, fontSize: 22, color: T.t1, fontWeight: 500, letterSpacing: '-0.02em' }}>{D.streak}</span>
               <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t3 }}>days</span>
             </div>
             <div style={{ display: 'flex', gap: 3, marginTop: 8 }}>
@@ -481,7 +479,7 @@ function AtlasHome({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 10, color: T.t2, letterSpacing: '0.14em', textTransform: 'uppercase' }}>Week ahead</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {UPCOMING.map((u, i, arr) => (
+            {D.upcoming.map((u, i, arr) => (
               <div key={u.date} className="a-tappable" style={{ display: 'flex', alignItems: 'center', gap: 14,
                 padding: '12px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                 <div style={{ width: 36, textAlign: 'center', flex: '0 0 36px' }}>
@@ -508,18 +506,19 @@ function AtlasHome({ mode='dark', d=1 }) {
 // RECOVERY
 // ───────────────────────────────────────────────────────────────
 function AtlasRecovery({ mode='dark', d=1 }) {
+  const D = useAithosData();
   const T = atlasTokens(mode);
   return (
     <AScreen T={T} active="recovery">
-      <AHeader T={T} kicker="Recovery · Tue May 20" title="Primed." sub="HRV elevated, RHR low. Cleared for full intensity."/>
+      <AHeader T={T} kicker={`Recovery · ${D.kickerShort}`} title={`${D.readinessLabel}.`} sub="HRV elevated, RHR low. Cleared for full intensity."/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 12 * d }}>
         {/* Big score panel */}
         <APanel T={T} d={d} pad={24}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-            <ARing T={T} value={78} size={132} stroke={6} label=""/>
+            <ARing T={T} value={D.readinessPct} size={132} stroke={6} label=""/>
             <div style={{ flex: 1 }}>
               <ALabel T={T}>State</ALabel>
-              <div style={{ fontFamily: atlasFont.body, fontSize: 24, fontWeight: 500, color: T.t1, letterSpacing: '-0.02em', marginTop: 6 }}>Primed</div>
+              <div style={{ fontFamily: atlasFont.body, fontSize: 24, fontWeight: 500, color: T.t1, letterSpacing: '-0.02em', marginTop: 6 }}>{D.readinessLabel}</div>
               <div style={{ fontFamily: atlasFont.body, fontSize: 12, color: T.t2, marginTop: 6, lineHeight: 1.5 }}>
                 You scored higher than 82% of your last 30 days.
                 Your nervous system is ready.
@@ -527,10 +526,10 @@ function AtlasRecovery({ mode='dark', d=1 }) {
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 14, marginTop: 22, paddingTop: 18, borderTop: `1px solid ${T.line}` }}>
-            <AMetric T={T} value="74" unit="ms" label="HRV" big={22} delta="+9"/>
-            <AMetric T={T} value="48" unit="bpm" label="RHR" big={22} delta="-2"/>
+            <AMetric T={T} value={D.hrv} unit="ms" label="HRV" big={22} delta={D.hrvDelta}/>
+            <AMetric T={T} value={D.rhr} unit="bpm" label="RHR" big={22} delta=""/>
             <AMetric T={T} value="92" unit="/100" label="Sleep" big={22}/>
-            <AMetric T={T} value="13.4" unit="" label="Strain" big={22}/>
+            <AMetric T={T} value={D.strain} unit="" label="Strain" big={22}/>
           </div>
         </APanel>
 
@@ -540,13 +539,13 @@ function AtlasRecovery({ mode='dark', d=1 }) {
             <div>
               <ALabel T={T}>HRV · 14-day</ALabel>
               <div style={{ fontFamily: atlasFont.mono, fontSize: 26, fontWeight: 500, color: T.t1, marginTop: 8, letterSpacing: '-0.02em' }}>
-                74<span style={{ fontSize: 13, color: T.t3 }}> ms</span>
+                {D.hrv}<span style={{ fontSize: 13, color: T.t3 }}> ms</span>
               </div>
             </div>
-            <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.pos }}>+9% vs 28d</span>
+            <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.pos }}>{D.hrvDelta}</span>
           </div>
           <div style={{ marginTop: 18 }}>
-            <ALine T={T} data={HRV_TREND} h={84} w={340}/>
+            <ALine T={T} data={D.hrvTrend} h={84} w={340}/>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontFamily: atlasFont.mono, fontSize: 10, color: T.t3 }}>
             <span>May 06</span><span>May 13</span><span>May 20</span>
@@ -576,7 +575,7 @@ function AtlasRecovery({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>7h 42m</span>
           </div>
           <div style={{ marginTop: 14 }}>
-            <ASleepArch T={T}/>
+            <ASleepArch T={T} stages={D.sleepStages}/>
           </div>
           <CRuleA T={T}/>
           <div style={{ fontFamily: atlasFont.body, fontSize: 12, color: T.t2, lineHeight: 1.5 }}>
@@ -592,7 +591,7 @@ function AtlasRecovery({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.pos }}>27 of 30 · A</span>
           </div>
           <div style={{ marginTop: 14 }}>
-            <AHeatmap T={T}/>
+            <AHeatmap T={T} data={D.adherence30}/>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 12, fontFamily: atlasFont.mono, fontSize: 9, color: T.t3, letterSpacing: '0.14em' }}>
             <span>30D AGO</span>
@@ -618,6 +617,7 @@ function AtlasRecovery({ mode='dark', d=1 }) {
 // WORKOUT (mid-session)
 // ───────────────────────────────────────────────────────────────
 function AtlasWorkout({ mode='dark', d=1 }) {
+  const D = useAithosData();
   const T = atlasTokens(mode);
   return (
     <AScreen T={T} active="workout">
@@ -711,7 +711,7 @@ function AtlasWorkout({ mode='dark', d=1 }) {
                 <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t3 }}>bpm</span>
               </div>
               <div style={{ marginTop: 8 }}>
-                <AHRLive T={T}/>
+                <AHRLive T={T} data={D.hrLive}/>
               </div>
               <div style={{ marginTop: 8, fontFamily: atlasFont.mono, fontSize: 10, color: T.t3, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
                 Z3 · Aerobic
@@ -723,15 +723,15 @@ function AtlasWorkout({ mode='dark', d=1 }) {
         {/* Exercise list */}
         <APanel T={T} d={d} pad={18}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <ALabel T={T}>Session · {TODAY_WORKOUT.name}</ALabel>
+            <ALabel T={T}>Session · {D.todayWorkout?.name ?? "—"}</ALabel>
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>1 / 5</span>
           </div>
           <div style={{ marginTop: 14 }}>
-            {TODAY_WORKOUT.exercises.map((ex, i) => {
+            {(D.todayWorkout?.exercises ?? []).map((ex, i) => {
               const state = i === 0 ? 'active' : i < 1 ? 'done' : 'next';
               return (
                 <div key={ex.name} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0',
-                  borderBottom: i < TODAY_WORKOUT.exercises.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
+                  borderBottom: i < (D.todayWorkout?.exercises ?? []).length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                   <div style={{ width: 22, height: 22, borderRadius: 11, flex: '0 0 22px',
                     background: state === 'active' ? T.accent : state === 'done' ? T.pos : 'transparent',
                     border: state === 'next' ? `1px solid ${T.line}` : 'none',
@@ -763,6 +763,7 @@ function AtlasWorkout({ mode='dark', d=1 }) {
 // PROGRESS
 // ───────────────────────────────────────────────────────────────
 function AtlasProgress({ mode='dark', d=1 }) {
+  const D = useAithosData();
   const T = atlasTokens(mode);
   return (
     <AScreen T={T} active="progress">
@@ -785,7 +786,7 @@ function AtlasProgress({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.pos }}>+8.4% vs Feb</span>
           </div>
           <div style={{ marginTop: 18 }}>
-            <ALine T={T} data={STRENGTH_TRAJECTORY} h={140} w={340}/>
+            <ALine T={T} data={D.strengthTrajectory} h={140} w={340}/>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontFamily: atlasFont.mono, fontSize: 10, color: T.t3 }}>
             <span>Feb</span><span>Mar</span><span>Apr</span><span>May</span>
@@ -826,7 +827,7 @@ function AtlasProgress({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>This week</span>
           </div>
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {VOLUME_BY_MUSCLE.map(m => {
+            {D.volumeByMuscle.map(m => {
               const pct = Math.min(m.sets / (m.target * 1.4), 1);
               const targetPct = m.target / (m.target * 1.4);
               const over = m.sets > m.target;
@@ -855,10 +856,10 @@ function AtlasProgress({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>kg</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
-            <ALiftMini T={T} data={LIFT_SERIES.squat} name="Back Squat" value="152.5" delta="+10"/>
-            <ALiftMini T={T} data={LIFT_SERIES.deadlift} name="Deadlift" value="185" delta="+10"/>
-            <ALiftMini T={T} data={LIFT_SERIES.bench} name="Bench Press" value="107.5" delta="+5"/>
-            <ALiftMini T={T} data={LIFT_SERIES.press} name="OH Press" value="77.5" delta="+2.5"/>
+            <ALiftMini T={T} data={D.liftSeries.squat} name="Back Squat" value="152.5" delta="+10"/>
+            <ALiftMini T={T} data={D.liftSeries.deadlift} name="Deadlift" value="185" delta="+10"/>
+            <ALiftMini T={T} data={D.liftSeries.bench} name="Bench Press" value="107.5" delta="+5"/>
+            <ALiftMini T={T} data={D.liftSeries.press} name="OH Press" value="77.5" delta="+2.5"/>
           </div>
         </APanel>
 
@@ -869,7 +870,7 @@ function AtlasProgress({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.pos }}>92% · 25 of 27</span>
           </div>
           <div style={{ marginTop: 14 }}>
-            <AHeatmap T={T}/>
+            <AHeatmap T={T} data={D.adherence30}/>
           </div>
         </APanel>
 
@@ -883,9 +884,9 @@ function AtlasProgress({ mode='dark', d=1 }) {
             </div>
           </div>
           <div style={{ position: 'relative', marginTop: 16, height: 90 }}>
-            <ALine T={T} data={BODY_COMP.leanMass} h={90} w={340} color={T.accent} fill={false} gradId="atlasLean"/>
+            <ALine T={T} data={D.bodyComp.leanMass} h={90} w={340} color={T.accent} fill={false} gradId="atlasLean"/>
             <div style={{ position: 'absolute', inset: 0 }}>
-              <ALine T={T} data={BODY_COMP.bodyFat.map(v => v + 50)} h={90} w={340} color={T.t2} fill={false} gradId="atlasFat"/>
+              <ALine T={T} data={D.bodyComp.bodyFat.map(v => v + 50)} h={90} w={340} color={T.t2} fill={false} gradId="atlasFat"/>
             </div>
           </div>
         </APanel>
@@ -900,20 +901,21 @@ function AtlasProgress({ mode='dark', d=1 }) {
 // NUTRITION
 // ───────────────────────────────────────────────────────────────
 function AtlasNutrition({ mode='dark', d=1 }) {
+  const D = useAithosData();
   const T = atlasTokens(mode);
   const macros = [
-    { name: 'Protein', val: 126, goal: 165, unit: 'g' },
-    { name: 'Carbs', val: 168, goal: 220, unit: 'g' },
-    { name: 'Fat', val: 64, goal: 75, unit: 'g' },
+    { name: 'Protein', val: D.macros.p.v, goal: D.macros.p.t, unit: 'g' },
+    { name: 'Carbs', val: D.macros.c.v, goal: D.macros.c.t, unit: 'g' },
+    { name: 'Fat', val: D.macros.f.v, goal: D.macros.f.t, unit: 'g' },
   ];
   return (
     <AScreen T={T} active="nutrition">
-      <AHeader T={T} kicker="Nutrition · Tuesday" title="1,760 kcal" sub="Of 2,400 target · on pace for surplus by 18:00"/>
+      <AHeader T={T} kicker={`Nutrition · ${D.kickerShort}`} title={`${D.kcalConsumed} kcal`} sub={`Of ${D.kcalTarget} target · on pace for surplus by 18:00`}/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 12 * d }}>
         {/* Hero kcal */}
         <APanel T={T} d={d} pad={22}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-            <ARing T={T} value={73} max={100} size={108} stroke={5} label="of target"/>
+            <ARing T={T} value={D.kcalTarget ? Math.round((D.kcalConsumed / D.kcalTarget) * 100) : 0} max={100} size={108} stroke={5} label="of target"/>
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
               {macros.map(m => (
                 <div key={m.name}>
@@ -934,9 +936,9 @@ function AtlasNutrition({ mode='dark', d=1 }) {
         <APanel T={T} d={d} pad={20}>
           <ALabel T={T}>Today's meals</ALabel>
           <div style={{ marginTop: 12 }}>
-            {MEALS.map((m, i) => (
+            {D.meals.map((m, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '12px 0', borderBottom: i < MEALS.length - 1 ? `1px solid ${T.line}` : 'none' }}>
+                padding: '12px 0', borderBottom: i < D.meals.length - 1 ? `1px solid ${T.line}` : 'none' }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontFamily: atlasFont.mono, fontSize: 10, color: T.t3, letterSpacing: '0.1em' }}>{m.time}</div>
                   <div style={{ fontFamily: atlasFont.body, fontSize: 13, color: T.t1, marginTop: 3 }}>{m.name}</div>
@@ -962,9 +964,9 @@ function AtlasNutrition({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>Edit stack</span>
           </div>
           <div style={{ marginTop: 12 }}>
-            {SUPPLEMENTS.map((s, i) => (
+            {D.supplements.map((s, i) => (
               <div key={s.name} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '10px 0', borderBottom: i < SUPPLEMENTS.length - 1 ? `1px solid ${T.line}` : 'none' }}>
+                padding: '10px 0', borderBottom: i < D.supplements.length - 1 ? `1px solid ${T.line}` : 'none' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <div style={{ width: 22, height: 22, borderRadius: 11,
                     background: s.taken ? T.accent : 'transparent', border: `1px solid ${s.taken ? T.accent : T.line}`,
@@ -989,7 +991,7 @@ function AtlasNutrition({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>1.75 / 3.0 L</span>
           </div>
           <div style={{ marginTop: 16 }}>
-            <AHydroBars T={T}/>
+            <AHydroBars T={T} data={D.hydration}/>
           </div>
         </APanel>
 
@@ -1000,7 +1002,7 @@ function AtlasNutrition({ mode='dark', d=1 }) {
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>4 tracked</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginTop: 18 }}>
-            {MICRO.map((m, i) => (
+            {D.micro.map((m, i) => (
               <AMiniRing key={m.name} T={T} value={m.val} max={m.goal} label={m.name} unit={m.unit}
                 color={i === 0 ? T.alert : i === 1 ? T.accent : i === 2 ? T.warn : T.pos}/>
             ))}

@@ -4,12 +4,10 @@ import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import {
   AithosWordmark, Icon,
-  HRV_TREND, STRENGTH_TRAJECTORY, VOLUME_BY_MUSCLE,
-  TODAY_WORKOUT, MEALS, SUPPLEMENTS,
   useCountUp, useDraw, useTimer, formatMMSS,
-  ADHERENCE_30, SLEEP_STAGES, HR_LIVE, LIFT_SERIES, HYDRATION_DAY, MICRO,
-  COACH_MESSAGES, UPCOMING,
+  ADHERENCE_30, SLEEP_STAGES, HR_LIVE, HYDRATION_DAY,
 } from "./runtime";
+import { useAithosData } from "./data";
 
 // CLINIC — Lab Report direction
 // Levels / Function Health / Equinox DNA. Light-default with warm bone paper,
@@ -332,23 +330,24 @@ function CScreen({ T, children, active }) {
 // ───────────────────────────────────────────────────────────────
 function ClinicHome({ mode='dark', d=1 }) {
   const T = clinicTokens(mode);
+  const D = useAithosData();
   const [, navigate] = useLocation();
   return (
     <CScreen T={T} active="home">
-      <CHeader T={T} kicker="Tuesday, May 20 · Issue 142" title={<span>Good morning, <em>Alex</em>.</span>} sub="A primed body. The lower-body programming is asking to be trained today."/>
+      <CHeader T={T} kicker={`${D.kicker} · Issue 142`} title={<span>{D.greeting}, <em>{D.firstName}</em>.</span>} sub="A primed body. The lower-body programming is asking to be trained today."/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 14 * d }}>
         {/* Hero — report card */}
         <CPanel T={T} d={d} pad={24}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
             <CLabel T={T}>Today's reading</CLabel>
-            <CLabel T={T} color={T.sage}>↑ Primed</CLabel>
+            <CLabel T={T} color={T.sage}>↑ {D.readinessLabel ?? "—"}</CLabel>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 24, marginTop: 10 }}>
-            <CScore T={T} value={78} grade="A−" big={72}/>
+            <CScore T={T} value={D.readinessPct ?? 0} grade="A−" big={72}/>
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-              <CKV T={T} k="HRV" v="74" unit="ms" note="ref 58–72"/>
-              <CKV T={T} k="Resting HR" v="48" unit="bpm" note="ref 50–60"/>
-              <CKV T={T} k="Sleep" v="7:42" note="92% quality"/>
+              <CKV T={T} k="HRV" v={D.hrv ?? "—"} unit="ms" note="ref 58–72"/>
+              <CKV T={T} k="Resting HR" v={D.rhr ?? "—"} unit="bpm" note="ref 50–60"/>
+              <CKV T={T} k="Sleep" v={D.sleep ?? "—"} note={D.sleepQuality ?? ""}/>
             </div>
           </div>
         </CPanel>
@@ -367,9 +366,9 @@ function ClinicHome({ mode='dark', d=1 }) {
               Today · 09:30
             </div>
             <div style={{ position: 'absolute', left: 22, bottom: 18, right: 22 }}>
-              <CSerif T={T} size={26} italic weight={400}>{TODAY_WORKOUT.name}</CSerif>
+              <CSerif T={T} size={26} italic weight={400}>{D.todayWorkout?.name ?? "—"}</CSerif>
               <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t2, marginTop: 6, letterSpacing: '0.12em', textTransform: 'uppercase' }}>
-                {TODAY_WORKOUT.block} · {TODAY_WORKOUT.exercises.length} lifts · {TODAY_WORKOUT.duration}m
+                {D.todayWorkout?.block ?? "—"} · {D.todayWorkout?.exercises?.length ?? 0} lifts · {D.todayWorkout?.duration ?? "—"}m
               </div>
             </div>
           </div>
@@ -386,9 +385,7 @@ function ClinicHome({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={24} style={{ background: T.surface2 }}>
           <CLabel T={T} color={T.camel}>Brief · from your coach</CLabel>
           <CSerif T={T} size={20} italic weight={400} style={{ marginTop: 10 }}>
-            "Your nervous system woke up confident.
-            The squat programming wants you today.
-            Eat the extra 250 kcal at dinner."
+            {D.aiRead ?? `"Your nervous system woke up confident. The squat programming wants you today. Eat the extra 250 kcal at dinner."`}
           </CSerif>
           <CRule T={T} mt={14} mb={10}/>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -417,7 +414,7 @@ function ClinicHome({ mode='dark', d=1 }) {
             <CLabel T={T} color={T.camel}>Open</CLabel>
           </div>
           <div style={{ marginTop: 12 }}>
-            {COACH_MESSAGES.slice(0,2).map((m, i, arr) => (
+            {(D.coachMessages ?? []).slice(0,2).map((m, i, arr) => (
               <div key={i} style={{ display: 'flex', gap: 14, padding: '14px 0',
                 borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                 <div style={{ width: 34, height: 34, background: T.surface2, border: `1px solid ${T.line}`,
@@ -449,7 +446,7 @@ function ClinicHome({ mode='dark', d=1 }) {
           <CPanel T={T} d={d} pad={16}>
             <CLabel T={T}>Streak</CLabel>
             <div style={{ marginTop: 8 }}>
-              <CSerif T={T} size={28} weight={400}>23 <span style={{ fontSize: 12, color: T.t3, fontFamily: clinicFont.mono }}>days</span></CSerif>
+              <CSerif T={T} size={28} weight={400}>{D.streak ?? 0} <span style={{ fontSize: 12, color: T.t3, fontFamily: clinicFont.mono }}>days</span></CSerif>
             </div>
             <div style={{ display: 'flex', gap: 2, marginTop: 10 }}>
               {[1,1,1,1,1,1,0].map((v,i) => (
@@ -463,7 +460,7 @@ function ClinicHome({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <CLabel T={T}>The week ahead</CLabel>
           <div style={{ marginTop: 10 }}>
-            {UPCOMING.map((u, i, arr) => (
+            {(D.upcoming ?? []).map((u, i, arr) => (
               <div key={u.date} className="a-tappable" style={{ display: 'flex', alignItems: 'baseline', gap: 14,
                 padding: '14px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                 <div style={{ fontFamily: clinicFont.mono, fontSize: 11, color: T.t3, letterSpacing: '0.12em', width: 60, flex: '0 0 60px' }}>{u.d.toUpperCase()} {u.date.split(' ')[1]}</div>
@@ -488,6 +485,7 @@ function ClinicHome({ mode='dark', d=1 }) {
 // ───────────────────────────────────────────────────────────────
 function ClinicRecovery({ mode='dark', d=1 }) {
   const T = clinicTokens(mode);
+  const D = useAithosData();
   return (
     <CScreen T={T} active="recovery">
       <CHeader T={T} kicker="Recovery report · Tue May 20"
@@ -498,7 +496,7 @@ function ClinicRecovery({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={28} style={{ textAlign: 'center' }}>
           <CLabel T={T}>Composite recovery</CLabel>
           <div style={{ marginTop: 14 }}>
-            <CScore T={T} value={78} grade="A−" big={120}/>
+            <CScore T={T} value={D.readinessPct ?? 0} grade="A−" big={120}/>
           </div>
           <CRule T={T} mt={18} mb={14}/>
           <div style={{ fontFamily: clinicFont.body, fontSize: 13, color: T.t2, lineHeight: 1.55, maxWidth: 280, margin: '0 auto' }}>
@@ -511,11 +509,11 @@ function ClinicRecovery({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <CLabel T={T}>Component metrics</CLabel>
           <div style={{ marginTop: 12 }}>
-            <CKV T={T} k="HRV (rMSSD)" v="74" unit="ms" note="↑ above 28d avg · A"/>
-            <CKV T={T} k="Resting heart rate" v="48" unit="bpm" note="↓ below baseline · A"/>
+            <CKV T={T} k="HRV (rMSSD)" v={D.hrv ?? "—"} unit="ms" note="↑ above 28d avg · A"/>
+            <CKV T={T} k="Resting heart rate" v={D.rhr ?? "—"} unit="bpm" note="↓ below baseline · A"/>
             <CKV T={T} k="Sleep efficiency" v="92" unit="%" note="↑ above 85% target · A"/>
             <CKV T={T} k="Recovery latency" v="14" unit="min" note="↓ below 22m target · A"/>
-            <CKV T={T} k="Training strain" v="13.4" unit="/21" note="optimal · B+"/>
+            <CKV T={T} k="Training strain" v={D.strain ?? "—"} unit="/21" note="optimal · B+"/>
             <CKV T={T} k="Skin temperature" v="–0.2" unit="°C" note="within range · A"/>
           </div>
         </CPanel>
@@ -524,13 +522,13 @@ function ClinicRecovery({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <CLabel T={T}>HRV · 14-day trace</CLabel>
-            <span style={{ fontFamily: clinicFont.mono, fontSize: 11, color: T.sage, fontWeight: 500 }}>+9% vs 28d</span>
+            <span style={{ fontFamily: clinicFont.mono, fontSize: 11, color: T.sage, fontWeight: 500 }}>{D.hrvDelta ?? ""}</span>
           </div>
           <CSerif T={T} size={32} weight={400} style={{ marginTop: 8 }}>
-            74<span style={{ fontFamily: clinicFont.mono, fontSize: 13, color: T.t3 }}> ms</span>
+            {D.hrv ?? "—"}<span style={{ fontFamily: clinicFont.mono, fontSize: 13, color: T.t3 }}> ms</span>
           </CSerif>
           <div style={{ marginTop: 14 }}>
-            <CSpark T={T} data={HRV_TREND} h={86} w={340}/>
+            <CSpark T={T} data={D.hrvTrend} h={86} w={340}/>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8,
             fontFamily: clinicFont.mono, fontSize: 9, color: T.t3, letterSpacing: '0.12em' }}>
@@ -552,10 +550,10 @@ function ClinicRecovery({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <CLabel T={T}>Sleep · last night</CLabel>
-            <CSerif T={T} size={28} weight={400}>7<span style={{ fontSize: 14, color: T.t3, fontFamily: clinicFont.mono }}>h</span>42</CSerif>
+            <CSerif T={T} size={28} weight={400}>{D.sleep?.split(':')[0] ?? "—"}<span style={{ fontSize: 14, color: T.t3, fontFamily: clinicFont.mono }}>h</span>{D.sleep?.split(':')[1] ?? ""}</CSerif>
           </div>
           <div style={{ marginTop: 18 }}>
-            <CSleepArch T={T}/>
+            <CSleepArch T={T} stages={D.sleepStages}/>
           </div>
           <CRule T={T} mt={18} mb={10}/>
           <CSerif T={T} size={15} italic weight={400} style={{ color: T.t2, lineHeight: 1.55 }}>
@@ -571,7 +569,7 @@ function ClinicRecovery({ mode='dark', d=1 }) {
             <CLabel T={T} color={T.sage}>27 of 30 · grade A</CLabel>
           </div>
           <div style={{ marginTop: 18 }}>
-            <CHeatmap T={T}/>
+            <CHeatmap T={T} data={D.adherence30}/>
           </div>
         </CPanel>
 
@@ -586,6 +584,7 @@ function ClinicRecovery({ mode='dark', d=1 }) {
 // ───────────────────────────────────────────────────────────────
 function ClinicWorkout({ mode='dark', d=1 }) {
   const T = clinicTokens(mode);
+  const D = useAithosData();
   return (
     <CScreen T={T} active="workout">
       <div style={{ padding: '14px 22px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -594,8 +593,8 @@ function ClinicWorkout({ mode='dark', d=1 }) {
           <Icon name="arrowLeft" size={15} color={T.t2}/>
         </button>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t3, letterSpacing: '0.18em', textTransform: 'uppercase' }}>Exercise 01 / 05</div>
-          <CSerif T={T} size={16} italic weight={400} style={{ marginTop: 4 }}>Lower Body · Strength</CSerif>
+          <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t3, letterSpacing: '0.18em', textTransform: 'uppercase' }}>Exercise 01 / {String(D.todayWorkout?.exercises?.length ?? 0).padStart(2,'0')}</div>
+          <CSerif T={T} size={16} italic weight={400} style={{ marginTop: 4 }}>{D.todayWorkout?.block ?? "—"}</CSerif>
         </div>
         <div style={{ fontFamily: clinicFont.mono, fontSize: 13, color: T.t1, padding: '6px 10px', borderRadius: 4, background: T.surface, border: `1px solid ${T.line}` }}>22:14</div>
       </div>
@@ -693,7 +692,7 @@ function ClinicWorkout({ mode='dark', d=1 }) {
                 <CSerif T={T} size={36} weight={400}>128<span style={{ fontSize: 13, color: T.t3, fontFamily: clinicFont.mono }}> bpm</span></CSerif>
               </div>
               <div style={{ marginTop: 12 }}>
-                <CHRLive T={T}/>
+                <CHRLive T={T} data={D.hrLive}/>
               </div>
               <div style={{ marginTop: 10, fontFamily: clinicFont.mono, fontSize: 10, color: T.sage, letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 500 }}>
                 Zone 3 · aerobic
@@ -706,11 +705,11 @@ function ClinicWorkout({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <CLabel T={T}>Session sequence</CLabel>
           <CRule T={T} mt={12} mb={4}/>
-          {TODAY_WORKOUT.exercises.map((ex, i) => {
+          {(D.todayWorkout?.exercises ?? []).map((ex, i, arrEx) => {
             const state = i === 0 ? 'active' : 'next';
             return (
               <div key={ex.name} style={{ display: 'flex', alignItems: 'baseline', gap: 14, padding: '12px 0',
-                borderBottom: i < TODAY_WORKOUT.exercises.length - 1 ? `1px solid ${T.line2}` : 'none',
+                borderBottom: i < arrEx.length - 1 ? `1px solid ${T.line2}` : 'none',
                 background: state === 'active' ? T.chip : 'transparent' }}>
                 <span style={{ fontFamily: clinicFont.mono, fontSize: 11, color: T.t3, width: 24, flex: '0 0 24px', fontWeight: 500 }}>{String(i+1).padStart(2,'0')}</span>
                 <div style={{ flex: 1 }}>
@@ -736,6 +735,7 @@ function ClinicWorkout({ mode='dark', d=1 }) {
 // ───────────────────────────────────────────────────────────────
 function ClinicProgress({ mode='dark', d=1 }) {
   const T = clinicTokens(mode);
+  const D = useAithosData();
   return (
     <CScreen T={T} active="progress">
       <CHeader T={T} kicker="Progress · 90-day report"
@@ -766,7 +766,7 @@ function ClinicProgress({ mode='dark', d=1 }) {
             </div>
           </div>
           <div style={{ marginTop: 18 }}>
-            <CSpark T={T} data={STRENGTH_TRAJECTORY} h={140} w={340} refBand={false}/>
+            <CSpark T={T} data={D.strengthTrajectory} h={140} w={340} refBand={false}/>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10,
             fontFamily: clinicFont.mono, fontSize: 9, color: T.t3, letterSpacing: '0.16em' }}>
@@ -808,7 +808,7 @@ function ClinicProgress({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <CLabel T={T}>Weekly volume · sets vs target</CLabel>
           <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {VOLUME_BY_MUSCLE.map(m => {
+            {(D.volumeByMuscle ?? []).map(m => {
               const pct = Math.min(m.sets / (m.target * 1.4), 1);
               const targetPct = m.target / (m.target * 1.4);
               const over = m.sets >= m.target;
@@ -838,10 +838,10 @@ function ClinicProgress({ mode='dark', d=1 }) {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', marginTop: 14,
             border: `1px solid ${T.line}`, borderRight: 'none', borderBottom: 'none' }}>
-            <CLiftMini T={T} data={LIFT_SERIES.squat} name="Back Squat" value="152.5" delta="+10"/>
-            <CLiftMini T={T} data={LIFT_SERIES.deadlift} name="Deadlift" value="185" delta="+10"/>
-            <CLiftMini T={T} data={LIFT_SERIES.bench} name="Bench" value="107.5" delta="+5"/>
-            <CLiftMini T={T} data={LIFT_SERIES.press} name="OH Press" value="77.5" delta="+2.5"/>
+            <CLiftMini T={T} data={D.liftSeries.squat} name="Back Squat" value="152.5" delta="+10"/>
+            <CLiftMini T={T} data={D.liftSeries.deadlift} name="Deadlift" value="185" delta="+10"/>
+            <CLiftMini T={T} data={D.liftSeries.bench} name="Bench" value="107.5" delta="+5"/>
+            <CLiftMini T={T} data={D.liftSeries.press} name="OH Press" value="77.5" delta="+2.5"/>
           </div>
         </CPanel>
 
@@ -852,7 +852,7 @@ function ClinicProgress({ mode='dark', d=1 }) {
             <CLabel T={T} color={T.sage}>25 of 27 · 92%</CLabel>
           </div>
           <div style={{ marginTop: 16 }}>
-            <CHeatmap T={T}/>
+            <CHeatmap T={T} data={D.adherence30}/>
           </div>
         </CPanel>
 
@@ -867,16 +867,17 @@ function ClinicProgress({ mode='dark', d=1 }) {
 // ───────────────────────────────────────────────────────────────
 function ClinicNutrition({ mode='dark', d=1 }) {
   const T = clinicTokens(mode);
+  const D = useAithosData();
   const macros = [
-    { name: 'Protein', val: 126, goal: 165 },
-    { name: 'Carbohydrate', val: 168, goal: 220 },
-    { name: 'Fat', val: 64, goal: 75 },
+    { name: 'Protein', val: D.macros?.p?.v ?? 0, goal: D.macros?.p?.t ?? 0 },
+    { name: 'Carbohydrate', val: D.macros?.c?.v ?? 0, goal: D.macros?.c?.t ?? 0 },
+    { name: 'Fat', val: D.macros?.f?.v ?? 0, goal: D.macros?.f?.t ?? 0 },
   ];
   return (
     <CScreen T={T} active="nutrition">
       <CHeader T={T} kicker="Today's fuel · May 20"
         title={<span>On <em>pace</em>.</span>}
-        sub="1,760 of 2,400 kcal. You'll close the surplus by 18:00."/>
+        sub={`${(D.kcalConsumed ?? 0).toLocaleString()} of ${(D.kcalTarget ?? 2400).toLocaleString()} kcal. You'll close the surplus by 18:00.`}/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 14 * d }}>
         {/* Macros report */}
         <CPanel T={T} d={d} pad={26}>
@@ -885,7 +886,7 @@ function ClinicNutrition({ mode='dark', d=1 }) {
             <CLabel T={T} color={T.sage}>73% · on pace</CLabel>
           </div>
           <CSerif T={T} size={64} weight={400} style={{ marginTop: 6 }}>
-            1,760<span style={{ fontSize: 18, color: T.t3 }}> / 2,400 kcal</span>
+            {(D.kcalConsumed ?? 0).toLocaleString()}<span style={{ fontSize: 18, color: T.t3 }}> / {(D.kcalTarget ?? 2400).toLocaleString()} kcal</span>
           </CSerif>
           <CRule T={T} mt={18} mb={12}/>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -909,9 +910,9 @@ function ClinicNutrition({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <CLabel T={T}>Meal log</CLabel>
           <div style={{ marginTop: 12 }}>
-            {MEALS.map((m, i) => (
+            {(D.meals ?? []).map((m, i, arrM) => (
               <div key={i} style={{ display: 'flex', gap: 14, alignItems: 'flex-start',
-                padding: '14px 0', borderBottom: i < MEALS.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
+                padding: '14px 0', borderBottom: i < arrM.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                 <div style={{ width: 50, textAlign: 'left', flex: '0 0 50px' }}>
                   <div style={{ fontFamily: clinicFont.mono, fontSize: 13, color: T.t1, fontWeight: 500 }}>{m.time}</div>
                 </div>
@@ -939,7 +940,7 @@ function ClinicNutrition({ mode='dark', d=1 }) {
             <CLabel T={T} color={T.camel}>2 of 4 today</CLabel>
           </div>
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column' }}>
-            {SUPPLEMENTS.map((s, i, arr) => (
+            {(D.supplements ?? []).map((s, i, arr) => (
               <div key={s.name} style={{ display: 'flex', alignItems: 'center', gap: 12,
                 padding: '12px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                 <div style={{ width: 22, height: 22, borderRadius: 0,
@@ -963,7 +964,7 @@ function ClinicNutrition({ mode='dark', d=1 }) {
             <CSerif T={T} size={26} weight={400}>1.75 <span style={{ fontSize: 12, color: T.t3, fontFamily: clinicFont.mono }}>/ 3.0 L</span></CSerif>
           </div>
           <div style={{ marginTop: 18 }}>
-            <CHydroBars T={T}/>
+            <CHydroBars T={T} data={D.hydration}/>
           </div>
         </CPanel>
 
@@ -971,7 +972,7 @@ function ClinicNutrition({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <CLabel T={T}>Micronutrients · today</CLabel>
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {MICRO.map(m => (
+            {(D.micro ?? []).map(m => (
               <CMicroBar key={m.name} T={T} value={m.val} max={m.goal} label={m.name} unit={m.unit}/>
             ))}
           </div>

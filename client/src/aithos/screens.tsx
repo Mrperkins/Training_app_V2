@@ -4,6 +4,7 @@
 // selected skin + mode. The screens embed their own tab bars and fill
 // the viewport, so the app shell renders no chrome on these routes.
 import { useSkin } from "@/lib/theme";
+import { AithosDataProvider } from "./data";
 import { AtlasHome, AtlasRecovery, AtlasWorkout, AtlasProgress, AtlasNutrition } from "./atlas";
 import { EmberHome, EmberRecovery, EmberWorkout, EmberProgress, EmberNutrition } from "./ember";
 import { ClinicHome, ClinicRecovery, ClinicWorkout, ClinicProgress, ClinicNutrition } from "./clinic";
@@ -20,5 +21,9 @@ export function AithosScreen({ screen }: { screen: AithosScreenId }) {
   const { skin, mode } = useSkin();
   const dir = SCREENS[skin] ?? SCREENS.atlas;
   const Screen = dir[screen];
-  return <Screen mode={mode} />;
+  return (
+    <AithosDataProvider>
+      <Screen mode={mode} />
+    </AithosDataProvider>
+  );
 }

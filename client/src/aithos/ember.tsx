@@ -4,11 +4,10 @@ import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import {
   AithosWordmark, Icon,
-  HRV_TREND, TODAY_WORKOUT, MEALS, SUPPLEMENTS,
   useCountUp, useDraw, useTimer, formatMMSS,
-  ADHERENCE_30, SLEEP_STAGES, HR_LIVE, LIFT_SERIES, HYDRATION_DAY, MICRO,
-  COACH_MESSAGES, UPCOMING, STRENGTH_TRAJECTORY, VOLUME_BY_MUSCLE,
+  ADHERENCE_30, SLEEP_STAGES, HR_LIVE, HYDRATION_DAY,
 } from "./runtime";
+import { useAithosData } from "./data";
 
 // EMBER — Hardware Luxury direction
 // Eight Sleep / Tonal DNA. Obsidian + bone + ember orange + brass.
@@ -341,10 +340,11 @@ function EScreen({ T, children, active }) {
 // ───────────────────────────────────────────────────────────────
 function EmberHome({ mode='dark', d=1 }) {
   const T = emberTokens(mode);
+  const D = useAithosData();
   const [, navigate] = useLocation();
   return (
     <EScreen T={T} active="home">
-      <EHeader T={T} kicker="Tuesday · May 20" title="Good morning, Alex." sub="Primed for strength. Your body is asking for it."/>
+      <EHeader T={T} kicker={D.kickerShort} title={`${D.greeting}, ${D.firstName}.`} sub="Primed for strength. Your body is asking for it."/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 14 * d }}>
         {/* Hero — recovery ring + reading */}
         <EPanel T={T} d={d} pad={24} style={{ background: T.surface, position: 'relative', overflow: 'hidden' }}>
@@ -352,18 +352,18 @@ function EmberHome({ mode='dark', d=1 }) {
           <div style={{ position: 'absolute', top: -60, right: -60, width: 220, height: 220, borderRadius: '50%',
             background: `radial-gradient(circle, ${T.accent}26, transparent 70%)` }}/>
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 22 }}>
-            <ERing T={T} value={78} size={130} stroke={7}/>
+            <ERing T={T} value={D.readinessPct} size={130} stroke={7}/>
             <div style={{ flex: 1 }}>
               <ELabel T={T}>Recovery</ELabel>
-              <EDisplay T={T} size={26} italic weight={400} color={T.t1}>Primed.</EDisplay>
+              <EDisplay T={T} size={26} italic weight={400} color={T.t1}>{D.readinessLabel}.</EDisplay>
               <div style={{ fontFamily: emberFont.body, fontSize: 12, color: T.t2, marginTop: 6, lineHeight: 1.5 }}>
                 Higher than 82% of your last month.
               </div>
               <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
                 <div style={{ padding: '4px 9px', borderRadius: 99, background: T.chip,
-                  fontFamily: emberFont.body, fontSize: 10, color: T.t1, fontWeight: 500 }}>HRV 74ms</div>
+                  fontFamily: emberFont.body, fontSize: 10, color: T.t1, fontWeight: 500 }}>HRV {D.hrv}ms</div>
                 <div style={{ padding: '4px 9px', borderRadius: 99, background: T.chip,
-                  fontFamily: emberFont.body, fontSize: 10, color: T.t1, fontWeight: 500 }}>RHR 48</div>
+                  fontFamily: emberFont.body, fontSize: 10, color: T.t1, fontWeight: 500 }}>RHR {D.rhr}</div>
               </div>
             </div>
           </div>
@@ -382,9 +382,9 @@ function EmberHome({ mode='dark', d=1 }) {
                 fontWeight: 600, letterSpacing: '0.16em', textTransform: 'uppercase' }}>Today · 09:30</span>
             </div>
             <div style={{ position: 'absolute', left: 20, bottom: 16, right: 20 }}>
-              <EDisplay T={T} size={22} italic weight={400}>{TODAY_WORKOUT.name}</EDisplay>
+              <EDisplay T={T} size={22} italic weight={400}>{D.todayWorkout?.name ?? "—"}</EDisplay>
               <div style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t2, marginTop: 5, letterSpacing: '0.06em' }}>
-                {TODAY_WORKOUT.block} · {TODAY_WORKOUT.exercises.length} exercises · {TODAY_WORKOUT.duration} min
+                {D.todayWorkout?.block ?? "—"} · {D.todayWorkout?.exercises?.length ?? 0} exercises · {D.todayWorkout?.duration ?? "—"} min
               </div>
             </div>
           </div>
@@ -402,9 +402,9 @@ function EmberHome({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={20} style={{ borderLeft: `2px solid ${T.gold}` }}>
           <ELabel T={T}>Your read · this morning</ELabel>
           <div style={{ fontFamily: emberFont.display, fontSize: 18, color: T.t1, marginTop: 8, lineHeight: 1.45, fontStyle: 'italic' }}>
-            "Your nervous system woke up calm and confident. The squat
+            {D.aiRead ?? `"Your nervous system woke up calm and confident. The squat
             programming wants you today. Push the working sets — eat the
-            extra 250 kcal."
+            extra 250 kcal."`}
           </div>
           <div style={{ fontFamily: emberFont.body, fontSize: 10, color: T.t3, marginTop: 12, letterSpacing: '0.2em', textTransform: 'uppercase', fontWeight: 500 }}>
             — Coach AI · informed by Whoop, sleep, plan
@@ -433,7 +433,7 @@ function EmberHome({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.accent, fontWeight: 600 }}>Open</span>
           </div>
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column' }}>
-            {COACH_MESSAGES.slice(0,2).map((m, i, arr) => (
+            {D.coachMessages.slice(0,2).map((m, i, arr) => (
               <div key={i} style={{ display: 'flex', gap: 12, padding: '14px 0',
                 borderBottom: i < arr.length - 1 ? `1px solid ${T.line}` : 'none', alignItems: 'flex-start' }}>
                 <div style={{ width: 34, height: 34, borderRadius: 17, background: i === 0 ? T.accent : T.chip,
@@ -466,7 +466,7 @@ function EmberHome({ mode='dark', d=1 }) {
           <EPanel T={T} d={d} pad={16}>
             <ELabel T={T}>Streak</ELabel>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 8 }}>
-              <span style={{ fontFamily: emberFont.display, fontSize: 26, color: T.t1, letterSpacing: '-0.02em' }}>23</span>
+              <span style={{ fontFamily: emberFont.display, fontSize: 26, color: T.t1, letterSpacing: '-0.02em' }}>{D.streak}</span>
               <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t3 }}>days</span>
             </div>
             <div style={{ display: 'flex', gap: 3, marginTop: 10 }}>
@@ -484,7 +484,7 @@ function EmberHome({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t2, fontWeight: 600 }}>Schedule</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {UPCOMING.map((u, i, arr) => (
+            {D.upcoming.map((u, i, arr) => (
               <div key={u.date} className="a-tappable" style={{ display: 'flex', alignItems: 'center', gap: 14,
                 padding: '14px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line}` : 'none' }}>
                 <div style={{ width: 42, textAlign: 'center', flex: '0 0 42px' }}>
@@ -512,6 +512,7 @@ function EmberHome({ mode='dark', d=1 }) {
 // ───────────────────────────────────────────────────────────────
 function EmberRecovery({ mode='dark', d=1 }) {
   const T = emberTokens(mode);
+  const D = useAithosData();
   return (
     <EScreen T={T} active="recovery">
       <EHeader T={T} kicker="Recovery hub" title="A primed body." sub="Higher HRV. Quieter heart. Train without holding back."/>
@@ -521,8 +522,8 @@ function EmberRecovery({ mode='dark', d=1 }) {
           <div style={{ position: 'absolute', top: -80, left: -40, width: 280, height: 280, borderRadius: '50%',
             background: `radial-gradient(circle, ${T.accent}22, transparent 65%)` }}/>
           <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
-            <ERing T={T} value={78} size={170} stroke={9}/>
-            <EDisplay T={T} size={26} italic weight={400}>Primed</EDisplay>
+            <ERing T={T} value={D.readinessPct} size={170} stroke={9}/>
+            <EDisplay T={T} size={26} italic weight={400}>{D.readinessLabel}</EDisplay>
             <div style={{ fontFamily: emberFont.body, fontSize: 12, color: T.t2, maxWidth: 260, lineHeight: 1.5 }}>
               You scored higher than 82% of your last 30 days.
               Eat well, train hard, sleep early.
@@ -533,10 +534,10 @@ function EmberRecovery({ mode='dark', d=1 }) {
         {/* Vitals row */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           {[
-            { l: 'HRV', v: '74', u: 'ms', d: '+9% vs 28d', n: 'pulse', c: T.accent },
-            { l: 'Resting HR', v: '48', u: 'bpm', d: '-2 from avg', n: 'pulse', c: T.gold },
-            { l: 'Sleep', v: '7:42', u: '', d: '92% quality', n: 'moon', c: T.gold },
-            { l: 'Strain', v: '13.4', u: '/21', d: 'optimal zone', n: 'flame', c: T.accent },
+            { l: 'HRV', v: D.hrv, u: 'ms', d: D.hrvDelta, n: 'pulse', c: T.accent },
+            { l: 'Resting HR', v: D.rhr, u: 'bpm', d: '', n: 'pulse', c: T.gold },
+            { l: 'Sleep', v: D.sleep, u: '', d: D.sleepQuality, n: 'moon', c: T.gold },
+            { l: 'Strain', v: D.strain, u: '/21', d: 'optimal zone', n: 'flame', c: T.accent },
           ].map(s => (
             <EPanel key={s.l} T={T} d={d} pad={16}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -559,7 +560,7 @@ function EmberRecovery({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.pos, fontWeight: 600 }}>+9%</span>
           </div>
           <div style={{ marginTop: 14 }}>
-            <EArea T={T} data={HRV_TREND} h={100} w={340}/>
+            <EArea T={T} data={D.hrvTrend} h={100} w={340}/>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8,
             fontFamily: emberFont.body, fontSize: 10, color: T.t3, letterSpacing: '0.1em' }}>
@@ -583,7 +584,7 @@ function EmberRecovery({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.display, fontSize: 22, color: T.t1, letterSpacing: '-0.02em' }}>7h42</span>
           </div>
           <div style={{ marginTop: 16 }}>
-            <ESleepArch T={T}/>
+            <ESleepArch T={T} stages={D.sleepStages}/>
           </div>
           <div style={{ marginTop: 16, paddingTop: 16, borderTop: `1px solid ${T.line}`,
             fontFamily: emberFont.display, fontStyle: 'italic', fontSize: 15, color: T.t2, lineHeight: 1.5 }}>
@@ -598,7 +599,7 @@ function EmberRecovery({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.pos, fontWeight: 600 }}>27 of 30 · primed</span>
           </div>
           <div style={{ marginTop: 16 }}>
-            <EHeatmap T={T}/>
+            <EHeatmap T={T} data={D.adherence30}/>
           </div>
         </EPanel>
 
@@ -613,6 +614,7 @@ function EmberRecovery({ mode='dark', d=1 }) {
 // ───────────────────────────────────────────────────────────────
 function EmberWorkout({ mode='dark', d=1 }) {
   const T = emberTokens(mode);
+  const D = useAithosData();
   return (
     <EScreen T={T} active="workout">
       <div style={{ padding: '14px 22px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -729,7 +731,7 @@ function EmberWorkout({ mode='dark', d=1 }) {
                 <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t3 }}>bpm</span>
               </div>
               <div style={{ marginTop: 10 }}>
-                <EHRLive T={T}/>
+                <EHRLive T={T} data={D.hrLive}/>
               </div>
               <div style={{ marginTop: 10, fontFamily: emberFont.body, fontSize: 10, color: T.accent, letterSpacing: '0.16em', textTransform: 'uppercase', fontWeight: 600 }}>
                 Zone 3 · aerobic
@@ -745,11 +747,11 @@ function EmberWorkout({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t2, fontWeight: 600 }}>1 of 5</span>
           </div>
           <div style={{ marginTop: 14 }}>
-            {TODAY_WORKOUT.exercises.map((ex, i) => {
+            {(D.todayWorkout?.exercises ?? []).map((ex, i, arr) => {
               const state = i === 0 ? 'active' : 'next';
               return (
                 <div key={ex.name} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 0',
-                  borderBottom: i < TODAY_WORKOUT.exercises.length - 1 ? `1px solid ${T.line}` : 'none' }}>
+                  borderBottom: i < arr.length - 1 ? `1px solid ${T.line}` : 'none' }}>
                   <div style={{ width: 30, height: 30, borderRadius: 15, flex: '0 0 30px',
                     background: state === 'active' ? T.accent : T.chip,
                     display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -779,6 +781,7 @@ function EmberWorkout({ mode='dark', d=1 }) {
 // ───────────────────────────────────────────────────────────────
 function EmberProgress({ mode='dark', d=1 }) {
   const T = emberTokens(mode);
+  const D = useAithosData();
   return (
     <EScreen T={T} active="progress">
       <EHeader T={T} kicker="Progress · last 90 days" title="Quietly, you got stronger." sub="Volume held. Three lifts broke personal records."/>
@@ -800,7 +803,7 @@ function EmberProgress({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.body, fontSize: 12, color: T.pos, fontWeight: 600 }}>+8.4%</span>
           </div>
           <div style={{ marginTop: 18 }}>
-            <EArea T={T} data={STRENGTH_TRAJECTORY} h={150} w={340}/>
+            <EArea T={T} data={D.strengthTrajectory} h={150} w={340}/>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10,
             fontFamily: emberFont.body, fontSize: 10, color: T.t3, letterSpacing: '0.1em' }}>
@@ -838,7 +841,7 @@ function EmberProgress({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={20}>
           <ELabel T={T}>Weekly volume · sets vs target</ELabel>
           <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {VOLUME_BY_MUSCLE.map(m => {
+            {D.volumeByMuscle.map(m => {
               const pct = Math.min(m.sets / (m.target * 1.4), 1);
               const targetPct = m.target / (m.target * 1.4);
               const over = m.sets >= m.target;
@@ -865,10 +868,10 @@ function EmberProgress({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={22}>
           <ELabel T={T}>Lifts · 90-day trajectory</ELabel>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
-            <ELiftMini T={T} data={LIFT_SERIES.squat} name="Back Squat" value="152.5" delta="+10"/>
-            <ELiftMini T={T} data={LIFT_SERIES.deadlift} name="Deadlift" value="185" delta="+10"/>
-            <ELiftMini T={T} data={LIFT_SERIES.bench} name="Bench Press" value="107.5" delta="+5"/>
-            <ELiftMini T={T} data={LIFT_SERIES.press} name="OH Press" value="77.5" delta="+2.5"/>
+            <ELiftMini T={T} data={D.liftSeries.squat} name="Back Squat" value="152.5" delta="+10"/>
+            <ELiftMini T={T} data={D.liftSeries.deadlift} name="Deadlift" value="185" delta="+10"/>
+            <ELiftMini T={T} data={D.liftSeries.bench} name="Bench Press" value="107.5" delta="+5"/>
+            <ELiftMini T={T} data={D.liftSeries.press} name="OH Press" value="77.5" delta="+2.5"/>
           </div>
         </EPanel>
 
@@ -879,7 +882,7 @@ function EmberProgress({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.pos, fontWeight: 600 }}>92% · 25 of 27</span>
           </div>
           <div style={{ marginTop: 16 }}>
-            <EHeatmap T={T}/>
+            <EHeatmap T={T} data={D.adherence30}/>
           </div>
         </EPanel>
 
@@ -894,21 +897,22 @@ function EmberProgress({ mode='dark', d=1 }) {
 // ───────────────────────────────────────────────────────────────
 function EmberNutrition({ mode='dark', d=1 }) {
   const T = emberTokens(mode);
+  const D = useAithosData();
   const macros = [
-    { name: 'Protein', val: 126, goal: 165, c: T.accent },
-    { name: 'Carbs', val: 168, goal: 220, c: T.gold },
-    { name: 'Fat', val: 64, goal: 75, c: T.t2 },
+    { name: 'Protein', val: D.macros.p.v, goal: D.macros.p.t, c: T.accent },
+    { name: 'Carbs', val: D.macros.c.v, goal: D.macros.c.t, c: T.gold },
+    { name: 'Fat', val: D.macros.f.v, goal: D.macros.f.t, c: T.t2 },
   ];
   return (
     <EScreen T={T} active="nutrition">
-      <EHeader T={T} kicker="Today's fuel" title="1,760 kcal so far." sub="Of 2,400. You're on pace by 18:00."/>
+      <EHeader T={T} kicker="Today's fuel" title={`${D.kcalConsumed.toLocaleString()} kcal so far.`} sub={`Of ${D.kcalTarget.toLocaleString()}. You're on pace by 18:00.`}/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 14 * d }}>
         {/* Big kcal panel */}
         <EPanel T={T} d={d} pad={24} style={{ position: 'relative', overflow: 'hidden' }}>
           <div style={{ position: 'absolute', top: -60, right: -60, width: 220, height: 220, borderRadius: '50%',
             background: `radial-gradient(circle, ${T.accent}22, transparent 70%)` }}/>
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 22 }}>
-            <ERing T={T} value={1760} max={2400} size={140} stroke={8} label="of 2,400 kcal"/>
+            <ERing T={T} value={D.kcalConsumed} max={D.kcalTarget} size={140} stroke={8} label={`of ${D.kcalTarget.toLocaleString()} kcal`}/>
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 12 }}>
               {macros.map(m => (
                 <div key={m.name}>
@@ -932,9 +936,9 @@ function EmberNutrition({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.accent, fontWeight: 600 }}>+ Add meal</span>
           </div>
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column' }}>
-            {MEALS.map((m, i) => (
+            {D.meals.map((m, i, arr) => (
               <div key={i} style={{ display: 'flex', gap: 14, alignItems: 'flex-start',
-                padding: '14px 0', borderBottom: i < MEALS.length - 1 ? `1px solid ${T.line}` : 'none' }}>
+                padding: '14px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line}` : 'none' }}>
                 <div style={{ width: 40, textAlign: 'center', flex: '0 0 40px' }}>
                   <div style={{ fontFamily: emberFont.display, fontSize: 14, color: T.gold }}>{m.time.split(':')[0]}</div>
                   <div style={{ fontFamily: emberFont.body, fontSize: 10, color: T.t3, letterSpacing: '0.08em' }}>:{m.time.split(':')[1]}</div>
@@ -955,7 +959,7 @@ function EmberNutrition({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={20}>
           <ELabel T={T}>Supplement stack</ELabel>
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {SUPPLEMENTS.map(s => (
+            {D.supplements.map(s => (
               <div key={s.name} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <button style={{ width: 26, height: 26, borderRadius: 13,
                   background: s.taken ? T.accent : 'transparent',
@@ -979,7 +983,7 @@ function EmberNutrition({ mode='dark', d=1 }) {
             <span style={{ fontFamily: emberFont.display, fontSize: 22, color: T.t1, letterSpacing: '-0.02em' }}>1.75 <span style={{ fontSize: 13, color: T.t3, fontFamily: emberFont.body }}>/ 3.0 L</span></span>
           </div>
           <div style={{ marginTop: 18 }}>
-            <EHydroBars T={T}/>
+            <EHydroBars T={T} data={D.hydration}/>
           </div>
         </EPanel>
 
@@ -987,7 +991,7 @@ function EmberNutrition({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={22}>
           <ELabel T={T}>Micronutrients</ELabel>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginTop: 18 }}>
-            {MICRO.map((m, i) => (
+            {D.micro.map((m, i) => (
               <EMicroRing key={m.name} T={T} value={m.val} max={m.goal} label={m.name} unit={m.unit}
                 color={i === 0 ? T.alert : i === 1 ? T.accent : i === 2 ? T.gold : T.pos}/>
             ))}
