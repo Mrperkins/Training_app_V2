@@ -44,7 +44,7 @@ const ghostBtnStyle = {
   color: C.t2,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontSize: 12,
   fontWeight: 600,
   display: "inline-flex",
@@ -59,7 +59,7 @@ const voltBtnStyle = {
   border: "none",
   borderRadius: 8,
   padding: "12px 16px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -83,7 +83,7 @@ function StatusPill({ label, color }: { label: string; color: string }) {
       fontWeight: 700,
       letterSpacing: 2,
       textTransform: "uppercase",
-      fontFamily: "'DM Sans',sans-serif",
+      fontFamily: "var(--font-sans)",
     }}>{label}</span>
   );
 }
@@ -109,7 +109,7 @@ function FeedbackList() {
           <Label color={C.t4}>From Your Coach</Label>
           <h1
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 32,
               letterSpacing: -0.5,
@@ -188,7 +188,7 @@ function FeedbackList() {
                       )}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <p style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "var(--font-sans)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {a.exerciseName}
                       </p>
                       <p style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>
@@ -256,7 +256,7 @@ function FeedbackDetail({ id }: { id: number }) {
           <Label color={C.t4}>From Your Coach</Label>
           <h1
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 28,
               letterSpacing: -0.5,
@@ -321,7 +321,7 @@ function FeedbackDetail({ id }: { id: number }) {
                       >
                         <span style={{
                           color: C.sapphire,
-                          fontFamily: "'Rajdhani',sans-serif",
+                          fontFamily: "var(--font-display)",
                           fontWeight: 700,
                           fontVariantNumeric: "tabular-nums",
                         }}>
@@ -349,7 +349,7 @@ function FeedbackDetail({ id }: { id: number }) {
           }}
         >
           <Ic n="check" sz={16} col={C.emerald} />
-          <p style={{ color: C.emerald, fontSize: 12, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+          <p style={{ color: C.emerald, fontSize: 12, fontWeight: 700, fontFamily: "var(--font-sans)" }}>
             Reviewed by your coach
           </p>
         </div>

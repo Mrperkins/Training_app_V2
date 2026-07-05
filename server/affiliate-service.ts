@@ -152,7 +152,9 @@ const TAX_ENC_ALGO = "aes-256-gcm";
 function getTaxKey(): Buffer | null {
   const raw = process.env.AFFILIATE_TAX_ENCRYPTION_KEY;
   if (raw && raw.length > 0) return crypto.createHash("sha256").update(raw).digest();
-  if (process.env.NODE_ENV === "production") return null;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AFFILIATE_TAX_ENCRYPTION_KEY is required in production");
+  }
   // Dev/preview fallback. Stable so encrypted rows are decryptable across
   // restarts. Never used when the env var is set.
   return crypto.createHash("sha256").update("volt-dev-affiliate-tax-key").digest();
@@ -172,7 +174,15 @@ export function encryptTaxId(plaintext: string): string | null {
 // throwing so a key rotation doesn't crash the admin surface.
 export function decryptTaxIdLast4(packed: string | null | undefined): string | null {
   if (!packed) return null;
-  const key = getTaxKey();
+  // getTaxKey throws in prod when the key is unset; this is a display-only
+  // path, so degrade to null instead of 500ing the whole admin roster.
+  let key: Buffer | null;
+  try {
+    key = getTaxKey();
+  } catch (e) {
+    log(`affiliate: tax decrypt skipped — ${(e as Error).message}`, "affiliate");
+    return null;
+  }
   if (!key) return null;
   try {
     const [ivB64, tagB64, encB64] = packed.split(":");

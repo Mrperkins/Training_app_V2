@@ -15,7 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 
 const D = {
   bg: C.ink, card: C.ink2, card2: C.ink3, border: C.seam, volt: C.volt,
-  t1: C.t1, t2: C.t2, t3: C.t3, t4: C.t4, sans: "'DM Sans',sans-serif", disp: "'Rajdhani',sans-serif",
+  t1: C.t1, t2: C.t2, t3: C.t3, t4: C.t4, sans: "var(--font-sans)", disp: "var(--font-display)",
 };
 
 // data:<mime>;base64,<data> → { base64 (no prefix), mediaType, preview (full data URL) }
@@ -320,7 +320,7 @@ export default function CoachAgentPage() {
 
       {/* Live voice banner */}
       {live !== "idle" && (
-        <div data-testid="banner-live" style={{ margin: "0 16px", padding: "10px 14px", borderRadius: 12, background: "rgba(204,255,0,0.08)", border: `1px solid ${D.volt}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <div data-testid="banner-live" style={{ margin: "0 16px", padding: "10px 14px", borderRadius: 12, background: "color-mix(in srgb, var(--volt) 8%, transparent)", border: `1px solid ${D.volt}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
             <span style={{ width: 9, height: 9, borderRadius: 5, background: D.volt, display: "inline-block", animation: "pulse 1.4s ease-in-out infinite" }} />
             <span style={{ fontSize: 12.5, fontWeight: 700, color: D.t1 }}>

@@ -529,6 +529,70 @@ async function ruleShiftAdaptation(clientUserId: string): Promise<RuleResult | n
   };
 }
 
+async function ruleCyclePhaseLoad(clientUserId: string): Promise<RuleResult | null> {
+  const profile = await storage.getUserProfile(clientUserId);
+  // Match buildUserContext's gate: opt-in is the signal; exclude only
+  // explicit male profiles so opted-in athletes with sex unset keep it.
+  if (!profile?.cycleTrackingOptIn || profile?.sex === "male") return null;
+  const [latestCycle, periodStart] = await Promise.all([
+    storage.getLatestMenstrualCycleLog(clientUserId),
+    storage.getLatestMenstrualPeriodStart(clientUserId),
+  ]);
+  if (!latestCycle || !periodStart?.periodStartDate) return null;
+  const { computeCyclePhase } = await import("@shared/cycle-phase");
+  const { phase } = computeCyclePhase({
+    periodStartDate: periodStart.periodStartDate,
+    cycleLengthDays: periodStart.cycleLengthDays ?? null,
+  });
+  if (phase !== "luteal") return null;
+  const sev = latestCycle.lutealSymptomSeverity;
+  if (typeof sev !== "number" || sev < 4) return null;
+  return {
+    type: "cycle_load",
+    severity: "medium",
+    message: `Luteal phase — symptom severity ${sev}/5. Consider reducing training intensity this week.`,
+    suggestedAction: "Reduce session volume 10–15% and swap CNS-heavy days for technique work or mobility.",
+    payload: { phase, lutealSymptomSeverity: sev },
+    resolved: false,
+  };
+}
+
+async function ruleSupplementAdherence(clientUserId: string): Promise<RuleResult | null> {
+  const since = new Date(Date.now() - 7 * DAY_MS).toISOString().slice(0, 10);
+  const intakes = await storage.getSupplementIntakesSince(clientUserId, since).catch(() => []);
+  if (intakes.length === 0) return null;
+  const missed = intakes.filter(i => i.status === "missed");
+  if (missed.length < 4) return null;
+  return {
+    type: "supplement_adherence",
+    severity: "low",
+    message: `${missed.length} missed supplement doses in the last 7 days.`,
+    suggestedAction: "Check in on supplement routine — timing adjustments may improve adherence.",
+    payload: { missedCount: missed.length, totalScheduled: intakes.length },
+    resolved: false,
+  };
+}
+
+async function ruleBodyCompGap(clientUserId: string): Promise<RuleResult | null> {
+  const profile = await storage.getUserProfile(clientUserId);
+  const targetPathways = new Set(["recomp", "fatLoss", "fat_loss"]);
+  if (!profile?.pathway || !targetPathways.has(profile.pathway)) return null;
+  const entries = await storage.getBodyCompositionEntries(clientUserId);
+  if (entries.length === 0) return null;
+  const latest = entries[0];
+  if (!latest.recordedAt) return null;
+  const daysSince = Math.floor((Date.now() - new Date(latest.recordedAt).getTime()) / DAY_MS);
+  if (daysSince < 30) return null;
+  return {
+    type: "body_comp_gap",
+    severity: "low",
+    message: `No body composition entry in ${daysSince} days. Regular tracking supports ${profile.pathway} pathway adjustments.`,
+    suggestedAction: "Prompt the athlete for a weigh-in or body composition check.",
+    payload: { daysSince, pathway: profile.pathway },
+    resolved: false,
+  };
+}
+
 async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleResult): Promise<boolean> {
   const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, rule.type);
   if (existing) return false;
@@ -556,6 +620,9 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
       ruleLowEnergyAvailability(cid),
       ruleHealthspanDrift(cid),
       ruleShiftAdaptation(cid),
+      ruleCyclePhaseLoad(cid),
+      ruleSupplementAdherence(cid),
+      ruleBodyCompGap(cid),
     ];
     const results = await Promise.all(rules);
     for (const r of results) {

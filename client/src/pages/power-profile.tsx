@@ -75,8 +75,8 @@ const D = {
   crimson: C.crimson,
   sapphire: C.sapphire,
   orchid: C.orchid,
-  sans: "'DM Sans',sans-serif",
-  disp: "'Rajdhani',sans-serif",
+  sans: "var(--font-sans)",
+  disp: "var(--font-display)",
 };
 
 // ─── Lift colours per exercise id (fallback palette) ──────────────────────

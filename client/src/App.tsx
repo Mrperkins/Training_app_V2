@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ErrorBoundary } from "@/components/error-boundary";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
+import LandingAithos from "@/pages/landing-aithos";
 import Dashboard from "@/pages/dashboard";
 import Programs from "@/pages/programs";
 import ProgramDetail from "@/pages/program-detail";
@@ -34,6 +35,9 @@ import RecordsPage from "@/pages/records";
 import GoalsPage from "@/pages/goals";
 import CommitmentContractPage from "@/pages/commitment-contract";
 import NutritionPage from "@/pages/nutrition";
+import TodayPage from "@/pages/today";
+import { AIcon } from "@/components/aithos/atoms";
+import { AithosScreen } from "@/aithos/screens";
 import ReportCardPage from "@/pages/report-card";
 import ProposedUpdatesPage from "@/pages/proposed-updates";
 import {
@@ -103,17 +107,16 @@ import PowerProfilePage from "@/pages/power-profile";
 import CleanSportPage from "@/pages/clean-sport";
 import { BrandingProvider } from "@/lib/branding";
 import { useEffect, ElementType, useState } from "react";
-import { CoachSlideMenu } from "@/components/coach-slide-menu";
+import { CoachSlideMenu, CoachDesktopSidebar } from "@/components/coach-slide-menu";
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
 import { resolveUiMode } from "@shared/ui-mode";
 import { C, Ic, Dots, tint } from "@/lib/volt";
 
-// Home routing. All pathways land on the standard athlete Dashboard;
-// the Healthspan page is still reachable at /healthspan. (Previously the
-// "healthspan" pathway forced the Healthspan dashboard onto the home
-// screen — reverted per user request.)
+// Home routing — the pixel-perfect "Today" screen from the design handoff
+// (per-direction implementation picked by the user's skin). The legacy
+// dashboard remains reachable at /dashboard-classic.
 function HomeRouter() {
-  return <Dashboard />;
+  return <AithosScreen screen="home" />;
 }
 
 function FriendsInviteAccept() {
@@ -183,10 +186,16 @@ function Router() {
       <Route path="/recomp" component={RecompQuest} />
       <Route path="/ai-program" component={AIProgramBuilder} />
       <Route path="/analytics" component={Analytics} />
+      <Route path="/train">{() => <AithosScreen screen="workout" />}</Route>
+      <Route path="/progress">{() => <AithosScreen screen="progress" />}</Route>
+      <Route path="/dashboard-classic" component={Dashboard} />
+      <Route path="/today-lite" component={TodayPage} />
+      <Route path="/recovery-hub-classic" component={RecoveryHub} />
+      <Route path="/nutrition-classic" component={NutritionPage} />
       <Route path="/records" component={RecordsPage} />
       <Route path="/goals" component={GoalsPage} />
       <Route path="/commitment-contract" component={CommitmentContractPage} />
-      <Route path="/nutrition" component={NutritionPage} />
+      <Route path="/nutrition">{() => <AithosScreen screen="nutrition" />}</Route>
       <Route path="/report-card" component={ReportCardPage} />
       <Route path="/proposed-updates" component={ProposedUpdatesPage} />
       <Route path="/share/nsv/:id" component={ShareCard} />
@@ -196,7 +205,7 @@ function Router() {
       <Route path="/video-coach" component={VideoCoach} />
       <Route path="/program-builder" component={ProgramBuilder} />
       <Route path="/recovery-score" component={RecoveryScore} />
-      <Route path="/recovery-hub" component={RecoveryHub} />
+      <Route path="/recovery-hub">{() => <AithosScreen screen="recovery" />}</Route>
       <Route path="/sleep" component={Sleep} />
       <Route path="/healthspan" component={Healthspan} />
       <Route path="/challenges" component={Challenges} />
@@ -324,26 +333,41 @@ function NavItem({
 }
 
 function ClientBottomNav() {
-  // Adaptive nav: Simple shows 4 calm tabs; Pro adds Recovery. Profile lives in
-  // the header avatar and Progress in the More menu, so the bar never exceeds 5.
-  const { data: profile } = useQuery<{ uiMode?: string | null; trainingExperience?: string | null }>({
-    queryKey: ["/api/profile"],
-    staleTime: 60_000,
-  });
-  const mode = resolveUiMode(profile?.uiMode, profile?.trainingExperience);
+  // The 5-tab IA from the design handoff: Today / Recovery / Train /
+  // Progress / Nutrition. Active state is a color change only (no pill,
+  // no indicator) per the design system.
+  const [location] = useLocation();
+  const tabs: Array<{ href: string; icon: Parameters<typeof AIcon>[0]["name"]; label: string; match: string[]; testId: string }> = [
+    { href: "/", icon: "home", label: "Today", match: ["/", "/dashboard-classic", "/customize-plan"], testId: "nav-today" },
+    { href: "/recovery-hub", icon: "pulse", label: "Recovery", match: ["/recovery-hub", "/recovery-score", "/recovery", "/sleep"], testId: "nav-recovery" },
+    { href: "/train", icon: "dumbbell", label: "Train", match: ["/train", "/programs", "/workout", "/program-builder", "/ai-program", "/import-program", "/exercises", "/video-coach", "/ai-spotter"], testId: "nav-train" },
+    { href: "/progress", icon: "chart", label: "Progress", match: ["/progress", "/analytics", "/records", "/body-composition", "/volume"], testId: "nav-progress" },
+    { href: "/nutrition", icon: "plate", label: "Nutrition", match: ["/nutrition", "/supplements"], testId: "nav-nutrition" },
+  ];
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 bg-[var(--ink)] border-t border-[var(--ink-5)] z-50 safe-area-bottom"
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
+      style={{ background: "var(--ink-2)", borderTop: "1px solid var(--seam)" }}
       data-testid="nav-bottom"
     >
       <div className="max-w-lg mx-auto flex">
-        <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-home" />
-        <NavItem href="/coach" icon={Sparkles} label="Coach" match={["/coach", "/recovery-coach"]} testId="nav-coach" />
-        <NavItem href="/programs" icon={BookOpen} label="Train" match={["/programs", "/program-builder", "/ai-program", "/import-program", "/exercises"]} testId="nav-library" />
-        <NavItem href="/nutrition" icon={Apple} label="Nutrition" match={["/nutrition"]} testId="nav-nutrition" />
-        {mode === "pro" && (
-          <NavItem href="/recovery-hub" icon={HeartPulse} label="Recovery" match={["/recovery-hub", "/recovery-score", "/recovery"]} testId="nav-recovery" />
-        )}
+        {tabs.map(tab => {
+          const active = tab.match.some(m => (m === "/" ? location === "/" : location.startsWith(m)));
+          const color = active ? "var(--volt)" : "var(--t3)";
+          return (
+            <Link key={tab.testId} href={tab.href} className="flex-1">
+              <div className="flex flex-col items-center pt-2.5 pb-2 gap-1 cursor-pointer" data-testid={tab.testId} style={{ color }}>
+                <AIcon name={tab.icon} size={20} color={color} stroke={active ? 1.9 : 1.5} />
+                <span style={{
+                  fontFamily: "var(--font-data, ui-monospace, monospace)", fontSize: 9,
+                  fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase",
+                }}>
+                  {tab.label}
+                </span>
+              </div>
+            </Link>
+          );
+        })}
       </div>
     </nav>
   );
@@ -362,7 +386,7 @@ function CoachBottomNav() {
 
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom lg:hidden"
       style={{
         background: tint(C.ink, 92),
         backdropFilter: "blur(24px) saturate(180%)",
@@ -428,12 +452,12 @@ function CoachHeader({
         <button
           data-testid="button-coach-open-menu"
           onClick={onMenu}
+          className="flex items-center justify-center lg:hidden"
           style={{
             background: "none",
             border: `1px solid ${C.seam}`,
             borderRadius: "50%",
             width: 30, height: 30,
-            display: "flex", alignItems: "center", justifyContent: "center",
             cursor: "pointer",
           }}
         >
@@ -451,7 +475,7 @@ function CoachHeader({
             <div className="flex flex-col" style={{ lineHeight: 1 }}>
               <span
                 style={{
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontSize: 18,
                   fontWeight: 700,
                   letterSpacing: 3.5,
@@ -539,24 +563,27 @@ function CoachAppShell({
   const hideNav = isOnboarding;
 
   return (
-    <div className="min-h-screen" style={{ background: C.ink, color: C.t1 }}>
-      {!hideHeader && (
-        <header
-          className="sticky top-0 z-50"
-          style={{
-            background: tint(C.ink, 92),
-            backdropFilter: "blur(24px) saturate(180%)",
-            borderBottom: `1px solid ${C.seam}`,
-          }}
-        >
-          <CoachHeader user={user} onMenu={() => setMenuOpen(true)} />
-        </header>
-      )}
-      <main className={hideNav ? "" : "pb-20"}>
-        <ErrorBoundary>
-          <Router />
-        </ErrorBoundary>
-      </main>
+    <div className="min-h-screen lg:flex" data-coach-shell style={{ background: C.ink, color: C.t1 }}>
+      {!hideNav && <CoachDesktopSidebar />}
+      <div className="flex-1 min-w-0">
+        {!hideHeader && (
+          <header
+            className="sticky top-0 z-50"
+            style={{
+              background: tint(C.ink, 92),
+              backdropFilter: "blur(24px) saturate(180%)",
+              borderBottom: `1px solid ${C.seam}`,
+            }}
+          >
+            <CoachHeader user={user} onMenu={() => setMenuOpen(true)} />
+          </header>
+        )}
+        <main className={hideNav ? "" : "pb-20 lg:pb-8"}>
+          <ErrorBoundary>
+            <Router />
+          </ErrorBoundary>
+        </main>
+      </div>
       {!hideNav && <CoachBottomNav />}
       {!hideNav && <CoachSlideMenu open={menuOpen} onClose={() => setMenuOpen(false)} />}
       <PWAInstallPrompt />
@@ -628,13 +655,13 @@ function ClientAppShell({
   useEffect(() => {
     if (affiliateOnly && location === "/") navigate("/affiliate");
   }, [affiliateOnly, location, navigate]);
-  // Aithos.Fit home (/) and the workout screen own their own topbars. Skip the
-  // default header on those routes so we don't double-stack. Affiliate-only
-  // users never see the workout screen, so the only special-case is `/`,
-  // which we redirect away from anyway.
-  const hideHeader = !affiliateOnly && (location === "/" || location === "/workout");
-  // Workout owns the full viewport — no nav bar so Aithos.Fit's chat panel is unobstructed.
-  const hideNav = !affiliateOnly && location === "/workout";
+  // The five designed tab screens (from the design handoff) are full-viewport
+  // and embed their own tab bars — the shell renders no chrome on them.
+  // The workout logger also owns its own topbar/chat panel.
+  const DESIGNED_ROUTES = ["/", "/recovery-hub", "/train", "/progress", "/nutrition"];
+  const onDesigned = !affiliateOnly && DESIGNED_ROUTES.includes(location);
+  const hideHeader = onDesigned || (!affiliateOnly && location === "/workout");
+  const hideNav = onDesigned || (!affiliateOnly && location === "/workout");
 
   return (
     <BrandingProvider>
@@ -785,7 +812,8 @@ function AppLayout() {
   // request, so the normal "sign out → see landing" flow doesn't work;
   // this gives a stable preview URL for iterating on the page. Placed
   // after all hooks above to satisfy the Rules of Hooks.
-  if (location === "/landing") return <Landing />;
+  if (location === "/landing") return <LandingAithos />;
+  if (location === "/landing-classic") return <Landing />;
   if (location === "/affiliate-program") {
     if (!affiliateEnabled) return <NotFound />;
     return <AffiliateProgramPage />;
@@ -801,7 +829,7 @@ function AppLayout() {
     if (location.startsWith("/join/")) return <JoinInvite />;
     if (location.startsWith("/coach/report/")) return <CoachAiReport />;
     if (location.startsWith("/c/")) return <CoachLanding />;
-    return <Landing />;
+    return <LandingAithos />;
   }
 
   if (roleLoading) return <LoadingScreen />;

@@ -34,7 +34,7 @@ function VoltLogo() {
         <Ic n="bolt" sz={16} col={C.ink} />
       </div>
       <span style={{
-        fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+        fontFamily: "var(--font-display)", fontWeight: 700,
         fontSize: 20, letterSpacing: "0.12em", color: C.t1,
       }}>Aithos.Fit</span>
     </a>
@@ -319,29 +319,6 @@ function AuthForm({
         Continue with Google
       </a>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <div style={{ flex: 1, height: 1, background: C.seam }} />
-        <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.08em" }}>or</span>
-        <div style={{ flex: 1, height: 1, background: C.seam }} />
-      </div>
-
-      <a
-        href="/api/login"
-        data-testid="link-replit-auth"
-        style={{
-          display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
-          padding: "12px 0", borderRadius: 10,
-          border: `1px solid ${C.seam}`, background: C.ink2,
-          color: C.t2, fontSize: 13, fontWeight: 600, textDecoration: "none",
-          transition: "border-color 0.15s",
-        }}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 8v4l3 3" />
-        </svg>
-        Continue with Replit
-      </a>
     </form>
   );
 }
@@ -354,7 +331,7 @@ export default function LoginChoice() {
 
   if (pickRole) {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column" }}>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
         <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
           <VoltLogo />
         </nav>
@@ -363,7 +340,7 @@ export default function LoginChoice() {
           <div style={{ width: "100%", maxWidth: 480 }}>
             <div style={{ textAlign: "center", marginBottom: 40 }}>
               <h1 style={{
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontFamily: "var(--font-display)", fontWeight: 700,
                 fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
                 textTransform: "uppercase",
               }}>
@@ -416,7 +393,7 @@ export default function LoginChoice() {
                     <opt.icon style={{ width: 20, height: 20, strokeWidth: 1.6, color: opt.accent }} />
                   </div>
                   <div>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</div>
+                    <div style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</div>
                     <div style={{ fontSize: 13, color: C.t3, marginTop: 3 }}>{opt.description}</div>
                   </div>
                   <div style={{ marginLeft: "auto", color: C.t4 }}>›</div>
@@ -440,7 +417,7 @@ export default function LoginChoice() {
 
   if (mode === "login" || mode === "register") {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column" }}>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
         <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
           <VoltLogo />
           <button
@@ -460,7 +437,7 @@ export default function LoginChoice() {
           <div style={{ width: "100%", maxWidth: 420 }}>
             <div style={{ textAlign: "center", marginBottom: 32 }}>
               <h1 style={{
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontFamily: "var(--font-display)", fontWeight: 700,
                 fontSize: 28, letterSpacing: "-0.01em", color: C.t1,
                 textTransform: "uppercase", marginBottom: 6,
               }}>
@@ -489,7 +466,7 @@ export default function LoginChoice() {
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column" }}>
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
       <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
         <VoltLogo />
         <a href="/" style={{ fontSize: 12, color: C.t3, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>
@@ -501,7 +478,7 @@ export default function LoginChoice() {
         <div style={{ width: "100%", maxWidth: 520 }}>
           <div style={{ textAlign: "center", marginBottom: 40 }}>
             <h1 style={{
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontFamily: "var(--font-display)", fontWeight: 700,
               fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
               textTransform: "uppercase",
             }}>
@@ -552,7 +529,7 @@ export default function LoginChoice() {
             data-testid="link-google-auth-choose"
             style={{
               display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
-              padding: "13px 0", borderRadius: 12, marginBottom: 12,
+              padding: "13px 0", borderRadius: 12,
               border: `1px solid ${C.seam}`, background: C.ink2,
               color: C.t2, fontSize: 13, fontWeight: 600, textDecoration: "none",
               transition: "border-color 0.15s",
@@ -561,57 +538,6 @@ export default function LoginChoice() {
             <GoogleIcon />
             Continue with Google
           </a>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {[
-              {
-                href: "/api/login?intent=athlete",
-                testid: "link-login-athlete",
-                icon: Dumbbell,
-                title: "I'm an Athlete",
-                description: "Track workouts, follow programs, get AI coaching.",
-                accent: C.volt,
-              },
-              {
-                href: "/api/login?intent=coach",
-                testid: "link-login-coach",
-                icon: Briefcase,
-                title: "I'm a Coach",
-                description: "Manage clients, assign programs, view AI reports.",
-                accent: C.orchid,
-              },
-            ].map((opt) => (
-              <a
-                key={opt.testid}
-                href={opt.href}
-                data-testid={opt.testid}
-                style={{
-                  display: "flex", alignItems: "center", gap: 14,
-                  background: C.ink2, border: `1px solid ${C.seam}`,
-                  borderLeft: `3px solid ${opt.accent}`,
-                  borderRadius: 12, padding: "16px 18px",
-                  textDecoration: "none", color: C.t1,
-                }}
-                className="hover-elevate"
-              >
-                <div style={{
-                  width: 40, height: 40, borderRadius: 10, flexShrink: 0,
-                  background: tint(opt.accent, 12),
-                  border: `1px solid ${tint(opt.accent, 28)}`,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                }}>
-                  <opt.icon style={{ width: 18, height: 18, strokeWidth: 1.6, color: opt.accent }} />
-                </div>
-                <div>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 16, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</div>
-                  <div style={{ fontSize: 12, color: C.t3, marginTop: 2 }}>{opt.description}</div>
-                </div>
-                <div style={{ marginLeft: "auto" }}>
-                  <span style={{ fontSize: 10, color: C.t4, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" }}>Replit</span>
-                </div>
-              </a>
-            ))}
-          </div>
         </div>
       </div>
 

@@ -139,7 +139,7 @@ const voltCta: CSSProperties = {
   color: C.ink,
   borderRadius: 8,
   padding: "10px 16px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -153,7 +153,7 @@ const ghostBtn: CSSProperties = {
   color: C.t2,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontWeight: 600,
   cursor: "pointer",
   fontSize: 13,
@@ -164,7 +164,7 @@ const fieldStyle: CSSProperties = {
   color: C.t1,
   padding: "9px 11px",
   borderRadius: 8,
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontSize: 13,
   width: "100%",
   outline: "none",
@@ -321,8 +321,8 @@ export default function AffiliatePage() {
   }
   if (dashQuery.isError) {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t2, padding: 24, fontFamily: "'DM Sans',sans-serif" }} data-testid="state-error">
-        <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, color: C.t1, margin: "0 0 6px" }}>Affiliate dashboard unavailable</h1>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t2, padding: 24, fontFamily: "var(--font-sans)" }} data-testid="state-error">
+        <h1 style={{ fontFamily: "var(--font-display)", fontSize: 22, color: C.t1, margin: "0 0 6px" }}>Affiliate dashboard unavailable</h1>
         <div style={{ color: C.t3, fontSize: 13, marginBottom: 12 }}>
           {(dashQuery.error as Error)?.message || "Something went wrong loading your dashboard."}
         </div>
@@ -334,7 +334,7 @@ export default function AffiliatePage() {
   }
   if (dashQuery.isLoading || !dashQuery.data) {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t2, padding: 24, fontFamily: "'DM Sans',sans-serif" }} data-testid="state-loading">
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t2, padding: 24, fontFamily: "var(--font-sans)" }} data-testid="state-loading">
         Loading affiliate program…
       </div>
     );
@@ -351,11 +351,11 @@ export default function AffiliatePage() {
     return (
       <div style={{
         minHeight: "100vh", background: C.ink, color: C.t2, padding: 24,
-        fontFamily: "'DM Sans',sans-serif", display: "flex",
+        fontFamily: "var(--font-sans)", display: "flex",
         flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16,
       }} data-testid="state-enrollment-retry">
         <div style={{ ...card, maxWidth: 420, textAlign: "center" }}>
-          <div style={{ color: C.volt, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, letterSpacing: 2 }}>FINISHING ENROLLMENT</div>
+          <div style={{ color: C.volt, fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 28, letterSpacing: 2 }}>FINISHING ENROLLMENT</div>
           <div style={{ marginTop: 12, color: C.t3, fontSize: 13, lineHeight: 1.5 }}>
             We're setting up your affiliate account. This usually takes a second — tap below if it's still stuck.
           </div>
@@ -367,7 +367,7 @@ export default function AffiliatePage() {
             style={{
               marginTop: 16, padding: "10px 20px", background: C.volt, color: C.ink,
               border: "none", borderRadius: 8, fontSize: 14, fontWeight: 700,
-              fontFamily: "'Rajdhani',sans-serif", letterSpacing: 1,
+              fontFamily: "var(--font-display)", letterSpacing: 1,
               cursor: dashQuery.isFetching ? "wait" : "pointer", opacity: dashQuery.isFetching ? 0.6 : 1,
             }}
           >{dashQuery.isFetching ? "RETRYING…" : "RETRY ENROLLMENT"}</button>
@@ -610,13 +610,13 @@ function GetSetUpChecklist({
 function Header({ a, tm, isPaid }: { a: Affiliate; tm: ReturnType<typeof tierMeta>; isPaid: boolean }) {
   return (
     <div style={{ marginBottom: 14 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, color: C.t4, fontSize: 11, letterSpacing: "0.18em", fontFamily: "'DM Sans',sans-serif", textTransform: "uppercase" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, color: C.t4, fontSize: 11, letterSpacing: "0.18em", fontFamily: "var(--font-sans)", textTransform: "uppercase" }}>
         <Ic n="trophy" sz={14} col={C.volt} />
         <span>Aithos.Fit Partner Network</span>
       </div>
       <h1
         data-testid="text-affiliate-title"
-        style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, fontWeight: 700, letterSpacing: "0.04em", margin: "6px 0 4px" }}
+        style={{ fontFamily: "var(--font-display)", fontSize: 30, fontWeight: 700, letterSpacing: "0.04em", margin: "6px 0 4px" }}
       >
         AFFILIATE PORTAL
       </h1>
@@ -655,7 +655,7 @@ function ShareCard({ shareUrl, code, tm, a, onCopied }: { shareUrl: string; code
               style={{
                 fontSize: 10, letterSpacing: "0.12em", fontWeight: 700, padding: "3px 8px",
                 background: tint(tm.color, 14), color: tm.color, borderRadius: 4,
-                fontFamily: "'Rajdhani',sans-serif", cursor: "help",
+                fontFamily: "var(--font-display)", cursor: "help",
               }}
             >
               {tm.label} · {tm.rate}%
@@ -667,7 +667,7 @@ function ShareCard({ shareUrl, code, tm, a, onCopied }: { shareUrl: string; code
                 style={{
                   fontSize: 10, letterSpacing: "0.12em", fontWeight: 700, padding: "3px 8px",
                   background: tint(C.sapphire, 14), color: C.sapphire, borderRadius: 4,
-                  fontFamily: "'Rajdhani',sans-serif", cursor: "help",
+                  fontFamily: "var(--font-display)", cursor: "help",
                 }}
               >
                 COACH OVERRIDE
@@ -760,7 +760,7 @@ function TabNav({ active, onChange }: { active: TabId; onChange: (t: TabId) => v
               borderBottomColor: isActive ? C.volt : "transparent",
               color: isActive ? C.volt : C.t3,
               borderRadius: 8,
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700, fontSize: 12, letterSpacing: "0.06em",
               textTransform: "uppercase",
               cursor: "pointer", whiteSpace: "nowrap",
@@ -864,7 +864,7 @@ function FunnelStrip({ clicks, signups, paid }: { clicks: number; signups: numbe
 
   const Step = ({ label, value, color, sub }: { label: string; value: number; color: string; sub?: string }) => (
     <div style={{ flex: 1, minWidth: 88, textAlign: "center" }}>
-      <div style={{ color: C.t4, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600 }}>{label}</div>
+      <div style={{ color: C.t4, fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", fontFamily: "var(--font-display)", fontWeight: 600 }}>{label}</div>
       <div style={{ marginTop: 4 }}>
         <Num size={22} color={color}>{String(value)}</Num>
       </div>
@@ -873,7 +873,7 @@ function FunnelStrip({ clicks, signups, paid }: { clicks: number; signups: numbe
   );
   const Arrow = ({ pctLabel }: { pctLabel: string }) => (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "0 4px", flexShrink: 0 }}>
-      <div style={{ color: C.t4, fontSize: 9, letterSpacing: "0.1em", fontFamily: "'Rajdhani',sans-serif" }}>{pctLabel}</div>
+      <div style={{ color: C.t4, fontSize: 9, letterSpacing: "0.1em", fontFamily: "var(--font-display)" }}>{pctLabel}</div>
       <div style={{ color: C.seam, fontSize: 16, lineHeight: 1 }}>→</div>
     </div>
   );
@@ -934,7 +934,7 @@ function PaidUpgradeNudge() {
 function Stat({ label, value, testId, highlight, sub }: { label: string; value: string; testId: string; highlight?: boolean; sub?: string }) {
   return (
     <div style={card} data-testid={testId}>
-      <div style={{ color: C.t4, fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600 }}>
+      <div style={{ color: C.t4, fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", fontFamily: "var(--font-display)", fontWeight: 600 }}>
         {label}
       </div>
       <div style={{ marginTop: 6 }}>
@@ -993,7 +993,7 @@ function Sparkline({ rows }: { rows: TimeseriesRow[] }) {
       {ticks.map(t => (
         <g key={t}>
           <line x1={pad.l} x2={W - pad.r} y1={yAt(t)} y2={yAt(t)} stroke={C.seam} strokeDasharray="2 4" />
-          <text x={pad.l - 4} y={yAt(t) + 3} textAnchor="end" fontSize="10" fill={C.t4} fontFamily="'DM Sans',sans-serif">{t}</text>
+          <text x={pad.l - 4} y={yAt(t) + 3} textAnchor="end" fontSize="10" fill={C.t4} fontFamily="var(--font-sans)">{t}</text>
         </g>
       ))}
       <path d={areaPath("clicks")} fill="url(#aff-area)" />
@@ -1006,7 +1006,7 @@ function Sparkline({ rows }: { rows: TimeseriesRow[] }) {
           x={idx === 0 ? pad.l : idx === xLabels.length - 1 ? W - pad.r : pad.l + innerW / 2}
           y={H - 6}
           textAnchor={idx === 0 ? "start" : idx === xLabels.length - 1 ? "end" : "middle"}
-          fontSize="10" fill={C.t4} fontFamily="'DM Sans',sans-serif"
+          fontSize="10" fill={C.t4} fontFamily="var(--font-sans)"
         >
           {r.date.slice(5)}
         </text>
@@ -1052,7 +1052,7 @@ function TierLadder({ a, nextTier }: { a: Affiliate; nextTier: { id: string; min
                 background: reached ? C.volt : C.ink2,
                 color: reached ? C.ink : C.t4,
                 display: "flex", alignItems: "center", justifyContent: "center",
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 12,
+                fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 12,
               }}>
                 {t.rate}
               </div>
@@ -1069,7 +1069,7 @@ function TierLadder({ a, nextTier }: { a: Affiliate; nextTier: { id: string; min
                 <span style={{
                   fontSize: 9, letterSpacing: "0.16em", fontWeight: 700,
                   padding: "3px 6px", color: C.ink, background: C.volt, borderRadius: 3,
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                 }}>CURRENT</span>
               )}
             </div>
@@ -1184,11 +1184,11 @@ function LinksTab({ shareUrl, code, linkClicks }: { shareUrl: string; code: stri
                 style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 8, background: C.ink3, border: `1px solid ${C.seam}` }}
               >
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ color: C.t1, fontSize: 12, fontWeight: 600, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.04em" }}>{p.label}</div>
+                  <div style={{ color: C.t1, fontSize: 12, fontWeight: 600, fontFamily: "var(--font-display)", letterSpacing: "0.04em" }}>{p.label}</div>
                   <div style={{ color: C.t4, fontSize: 11, fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pretty}</div>
                 </div>
                 <div style={{ textAlign: "right", minWidth: 56 }}>
-                  <div style={{ color: clicks > 0 ? C.volt : C.t3, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16 }}>{clicks}</div>
+                  <div style={{ color: clicks > 0 ? C.volt : C.t3, fontWeight: 700, fontFamily: "var(--font-display)", fontSize: 16 }}>{clicks}</div>
                   <div style={{ color: C.t4, fontSize: 9, letterSpacing: "0.08em", textTransform: "uppercase" }}>clicks</div>
                 </div>
                 <button
@@ -1215,7 +1215,7 @@ function LinksTab({ shareUrl, code, linkClicks }: { shareUrl: string; code: stri
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
               <thead>
-                <tr style={{ color: C.t4, textAlign: "left", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                <tr style={{ color: C.t4, textAlign: "left", fontFamily: "var(--font-display)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
                   <th style={{ padding: "8px 4px" }}>Sub-ID</th>
                   <th style={{ padding: "8px 4px", textAlign: "right" }}>Clicks</th>
                   <th style={{ padding: "8px 4px", textAlign: "right" }}>Signups</th>
@@ -1265,7 +1265,7 @@ function CreativesTab({ shareUrl }: { shareUrl: string }) {
         if (items.length === 0) return null;
         return (
           <div key={g.id}>
-            <div style={{ color: C.t4, fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, margin: "0 0 8px" }}>
+            <div style={{ color: C.t4, fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", fontFamily: "var(--font-display)", fontWeight: 700, margin: "0 0 8px" }}>
               {g.label}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 10 }}>
@@ -1292,14 +1292,14 @@ function CreativeCard({ c, personalize }: { c: Creative; personalize: (s: string
           <img src={c.asset} alt={c.title} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
         </div>
       )}
-      <div style={{ color: C.t1, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16, letterSpacing: "0.02em" }}>{c.title}</div>
+      <div style={{ color: C.t1, fontWeight: 700, fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: "0.02em" }}>{c.title}</div>
       {c.size && <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{c.size}</div>}
       <div style={{ color: C.t3, fontSize: 12, marginTop: 4, lineHeight: 1.4 }}>{c.description}</div>
       {copy && (
         <pre data-testid={`text-creative-copy-${c.id}`} style={{
           marginTop: 8, padding: 10, background: C.ink3, borderRadius: 6,
           color: C.t2, fontSize: 11, lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-word",
-          fontFamily: "'DM Sans',sans-serif", maxHeight: 160, overflow: "auto",
+          fontFamily: "var(--font-sans)", maxHeight: 160, overflow: "auto",
         }}>{copy}</pre>
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
@@ -1630,7 +1630,7 @@ function CommissionsTab({
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
             <thead>
-              <tr style={{ color: C.t4, textAlign: "left", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+              <tr style={{ color: C.t4, textAlign: "left", fontFamily: "var(--font-display)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
                 <th style={{ padding: "8px 4px" }}>Date</th>
                 <th style={{ padding: "8px 4px" }}>Kind</th>
                 <th style={{ padding: "8px 4px" }}>Customer</th>
@@ -1729,11 +1729,11 @@ function CommissionDetailPanel({ ev, onClose }: { ev: CommissionEvent; onClose: 
           position: "fixed", top: 0, right: 0, height: "100vh", width: "min(420px, 100vw)",
           background: C.ink2, borderLeft: `1px solid ${C.seam}`, zIndex: 50,
           padding: 20, overflowY: "auto", boxShadow: "-12px 0 32px rgba(0,0,0,0.4)",
-          fontFamily: "'DM Sans',sans-serif", color: C.t1,
+          fontFamily: "var(--font-sans)", color: C.t1,
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-          <h2 id="commission-detail-heading" style={{ margin: 0, fontFamily: "'DM Sans',sans-serif", fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: C.t4, fontWeight: 600 }}>
+          <h2 id="commission-detail-heading" style={{ margin: 0, fontFamily: "var(--font-sans)", fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: C.t4, fontWeight: 600 }}>
             COMMISSION DETAIL
           </h2>
           <button
@@ -1747,7 +1747,7 @@ function CommissionDetailPanel({ ev, onClose }: { ev: CommissionEvent; onClose: 
         </div>
         <div style={{ ...cardSubtle, marginBottom: 12 }}>
           <div style={{ color: C.t4, fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase" }}>Amount</div>
-          <div style={{ color: C.volt, fontSize: 24, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif" }}>{fmt(ev.amountCents)}</div>
+          <div style={{ color: C.volt, fontSize: 24, fontWeight: 700, fontFamily: "var(--font-display)" }}>{fmt(ev.amountCents)}</div>
           <div style={{ color: C.t3, fontSize: 12, marginTop: 4 }}>
             {ev.basisCents > 0 ? `${ev.ratePct}% of ${fmt(ev.basisCents)}` : "Flat amount"}
             {ev.monthIndex ? ` · referral month ${ev.monthIndex}` : ""}
@@ -1826,7 +1826,7 @@ function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}>
           <div>
             <Label>NEXT PAYOUT</Label>
-            <div data-testid="text-next-payout-date" style={{ marginTop: 6, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, color: C.t1 }}>
+            <div data-testid="text-next-payout-date" style={{ marginTop: 6, fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 700, color: C.t1 }}>
               {fmtDate(next.toISOString())}
             </div>
             <div data-testid="text-next-payout-countdown" style={{ color: C.t3, fontSize: 12, marginTop: 2 }}>
@@ -1835,7 +1835,7 @@ function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
           </div>
           <div style={{ textAlign: "right" }}>
             <div style={{ color: C.t4, fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase" }}>Pending</div>
-            <div style={{ color: meetsThreshold ? C.volt : C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700 }} data-testid="text-pending-amount">
+            <div style={{ color: meetsThreshold ? C.volt : C.t1, fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 700 }} data-testid="text-pending-amount">
               {fmt(pending)}
             </div>
             <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>min {fmt(PAYOUT_MIN_CENTS)}</div>
@@ -1911,7 +1911,7 @@ function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
               <thead>
-                <tr style={{ color: C.t4, textAlign: "left", fontFamily: "'Rajdhani',sans-serif", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                <tr style={{ color: C.t4, textAlign: "left", fontFamily: "var(--font-display)", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
                   <th style={{ padding: "6px 4px" }}>Date</th>
                   <th style={{ padding: "6px 4px" }}>Kind</th>
                   <th style={{ padding: "6px 4px" }}>Customer</th>
@@ -1962,8 +1962,8 @@ function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
                     <span style={{ color: C.t2, fontSize: 12 }}>
                       {new Date(p.periodStart).toLocaleDateString()} – {new Date(p.periodEnd).toLocaleDateString()}
                     </span>
-                    <span style={{ color: C.t1, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16 }}>{fmt(p.amountCents)}</span>
-                    <span style={{ color: statusColor(p.status), textTransform: "uppercase", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700, fontFamily: "'Rajdhani',sans-serif" }}>{p.status}</span>
+                    <span style={{ color: C.t1, fontWeight: 700, fontFamily: "var(--font-display)", fontSize: 16 }}>{fmt(p.amountCents)}</span>
+                    <span style={{ color: statusColor(p.status), textTransform: "uppercase", fontSize: 10, letterSpacing: "0.1em", fontWeight: 700, fontFamily: "var(--font-display)" }}>{p.status}</span>
                   </div>
                   {(transferUrl || p.failureReason) && (
                     <div style={{ marginTop: 6, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -2050,11 +2050,11 @@ function SubAffiliatesTab({
         }}>
           <div style={{ padding: 10, background: C.ink3, borderRadius: 8 }}>
             <div style={{ color: C.t4, fontSize: 10, letterSpacing: 1 }}>OVERRIDE EARNED</div>
-            <div data-testid="text-sub-override-total" style={{ color: C.volt, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, marginTop: 2 }}>{fmt(totalOverrideEarned)}</div>
+            <div data-testid="text-sub-override-total" style={{ color: C.volt, fontWeight: 700, fontFamily: "var(--font-display)", fontSize: 22, marginTop: 2 }}>{fmt(totalOverrideEarned)}</div>
           </div>
           <div style={{ padding: 10, background: C.ink3, borderRadius: 8 }}>
             <div style={{ color: C.t4, fontSize: 10, letterSpacing: 1 }}>SUBS' MRR (30d)</div>
-            <div data-testid="text-sub-mrr-total" style={{ color: C.t1, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, marginTop: 2 }}>{fmt(totalMrr30d)}</div>
+            <div data-testid="text-sub-mrr-total" style={{ color: C.t1, fontWeight: 700, fontFamily: "var(--font-display)", fontSize: 22, marginTop: 2 }}>{fmt(totalMrr30d)}</div>
           </div>
         </div>
       </div>
@@ -2080,7 +2080,7 @@ function SubAffiliatesTab({
               style={{
                 padding: "6px 12px", background: C.volt, color: C.ink,
                 border: "none", borderRadius: 6, fontSize: 12, fontWeight: 700,
-                fontFamily: "'Rajdhani',sans-serif", letterSpacing: 1, cursor: "pointer",
+                fontFamily: "var(--font-display)", letterSpacing: 1, cursor: "pointer",
               }}
             >COPY</button>
           </div>
@@ -2109,7 +2109,7 @@ function SubAffiliatesTab({
                     <div style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{subTm.label} · {s.activeReferralCount} active · {fmt(st.mrrGeneratedCents)} MRR (30d)</div>
                   </div>
                   <div style={{ textAlign: "right" }}>
-                    <div data-testid={`text-sub-override-${s.id}`} style={{ color: C.volt, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", fontSize: 16 }}>{fmt(st.overrideEarnedCents)}</div>
+                    <div data-testid={`text-sub-override-${s.id}`} style={{ color: C.volt, fontWeight: 700, fontFamily: "var(--font-display)", fontSize: 16 }}>{fmt(st.overrideEarnedCents)}</div>
                     <div style={{ color: C.t4, fontSize: 10, marginTop: 1 }}>your override</div>
                   </div>
                 </div>
@@ -2214,7 +2214,7 @@ function TaxFormSection({ tax }: { tax: TaxStatus | null }) {
           style={{
             fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase",
             color: tax?.cleared ? C.emerald : C.amber,
-            fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+            fontFamily: "var(--font-display)", fontWeight: 700,
           }}
         >
           {tax?.cleared ? "On file" : "Required for payouts"}

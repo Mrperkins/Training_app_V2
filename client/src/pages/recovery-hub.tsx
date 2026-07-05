@@ -108,7 +108,7 @@ function ToolSetup({
     <div style={{
       maxWidth: 430, margin: "0 auto", minHeight: "100vh",
       background: C.void, color: C.t1, paddingBottom: 120,
-      fontFamily: "'DM Sans',sans-serif",
+      fontFamily: "var(--font-sans)",
     }} data-testid="recovery-hub-tool-setup">
       <div style={{ position: "relative", overflow: "hidden" }}>
         <div style={{ position: "absolute", inset: 0, background: `
@@ -120,8 +120,8 @@ function ToolSetup({
         }} />
         <div style={{ position: "relative", padding: "52px 20px 24px" }}>
           <Label color={C.t5} style={{ marginBottom: 6 }}>One-time setup</Label>
-          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: .88 }}>WHAT TOOLS</div>
-          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: .88, marginBottom: 12 }}>DO YOU HAVE?</div>
+          <div style={{ fontFamily: "var(--font-display)", fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: .88 }}>WHAT TOOLS</div>
+          <div style={{ fontFamily: "var(--font-display)", fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: .88, marginBottom: 12 }}>DO YOU HAVE?</div>
           <div style={{ fontSize: 13, color: C.t4, lineHeight: 1.6 }}>
             Your plan will only include exercises you can actually do. Select everything available to you.
           </div>
@@ -197,7 +197,7 @@ function ToolSetup({
             background: sel.length > 0 ? C.volt : C.ink,
             border: `1px solid ${sel.length > 0 ? C.volt : C.seam}`,
             cursor: sel.length > 0 && !saving ? "pointer" : "not-allowed",
-            fontFamily: "'Rajdhani',sans-serif", fontSize: 20, letterSpacing: 2,
+            fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 2,
             color: sel.length > 0 ? C.void : C.t4,
             boxShadow: sel.length > 0 ? `0 4px 24px ${tint(C.volt, 25)}` : "none",
           }}
@@ -225,7 +225,7 @@ function ExerciseTimer({ duration, onDone }: { duration: number; onDone?: () => 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12 }} data-testid="exercise-timer">
       <Arc pct={1 - pct} size={64} stroke={4} color={C.volt} glow>
-        <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, color: C.volt, lineHeight: 1 }}>
+        <span style={{ fontFamily: "var(--font-display)", fontSize: 16, color: C.volt, lineHeight: 1 }}>
           {mm}:{ss}
         </span>
       </Arc>
@@ -236,7 +236,7 @@ function ExerciseTimer({ duration, onDone }: { duration: number; onDone?: () => 
           style={{
             height: 34, padding: "0 14px", borderRadius: 10,
             background: tint(C.volt, 12), border: `1px solid ${tint(C.volt, 22)}`,
-            cursor: "pointer", fontFamily: "'Rajdhani',sans-serif",
+            cursor: "pointer", fontFamily: "var(--font-display)",
             fontSize: 13, letterSpacing: 1, color: C.volt,
           }}
         >{running ? "PAUSE" : "START"}</button>
@@ -294,7 +294,7 @@ function ExerciseCard({
         }}>
           {done
             ? <Check size={13} color={C.emerald} strokeWidth={3} />
-            : <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, color: C.t4, lineHeight: 1 }}>{idx + 1}</span>}
+            : <span style={{ fontFamily: "var(--font-display)", fontSize: 14, color: C.t4, lineHeight: 1 }}>{idx + 1}</span>}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{
@@ -310,7 +310,7 @@ function ExerciseCard({
           background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 8,
           padding: "3px 8px", flexShrink: 0,
         }}>
-          <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13, color: C.t4 }}>
+          <span style={{ fontFamily: "var(--font-display)", fontSize: 13, color: C.t4 }}>
             {ex.duration >= 60 ? `${Math.round(ex.duration / 60)}m` : `${ex.duration}s`}
           </span>
         </div>
@@ -398,7 +398,7 @@ function ExerciseCard({
                 background: done ? tint(C.emerald, 14) : tint(C.emerald, 8),
                 border: `1px solid ${done ? tint(C.emerald, 25) : tint(C.emerald, 18)}`,
                 cursor: "pointer",
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 1,
+                fontFamily: "var(--font-display)", fontSize: 14, letterSpacing: 1,
                 color: done ? C.emerald : C.t2,
               }}
             >{done ? "✓ DONE" : "MARK DONE"}</button>
@@ -599,7 +599,7 @@ export default function RecoveryHub() {
     <div style={{
       maxWidth: 430, margin: "0 auto", minHeight: "100vh",
       background: C.void, color: C.t1, paddingBottom: 100,
-      fontFamily: "'DM Sans',sans-serif",
+      fontFamily: "var(--font-sans)",
     }} data-testid="recovery-hub-page">
       {/* HERO */}
       <div style={{ position: "relative", overflow: "hidden" }}>
@@ -638,7 +638,7 @@ export default function RecoveryHub() {
               <div
                 data-testid="text-display-title-line1"
                 style={{
-                  fontFamily: "'Bebas Neue','Anton',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontSize: 52, color: C.t1,
                   letterSpacing: 1.5, lineHeight: 0.88,
                   fontWeight: 700, textTransform: "uppercase",
@@ -647,7 +647,7 @@ export default function RecoveryHub() {
               <div
                 data-testid="text-display-title-line2"
                 style={{
-                  fontFamily: "'Bebas Neue','Anton',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontSize: 52, color: C.volt,
                   letterSpacing: 1.5, lineHeight: 0.88,
                   fontWeight: 700, textTransform: "uppercase",
@@ -687,7 +687,7 @@ export default function RecoveryHub() {
                 flex: 1, padding: "11px 4px", textAlign: "center",
                 borderRight: i < 3 ? `1px solid ${C.seam}` : "none",
               }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 19, color: s.col, lineHeight: 1 }}>{s.val}</div>
+                <div style={{ fontFamily: "var(--font-display)", fontSize: 19, color: s.col, lineHeight: 1 }}>{s.val}</div>
                 <div style={{ fontSize: 8, fontWeight: 700, color: C.t4, textTransform: "uppercase", letterSpacing: .6, marginTop: 2 }}>{s.sub}</div>
               </div>
             ))}
@@ -804,7 +804,7 @@ export default function RecoveryHub() {
                 style={{
                   background: C.amber, border: "none", borderRadius: 10,
                   padding: "7px 12px", cursor: "pointer", flexShrink: 0,
-                  fontFamily: "'Rajdhani',sans-serif", fontSize: 12,
+                  fontFamily: "var(--font-display)", fontSize: 12,
                   letterSpacing: 1, color: C.void,
                 }}
               >LOG →</button>
@@ -1071,7 +1071,7 @@ export default function RecoveryHub() {
             <div style={{ marginBottom: 22 }} data-testid="section-saved-routines">
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
                 <div style={{ width: 4, height: 18, borderRadius: 2, background: C.volt }} />
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
+                <div style={{ fontFamily: "var(--font-display)", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
                   MY ROUTINES
                 </div>
                 <div style={{
@@ -1138,7 +1138,7 @@ export default function RecoveryHub() {
                           background: opened ? C.ink2 : C.volt,
                           border: `1px solid ${opened ? C.seam : C.volt}`,
                           cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
-                          fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1,
+                          fontFamily: "var(--font-display)", fontSize: 13, letterSpacing: 1,
                           color: opened ? C.t2 : C.void,
                         }}
                       >
@@ -1176,7 +1176,7 @@ export default function RecoveryHub() {
               borderRadius: 16, padding: "14px 16px", marginBottom: 20,
             }} data-testid="card-recommendation">
               <Label color={recColor} style={{ marginBottom: 4 }}>Today's Recommendation</Label>
-              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, color: C.t1, letterSpacing: .5, marginBottom: 4 }}>
+              <div style={{ fontFamily: "var(--font-display)", fontSize: 20, color: C.t1, letterSpacing: .5, marginBottom: 4 }}>
                 {rec.label.toUpperCase()}
               </div>
               <div style={{ fontSize: 12, color: C.t2, lineHeight: 1.65 }}>{rec.desc}</div>
@@ -1219,7 +1219,7 @@ export default function RecoveryHub() {
             <div key={si} style={{ marginBottom: 22 }} data-testid={`section-plan-${si}`}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
                 <div style={{ width: 4, height: 18, borderRadius: 2, background: TONE_TO_COLOR[section.tone] || C.t4 }} />
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
+                <div style={{ fontFamily: "var(--font-display)", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
                   {section.section.toUpperCase()}
                 </div>
                 <div style={{
@@ -1267,7 +1267,7 @@ export default function RecoveryHub() {
               style={{
                 background: C.volt, border: "none", borderRadius: 11,
                 padding: "8px 14px", cursor: "pointer", flexShrink: 0,
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1, color: C.void,
+                fontFamily: "var(--font-display)", fontSize: 13, letterSpacing: 1, color: C.void,
               }}
             >ASK →</button>
           </div>
@@ -1414,7 +1414,7 @@ export default function RecoveryHub() {
                 data-testid="input-coach-chat"
                 style={{
                   width: "100%", background: "none", border: "none", outline: "none",
-                  resize: "none", fontFamily: "'DM Sans',sans-serif",
+                  resize: "none", fontFamily: "var(--font-sans)",
                   fontSize: 13, color: C.t1, lineHeight: 1.5,
                   maxHeight: 120, overflowY: "auto",
                 }}
@@ -1449,7 +1449,7 @@ export default function RecoveryHub() {
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6, gap: 12 }}>
             <div>
-              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, letterSpacing: 1 }}>
+              <div style={{ fontFamily: "var(--font-display)", fontSize: 22, letterSpacing: 1 }}>
                 MODALITY LIBRARY
               </div>
               <div style={{ fontSize: 12, color: C.t4, marginTop: 4 }}>
@@ -1476,7 +1476,7 @@ export default function RecoveryHub() {
                 border: `1px solid ${selectMode ? C.seam : tint(C.volt, 22)}`,
                 borderRadius: 11, padding: "8px 12px", cursor: "pointer",
                 display: "inline-flex", alignItems: "center", gap: 6,
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 12, letterSpacing: 1,
+                fontFamily: "var(--font-display)", fontSize: 12, letterSpacing: 1,
                 color: selectMode ? C.t3 : C.volt, whiteSpace: "nowrap",
               }}
             >
@@ -1589,7 +1589,7 @@ export default function RecoveryHub() {
                   style={{
                     height: 36, padding: "0 14px", borderRadius: 10,
                     background: C.volt, border: "none", cursor: "pointer",
-                    fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1, color: C.void,
+                    fontFamily: "var(--font-display)", fontSize: 13, letterSpacing: 1, color: C.void,
                   }}
                 >SAVE →</button>
               </div>
@@ -1618,7 +1618,7 @@ export default function RecoveryHub() {
                 }}
               >
                 <Label color={C.volt} style={{ marginBottom: 6 }}>New Routine</Label>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 22, color: C.t1, letterSpacing: .5, marginBottom: 4 }}>
+                <div style={{ fontFamily: "var(--font-display)", fontSize: 22, color: C.t1, letterSpacing: .5, marginBottom: 4 }}>
                   NAME YOUR ROUTINE
                 </div>
                 <div style={{ fontSize: 11, color: C.t4, marginBottom: 14 }}>
@@ -1636,7 +1636,7 @@ export default function RecoveryHub() {
                     width: "100%", boxSizing: "border-box",
                     background: C.void, border: `1px solid ${C.seam}`,
                     borderRadius: 10, padding: "11px 12px",
-                    fontFamily: "'DM Sans',sans-serif", fontSize: 14, color: C.t1,
+                    fontFamily: "var(--font-sans)", fontSize: 14, color: C.t1,
                     outline: "none", marginBottom: 12,
                   }}
                   onKeyDown={e => {
@@ -1658,7 +1658,7 @@ export default function RecoveryHub() {
                       flex: 1, height: 42, borderRadius: 11,
                       background: C.ink2, border: `1px solid ${C.seam}`,
                       cursor: createRoutineMutation.isPending ? "not-allowed" : "pointer",
-                      fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1, color: C.t3,
+                      fontFamily: "var(--font-display)", fontSize: 13, letterSpacing: 1, color: C.t3,
                     }}
                   >CANCEL</button>
                   <button
@@ -1674,7 +1674,7 @@ export default function RecoveryHub() {
                       background: newRoutineName.trim() ? C.volt : C.ink2,
                       border: `1px solid ${newRoutineName.trim() ? C.volt : C.seam}`,
                       cursor: newRoutineName.trim() && !createRoutineMutation.isPending ? "pointer" : "not-allowed",
-                      fontFamily: "'Rajdhani',sans-serif", fontSize: 13, letterSpacing: 1,
+                      fontFamily: "var(--font-display)", fontSize: 13, letterSpacing: 1,
                       color: newRoutineName.trim() ? C.void : C.t4,
                     }}
                   >{createRoutineMutation.isPending ? "SAVING…" : "SAVE"}</button>
@@ -1779,7 +1779,7 @@ function PainLogSection() {
     <div style={{ marginBottom: 22 }} data-testid="section-pain-log">
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
         <div style={{ width: 4, height: 18, borderRadius: 2, background: C.crimson }} />
-        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
+        <div style={{ fontFamily: "var(--font-display)", fontSize: 18, letterSpacing: .5, color: C.t1 }}>
           ACTIVE PAIN MODIFICATIONS
         </div>
         <div style={{
@@ -1816,7 +1816,7 @@ function PainLogSection() {
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 6 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, color: C.t1, textTransform: "capitalize" }}
+                <span style={{ fontFamily: "var(--font-display)", fontSize: 16, color: C.t1, textTransform: "capitalize" }}
                   data-testid={`text-pain-location-${r.id}`}>
                   {(r.location ?? "").replace(/_/g, " ")}
                 </span>

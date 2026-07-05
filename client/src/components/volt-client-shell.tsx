@@ -186,7 +186,7 @@ export function VoltSlideMenu({
             </div>
             <span
               style={{
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700,
+                fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700,
                 letterSpacing: 3, color: C.t1,
               }}
             >Aithos.Fit</span>
@@ -233,7 +233,7 @@ export function VoltSlideMenu({
                     <span
                       style={{
                         color: C.t2, fontSize: 13, fontWeight: 500,
-                        fontFamily: "'DM Sans',sans-serif",
+                        fontFamily: "var(--font-sans)",
                       }}
                     >{item.label}</span>
                   </button>
@@ -255,7 +255,7 @@ export function VoltSlideMenu({
             <span
               style={{
                 color: C.t3, fontSize: 13, fontWeight: 500,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >Sign out</span>
           </a>
@@ -309,7 +309,7 @@ export function VoltClientHeader({
             <span
               data-testid="text-app-name"
               style={{
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700,
+                fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700,
                 letterSpacing: 3.5, color: C.t1,
               }}
             >{appName}</span>
@@ -384,7 +384,7 @@ function InboxBell() {
               fontSize: 10, fontWeight: 800,
               display: "flex", alignItems: "center", justifyContent: "center",
               border: `1.5px solid ${C.ink}`,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {count > 9 ? "9+" : count}

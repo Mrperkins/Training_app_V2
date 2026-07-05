@@ -1,0 +1,28 @@
+# Controls what `gcloud builds submit` / the Cloud Build trigger uploads as
+# build source. Mirrors .dockerignore: the docker build runs FROM this
+# uploaded source, so anything the image build needs must stay included —
+# in particular attached_assets/iphone_mockup.png (bundled by the client).
+.git
+.gitignore
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.log
+npm-debug.log*
+.DS_Store
+.vscode
+.idea
+attached_assets/*
+!attached_assets/iphone_mockup.png
+screenshots
+local-uploads
+tmp
+.local
+.replit
+replit.nix
+deploy/gcp/terraform/.terraform
+deploy/gcp/terraform/*.tfstate
+deploy/gcp/terraform/*.tfstate.backup
+**/*.tfvars

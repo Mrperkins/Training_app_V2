@@ -53,7 +53,7 @@ const PAGE_STYLE: React.CSSProperties = {
   background: C.ink,
   minHeight: "100vh",
   color: C.t1,
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
 };
 
 const PRIMARY_CTA: React.CSSProperties = {
@@ -61,7 +61,7 @@ const PRIMARY_CTA: React.CSSProperties = {
   color: C.ink,
   borderRadius: 8,
   padding: "12px 16px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -136,7 +136,7 @@ function ThreadView({ threadId, onBack }: { threadId: number; onBack: () => void
           </button>
           <h2
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 22,
               letterSpacing: "0.02em",
@@ -414,7 +414,7 @@ function Inbox({
       <div className="max-w-lg mx-auto pb-24">
         <div style={{ padding: "16px 20px 12px", borderBottom: `1px solid ${C.seam}` }}>
           <h1 style={{
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontWeight: 700,
             fontSize: 30,
             letterSpacing: "0.04em",

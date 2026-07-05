@@ -122,7 +122,7 @@ export default function CoachAiReport() {
             </div>
           </div>
           <h1
-            style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, letterSpacing: -0.5, lineHeight: 1.1 }}
+            style={{ color: C.t1, fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 28, letterSpacing: -0.5, lineHeight: 1.1 }}
             data-testid="text-report-client-name"
           >
             {data.clientName}
@@ -243,7 +243,7 @@ export default function CoachAiReport() {
                 {r.recommendations.map((rec, i) => (
                   <li key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8 }} data-testid={`item-report-rec-${i}`}>
                     <span style={{
-                      color: C.volt, fontFamily: "'Rajdhani',sans-serif",
+                      color: C.volt, fontFamily: "var(--font-display)",
                       fontWeight: 700, fontSize: 13, marginTop: 1, flexShrink: 0, minWidth: 14,
                     }}>
                       {i + 1}.

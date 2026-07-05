@@ -58,8 +58,8 @@ const D = {
   green: C.emerald,
   purple: C.orchid,
 
-  disp: "'Bebas Neue','Rajdhani',sans-serif",
-  sans: "'DM Sans',sans-serif",
+  disp: "var(--font-display)",
+  sans: "var(--font-sans)",
 };
 
 // ─── Static program metadata (parallel to programs.tsx today) ──────────
@@ -330,7 +330,7 @@ function CoachAssignments() {
                     <div
                       style={{
                         color: D.white,
-                        fontFamily: "'Rajdhani',sans-serif",
+                        fontFamily: "var(--font-display)",
                         fontSize: 18,
                         fontWeight: 700,
                         lineHeight: 1.1,
@@ -515,7 +515,7 @@ function SideTile({
         <div
           style={{
             color: D.white,
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontSize: 16,
             fontWeight: 700,
             lineHeight: 1.1,
@@ -1161,7 +1161,7 @@ function ProgramsTabContent() {
                         <div
                           style={{
                             color: "#fff",
-                            fontFamily: "'Rajdhani',sans-serif",
+                            fontFamily: "var(--font-display)",
                             fontSize: 22,
                             fontWeight: 700,
                             lineHeight: 1.1,
@@ -1729,7 +1729,7 @@ function ProgramsTabContent() {
                           data-testid={`text-program-name-${program.id}`}
                           style={{
                             color: "#fff",
-                            fontFamily: "'Rajdhani',sans-serif",
+                            fontFamily: "var(--font-display)",
                             fontSize: 22,
                             fontWeight: 700,
                             lineHeight: 1.1,

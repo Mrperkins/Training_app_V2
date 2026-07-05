@@ -59,7 +59,7 @@ type BiomarkerTriagePayload = {
         {...rest}
         style={{
           background: "var(--volt)", color: "var(--ink)", borderRadius: 8,
-          padding: "10px 14px", fontFamily: "'Rajdhani',sans-serif",
+          padding: "10px 14px", fontFamily: "var(--font-display)",
           fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase",
           border: "none", cursor: "pointer",
           display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
@@ -78,7 +78,7 @@ type BiomarkerTriagePayload = {
         style={{
           background: "transparent", border: "1px solid var(--seam)",
           color: "var(--t2)", borderRadius: 8, padding: "10px 14px",
-          fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 600,
+          fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 600,
           cursor: "pointer", display: "inline-flex", alignItems: "center",
           justifyContent: "center", gap: 6,
           ...style,
@@ -437,7 +437,7 @@ function StatBox({ label, value, unit, icon: Icon, color }: { label: string; val
   return (
     <div className="text-center p-3 rounded-md" style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
       <Icon className="h-4 w-4 mx-auto mb-1" style={{ color }} />
-      <p className="text-base tabular-nums" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.t1 }}>{value ?? "—"}{unit && value ? unit : ""}</p>
+      <p className="text-base tabular-nums" style={{ fontFamily: "var(--font-display)", fontWeight: 700, color: C.t1 }}>{value ?? "—"}{unit && value ? unit : ""}</p>
       <p className="text-[9px] leading-tight" style={{ color: C.t4 }}>{label}</p>
     </div>
   );
@@ -530,7 +530,7 @@ function ExerciseHistoryModal({
         data-testid={`modal-exercise-history-${exerciseId}`}
       >
         <DialogHeader>
-          <DialogTitle style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, letterSpacing: "0.04em" }}>
+          <DialogTitle style={{ color: C.t1, fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700, letterSpacing: "0.04em" }}>
             {exerciseName}
           </DialogTitle>
           <p className="text-[11px]" style={{ color: C.t4 }}>Set-by-set history · last 10 sessions</p>
@@ -938,7 +938,7 @@ function HealthspanCoachSection({ clientId }: { clientId: string }) {
                 {c.label}
               </div>
               <div style={{ display: "flex", alignItems: "baseline", gap: 4, marginTop: 2 }}>
-                <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, color: C.t1, fontWeight: 700 }}>
+                <span style={{ fontFamily: "var(--font-display)", fontSize: 18, color: C.t1, fontWeight: 700 }}>
                   {c.latest ? c.latest.value : "—"}
                 </span>
                 <span style={{ fontSize: 10, color: C.t4 }}>{c.unit}</span>
@@ -1838,7 +1838,7 @@ export default function CoachClientDetail() {
                 color: active ? "var(--ink)" : "var(--t2)",
                 border: active ? "none" : "1px solid var(--seam)",
                 borderRadius: 8, padding: "8px 10px",
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontFamily: "var(--font-display)", fontWeight: 700,
                 letterSpacing: "0.05em", textTransform: "uppercase",
                 fontSize: 11, cursor: "pointer",
               }}
@@ -1912,7 +1912,7 @@ export default function CoachClientDetail() {
                             fontWeight: 800,
                             letterSpacing: 1.5,
                             textTransform: "uppercase",
-                            fontFamily: "'DM Sans',sans-serif",
+                            fontFamily: "var(--font-sans)",
                           }}
                         >
                           {levelLabel}
@@ -1922,7 +1922,7 @@ export default function CoachClientDetail() {
                           style={{
                             color: C.t4,
                             fontSize: 11,
-                            fontFamily: "'DM Sans',sans-serif",
+                            fontFamily: "var(--font-sans)",
                           }}
                         >
                           Score {r.score}/8
@@ -1935,7 +1935,7 @@ export default function CoachClientDetail() {
                       </p>
                     </div>
                     {r.computedAt && (
-                      <span style={{ color: C.t5, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>
+                      <span style={{ color: C.t5, fontSize: 10, fontFamily: "var(--font-sans)" }}>
                         Updated {new Date(r.computedAt).toLocaleString()}
                       </span>
                     )}
@@ -1966,7 +1966,7 @@ export default function CoachClientDetail() {
                               letterSpacing: 1.5,
                               textTransform: "uppercase",
                               color: sigColor,
-                              fontFamily: "'DM Sans',sans-serif",
+                              fontFamily: "var(--font-sans)",
                             }}
                           >
                             {sig.label}
@@ -1974,7 +1974,7 @@ export default function CoachClientDetail() {
                           <div
                             style={{
                               color: C.t1,
-                              fontFamily: "'Rajdhani',sans-serif",
+                              fontFamily: "var(--font-display)",
                               fontWeight: 700,
                               fontSize: 18,
                               marginTop: 4,
@@ -2422,7 +2422,7 @@ export default function CoachClientDetail() {
               <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${accent}` }} data-testid="card-rehab-decision">
                 <div className="p-4 space-y-2">
                   <div className="flex items-baseline gap-3 flex-wrap">
-                    <span style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 22, color: accent, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-coach-rehab-decision">
+                    <span style={{ fontFamily: "var(--font-display)", fontSize: 22, color: accent, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-coach-rehab-decision">
                       Next session: {d.decision}
                     </span>
                     {d.loadChangePct !== 0 && (
@@ -2555,7 +2555,7 @@ export default function CoachClientDetail() {
             <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${C.volt}` }} data-testid="card-dra-current">
               <div className="p-4 space-y-3">
                 <div>
-                  <div style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 22, color: C.volt, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-dra-phase-label">
+                  <div style={{ fontFamily: "var(--font-display)", fontSize: 22, color: C.volt, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-dra-phase-label">
                     {draPhaseQuery.data.currentDef.label}
                   </div>
                   <p className="text-xs text-[var(--t3)] leading-relaxed mt-1" data-testid="text-dra-entry-goal">{draPhaseQuery.data.currentDef.entryGoal}</p>
@@ -2628,7 +2628,7 @@ export default function CoachClientDetail() {
                 style={{ background: C.ink, border: `1px solid ${C.seam}` }}
               >
                 <div>
-                  <div style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 22, color: C.volt, letterSpacing: "0.05em", textTransform: "uppercase" }}>
+                  <div style={{ fontFamily: "var(--font-display)", fontSize: 22, color: C.volt, letterSpacing: "0.05em", textTransform: "uppercase" }}>
                     Promote → Phase {draPhaseQuery.data.draPhase + 1}
                   </div>
                   <p className="text-xs text-[var(--t3)] mt-1">Confirm all three criteria before advancing.</p>
@@ -2705,21 +2705,21 @@ export default function CoachClientDetail() {
                 <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `3px solid ${accent}` }} data-testid="card-acl-gate-coach">
                   <div className="p-4 space-y-3">
                     <div className="flex items-baseline gap-3 flex-wrap">
-                      <span style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 20, color: accent, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-acl-gate-status">
+                      <span style={{ fontFamily: "var(--font-display)", fontSize: 20, color: accent, letterSpacing: "0.05em", textTransform: "uppercase" }} data-testid="text-acl-gate-status">
                         {g.unlocked ? "Gate met — jump/run/agility unlocked" : "Gate not met — jump/run/agility locked"}
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div data-testid="metric-coach-lsi">
                         <div className="text-[10px] uppercase tracking-widest text-[var(--t4)]">LSI (hop test)</div>
-                        <div style={{ color: g.lsi.pass ? C.emerald : C.t2, fontFamily: "'Bebas Neue',sans-serif", fontSize: 22 }}>
+                        <div style={{ color: g.lsi.pass ? C.emerald : C.t2, fontFamily: "var(--font-display)", fontSize: 22 }}>
                           {g.lsi.value != null ? `${g.lsi.value.toFixed(0)}%` : "—"}
                           <span className="text-[10px] text-[var(--t4)] ml-1">/ ≥{g.lsi.threshold}%</span>
                         </div>
                       </div>
                       <div data-testid="metric-coach-hq">
                         <div className="text-[10px] uppercase tracking-widest text-[var(--t4)]">H:Q ratio (60°/s)</div>
-                        <div style={{ color: g.hq.pass ? C.emerald : C.t2, fontFamily: "'Bebas Neue',sans-serif", fontSize: 22 }}>
+                        <div style={{ color: g.hq.pass ? C.emerald : C.t2, fontFamily: "var(--font-display)", fontSize: 22 }}>
                           {g.hq.value != null ? `${g.hq.value.toFixed(0)}%` : "—"}
                           <span className="text-[10px] text-[var(--t4)] ml-1">/ ≥{g.hq.threshold}%</span>
                         </div>
@@ -2916,7 +2916,7 @@ export default function CoachClientDetail() {
             <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] flex items-center gap-1.5">
               <Calendar className="h-3 w-3" style={{ color: C.orchid }} />
               Check-in History
-              <span style={{ color: C.orchid, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700 }}>
+              <span style={{ color: C.orchid, fontFamily: "var(--font-display)", fontWeight: 700 }}>
                 ({checkinHistory.length})
               </span>
             </h3>
@@ -2940,7 +2940,7 @@ export default function CoachClientDetail() {
                       borderRadius: 8, padding: "10px 12px",
                     }}
                   >
-                    <div style={{ color: C.t5, fontSize: 9, letterSpacing: 1.4, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 8 }}>Trends ({responded.length} check-ins)</div>
+                    <div style={{ color: C.t5, fontSize: 9, letterSpacing: 1.4, textTransform: "uppercase", fontFamily: "var(--font-sans)", marginBottom: 8 }}>Trends ({responded.length} check-ins)</div>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
                       {[
                         { label: "Adherence", vals: adherenceVals, color: C.volt },
@@ -2948,7 +2948,7 @@ export default function CoachClientDetail() {
                         { label: "Weight (lbs)", vals: weightVals, color: C.sapphire },
                       ].map(t => (
                         <div key={t.label} style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
-                          <span style={{ color: C.t5, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>{t.label}</span>
+                          <span style={{ color: C.t5, fontSize: 9, fontFamily: "var(--font-sans)" }}>{t.label}</span>
                           <Sparkline values={t.vals} color={t.color} width={72} height={22} />
                         </div>
                       ))}
@@ -2981,7 +2981,7 @@ export default function CoachClientDetail() {
                                 { label: "Weight", val: ci.response.bodyWeightLb, color: C.sapphire, suffix: " lbs" },
                               ].map(m => (
                                 <div key={m.label} className="text-center p-2 rounded" style={{ background: C.ink4 }}>
-                                  <div style={{ color: m.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700 }}>
+                                  <div style={{ color: m.color, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700 }}>
                                     {m.val != null ? `${m.val}${m.suffix}` : "—"}
                                   </div>
                                   <div style={{ color: C.t5, fontSize: 9 }}>{m.label}</div>
@@ -3811,7 +3811,7 @@ export default function CoachClientDetail() {
                   <button
                     onClick={() => setCheckinNote(checkinTemplate.checkinTemplateNote!)}
                     data-testid="button-load-template"
-                    style={{ background: "none", border: "none", cursor: "pointer", color: C.orchid, fontSize: 10, fontFamily: "'DM Sans',sans-serif", fontWeight: 600 }}
+                    style={{ background: "none", border: "none", cursor: "pointer", color: C.orchid, fontSize: 10, fontFamily: "var(--font-sans)", fontWeight: 600 }}
                   >
                     Load template
                   </button>
@@ -3832,7 +3832,7 @@ export default function CoachClientDetail() {
                 style={{
                   background: "none", border: "none", cursor: "pointer",
                   color: savingTemplate && saveTemplateMutation.isPending ? C.t4 : C.orchid,
-                  fontSize: 10, fontFamily: "'DM Sans',sans-serif", fontWeight: 600, padding: "2px 0",
+                  fontSize: 10, fontFamily: "var(--font-sans)", fontWeight: 600, padding: "2px 0",
                 }}
               >
                 {saveTemplateMutation.isPending ? "Saving…" : "Save as default template"}
@@ -3978,7 +3978,7 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
                       disabled={approve.isPending}
                       data-testid={`button-client-approve-${s.id}`}
                       className="flex-1 rounded-md text-[11px] font-bold py-1.5 disabled:opacity-50 inline-flex items-center justify-center gap-1.5 hover-elevate"
-                      style={{ background: tone.color, color: C.ink, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.05em", textTransform: "uppercase" }}
+                      style={{ background: tone.color, color: C.ink, fontFamily: "var(--font-display)", letterSpacing: "0.05em", textTransform: "uppercase" }}
                     >
                       <Check className="h-3 w-3" /> Approve
                     </button>
@@ -4071,7 +4071,7 @@ function ClientGoalsPanel({ clientId }: { clientId: string }) {
                     {" · "}{hits}/{p.milestones.length} milestones
                   </div>
                 </div>
-                <div style={{ fontSize: 14, fontWeight: 800, color: accent, fontFamily: "'Rajdhani',sans-serif" }}>{pctInt}%</div>
+                <div style={{ fontSize: 14, fontWeight: 800, color: accent, fontFamily: "var(--font-display)" }}>{pctInt}%</div>
               </div>
               <div style={{ marginTop: 6, height: 4, background: C.ink, borderRadius: 2, overflow: "hidden" }}>
                 <div style={{ width: `${pctInt}%`, height: "100%", background: accent }} />
@@ -4629,7 +4629,7 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
   const Stat = ({ label, value, suffix, testId }: { label: string; value: number | null; suffix: string; testId: string }) => (
     <div className="rounded-md p-2.5" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
       <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">{label}</div>
-      <div className="tabular-nums" data-testid={testId} style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18, color: C.t1 }}>
+      <div className="tabular-nums" data-testid={testId} style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18, color: C.t1 }}>
         {value != null ? value.toFixed(suffix === "ms" || suffix === "%" || suffix === "bpm" ? 0 : 1) : "—"}
         {value != null && <span className="text-xs font-medium text-[var(--t4)] ml-1">{suffix}</span>}
       </div>
@@ -5563,20 +5563,20 @@ function ClientReadinessCard({ clientId }: { clientId: string }) {
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-md p-2.5" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">HRV today</div>
-            <div className="tabular-nums" data-testid="num-readiness-hrv-today" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18 }}>
+            <div className="tabular-nums" data-testid="num-readiness-hrv-today" style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18 }}>
               {data.lnRmssdToday != null ? Math.exp(data.lnRmssdToday).toFixed(0) : "—"}
               {data.lnRmssdToday != null && <span className="text-xs font-medium text-[var(--t4)] ml-1">ms</span>}
             </div>
           </div>
           <div className="rounded-md p-2.5" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">7-day Z</div>
-            <div className="tabular-nums" data-testid="num-readiness-hrv-z" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18 }}>
+            <div className="tabular-nums" data-testid="num-readiness-hrv-z" style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18 }}>
               {data.lnRmssdZ != null ? data.lnRmssdZ.toFixed(2) : "—"}
             </div>
           </div>
           <div className="rounded-md p-2.5" style={{ background: C.ink3, border: `1px solid ${C.seam}` }}>
             <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--t4)]">ACWR</div>
-            <div className="tabular-nums" data-testid="num-readiness-acwr" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18 }}>
+            <div className="tabular-nums" data-testid="num-readiness-acwr" style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18 }}>
               {data.acwr != null ? data.acwr.toFixed(2) : "—"}
             </div>
           </div>
@@ -5594,7 +5594,7 @@ function ClientReadinessCard({ clientId }: { clientId: string }) {
             style={{
               background: tone, color: "#000", border: "none",
               borderRadius: 8, padding: "10px 14px",
-              fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 700,
+              fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 700,
               cursor: recommendDeloadMutation.isPending ? "not-allowed" : "pointer",
               display: "inline-flex", alignItems: "center", gap: 6,
               opacity: recommendDeloadMutation.isPending ? 0.6 : 1,

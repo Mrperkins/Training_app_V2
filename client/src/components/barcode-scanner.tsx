@@ -81,7 +81,7 @@ function MacroChip({
         minWidth: 60,
       }}
     >
-      <span style={{ fontSize: 18, fontWeight: 700, color, fontFamily: "'Rajdhani',sans-serif", lineHeight: 1 }}>
+      <span style={{ fontSize: 18, fontWeight: 700, color, fontFamily: "var(--font-display)", lineHeight: 1 }}>
         {value}
       </span>
       <span style={{ fontSize: 9, color, opacity: 0.75, letterSpacing: 1, textTransform: "uppercase", fontWeight: 600 }}>
@@ -297,7 +297,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
             <Camera className="h-5 w-5" style={{ color: "#c8ff00" }} />
             <span
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 17,
                 letterSpacing: "0.07em",
@@ -334,7 +334,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                   width: 64,
                   height: 64,
                   borderRadius: "50%",
-                  background: "rgba(200,255,0,0.1)",
+                  background: "color-mix(in srgb, var(--volt) 10%, transparent)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
@@ -373,7 +373,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                   border: "none",
                   borderRadius: 8,
                   padding: "11px 20px",
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 14,
                   letterSpacing: "0.06em",
@@ -430,7 +430,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                     style={{
                       width: "70%",
                       height: 80,
-                      border: "2px solid rgba(200,255,0,0.7)",
+                      border: "2px solid color-mix(in srgb, var(--volt) 70%, transparent)",
                       borderRadius: 8,
                       boxShadow: "0 0 0 2000px rgba(0,0,0,0.35)",
                     }}
@@ -489,7 +489,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                   cursor: "pointer",
                   width: "100%",
                   marginTop: 8,
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
                 data-testid="button-cancel-scan"
               >
@@ -503,8 +503,8 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
             <div data-testid="panel-found-food">
               <div
                 style={{
-                  background: "rgba(200,255,0,0.06)",
-                  border: "1px solid rgba(200,255,0,0.2)",
+                  background: "color-mix(in srgb, var(--volt) 6%, transparent)",
+                  border: "1px solid color-mix(in srgb, var(--volt) 20%, transparent)",
                   borderRadius: 10,
                   padding: "12px 14px",
                   marginBottom: 12,
@@ -512,7 +512,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
               >
                 <div
                   style={{
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontWeight: 700,
                     fontSize: 17,
                     color: "#f3f4f6",
@@ -568,7 +568,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                     padding: "10px 14px",
                     fontSize: 13,
                     cursor: "pointer",
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}
                   data-testid="button-scan-again"
                 >
@@ -586,7 +586,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                     border: "none",
                     borderRadius: 8,
                     padding: "10px 14px",
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontWeight: 700,
                     fontSize: 14,
                     letterSpacing: "0.06em",
@@ -642,7 +642,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                   padding: "10px",
                   fontSize: 13,
                   cursor: "pointer",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
                 data-testid="button-try-again"
               >
@@ -680,7 +680,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                     fontSize: 13,
                     color: "#f3f4f6",
                     outline: "none",
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}
                   data-testid="input-manual-upc"
                 />
@@ -699,7 +699,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
                     gap: 5,
                     fontSize: 12,
                     fontWeight: 700,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     transition: "background 0.15s",
                   }}
                   data-testid="button-manual-lookup"

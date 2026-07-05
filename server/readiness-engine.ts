@@ -19,16 +19,38 @@ import {
   type ReadinessResult,
   type WorkloadSample,
 } from "@shared/hrv-readiness";
+import type { CyclePhase, UserContext } from "@shared/types/user-context";
+import type { PainReport, SupplementLog } from "@shared/schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Keys of known stimulant supplements for the annotation check. */
+const STIMULANT_KEYS = new Set(["caffeine", "pre_workout", "pre-workout", "ephedrine", "guarana"]);
+/** Categories that flag a supplement as a stimulant. */
+const STIMULANT_CATEGORIES = new Set(["stimulant", "pre-workout"]);
+
+function isStimulantSupplement(key: string | null | undefined, category?: string | null): boolean {
+  if (key && STIMULANT_KEYS.has(key.toLowerCase().replace(/-/g, "_"))) return true;
+  if (category && STIMULANT_CATEGORIES.has(category.toLowerCase())) return true;
+  return false;
+}
 
 function isoDay(d: Date): string {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
     .toISOString().slice(0, 10);
 }
 
+/** Optional pre-fetched context to avoid re-querying when called from an engine. */
+export type ReadinessCtxHint = Pick<UserContext,
+  "recentPainReports" | "cyclePhase" | "recentSupplementLogs" | "lutealSymptomSeverity" | "activeSupplements"
+>;
+
 /** Fetches HRV + workload samples and runs the readiness model for one user. */
-export async function computeReadinessForUser(userId: string, today: Date = new Date()): Promise<ReadinessResult> {
+export async function computeReadinessForUser(
+  userId: string,
+  today: Date = new Date(),
+  ctxHint?: ReadinessCtxHint,
+): Promise<ReadinessResult> {
   // Trailing 30 days for HRV (need today + 7-day baseline).
   const hrvSince = isoDay(new Date(today.getTime() - 30 * DAY_MS));
   const biometrics = await storage.getBiometricsForUser(userId, hrvSince);
@@ -106,7 +128,52 @@ export async function computeReadinessForUser(userId: string, today: Date = new 
   }
   const workloadSamples: WorkloadSample[] = Array.from(dayLoads.entries()).map(([date, load]) => ({ date, load }));
 
-  return computeReadiness({ hrvSamples, workloadSamples, today });
+  const base = computeReadiness({ hrvSamples, workloadSamples, today });
+
+  // ── Contextual modifiers (require ctxHint; skip when called standalone) ──
+
+  // Pain gate: a severe active pain report overrides verdict to "stop".
+  const painReports: PainReport[] = ctxHint?.recentPainReports ?? [];
+  const seventyTwoHoursAgo = today.getTime() - 3 * DAY_MS;
+  const severePain = painReports.find(p =>
+    p.severity != null && p.severity >= 7 &&
+    p.resolvedAt == null &&
+    p.createdAt != null && new Date(p.createdAt).getTime() >= seventyTwoHoursAgo,
+  );
+  if (severePain && base.verdict !== "stop") {
+    const reasons = [...(base.reasons ?? []), "severe_pain_gate"];
+    return { ...base, verdict: "stop", reasons };
+  }
+
+  // Cycle phase modifier: luteal phase with high symptom severity lowers verdict.
+  const cyclePhase: CyclePhase | null = ctxHint?.cyclePhase ?? null;
+  const lutealSev = ctxHint?.lutealSymptomSeverity ?? null;
+  if (cyclePhase === "luteal" && typeof lutealSev === "number" && lutealSev >= 3) {
+    const reasons = [...(base.reasons ?? []), "cycle_phase_adjustment"];
+    if (base.verdict === "green") return { ...base, verdict: "caution", reasons };
+    if (base.verdict === "caution") return { ...base, verdict: "stop", reasons };
+  }
+
+  // Stimulant annotation: informational only, does not change verdict.
+  // Join supplement logs to activeSupplements to resolve the supplementKey.
+  const supplementLogs: SupplementLog[] = ctxHint?.recentSupplementLogs ?? [];
+  const activeSupplementsMap = new Map(
+    (ctxHint?.activeSupplements ?? []).map(s => [s.id, s]),
+  );
+  const sixHoursAgo = today.getTime() - 6 * 60 * 60 * 1000;
+  const stimulantRecent = supplementLogs.some(s => {
+    if (!s.takenAt) return false;
+    const takenMs = new Date(s.takenAt).getTime();
+    if (takenMs < sixHoursAgo) return false;
+    const sup = activeSupplementsMap.get(s.userSupplementId);
+    return isStimulantSupplement(sup?.supplementKey ?? null);
+  });
+  if (stimulantRecent && !(base.reasons ?? []).includes("stimulant_within_6h")) {
+    const reasons = [...(base.reasons ?? []), "stimulant_within_6h"];
+    return { ...base, reasons };
+  }
+
+  return base;
 }
 
 /**

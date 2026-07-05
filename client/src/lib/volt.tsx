@@ -88,7 +88,7 @@ export const Label = ({
 }: { children: ReactNode; color?: string; style?: CSSProperties; className?: string }) => (
   <div className={className} style={{
     color, fontSize: 9, fontWeight: 600, letterSpacing: 2.5,
-    textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+    textTransform: "uppercase", fontFamily: "var(--font-sans)",
     lineHeight: 1, ...style,
   }}>{children}</div>
 );
@@ -97,8 +97,8 @@ export const Num = ({
   children, size = 32, color = C.t1, unit, unitSize,
 }: { children: ReactNode; size?: number; color?: string; unit?: string; unitSize?: number }) => (
   <div style={{ display: "flex", alignItems: "baseline", gap: 4, lineHeight: 1 }}>
-    <span style={{ color, fontFamily: "'Rajdhani',sans-serif", fontSize: size, fontWeight: 700, letterSpacing: -0.5 }}>{children}</span>
-    {unit && <span style={{ color: C.t4, fontFamily: "'DM Sans',sans-serif", fontSize: unitSize || size * 0.45, fontWeight: 500 }}>{unit}</span>}
+    <span style={{ color, fontFamily: "var(--font-display)", fontSize: size, fontWeight: 700, letterSpacing: -0.5 }}>{children}</span>
+    {unit && <span style={{ color: C.t4, fontFamily: "var(--font-sans)", fontSize: unitSize || size * 0.45, fontWeight: 500 }}>{unit}</span>}
   </div>
 );
 
@@ -119,7 +119,7 @@ export const Delta = ({
           <path d={good ? "M3.5 1L6.5 6H.5L3.5 1z" : "M3.5 6L.5 1H6.5L3.5 6z"} />
         </svg>
       </div>
-      <span style={{ color: col, fontSize: size, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+      <span style={{ color: col, fontSize: size, fontWeight: 700, fontFamily: "var(--font-sans)" }}>
         {isPositive ? "+" : ""}{typeof val === "number" ? val.toFixed(1) : val}
       </span>
     </div>

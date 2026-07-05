@@ -151,7 +151,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
               background: panel === p ? tint(C.volt, 12) : C.ink2,
               color: panel === p ? C.volt : C.t4,
               fontSize: 11, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               borderBottom: `2px solid ${panel === p ? C.volt : "transparent"}`,
             }}
           >
@@ -183,7 +183,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
                   }}
                 >
                   <Ic n={m.icon} sz={15} col={active ? C.volt : C.t4} />
-                  <span style={{ color: active ? C.t1 : C.t2, fontSize: 13, fontWeight: active ? 700 : 500, fontFamily: "'DM Sans',sans-serif" }}>
+                  <span style={{ color: active ? C.t1 : C.t2, fontSize: 13, fontWeight: active ? 700 : 500, fontFamily: "var(--font-sans)" }}>
                     {m.label}
                   </span>
                   {active && <Ic n="check" sz={12} col={C.volt} sx={{ marginLeft: "auto" }} />}
@@ -196,7 +196,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
           {needsTarget && (
             <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 14 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
-                <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>
+                <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "var(--font-sans)" }}>
                   {meta.amountLabel}
                 </div>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
@@ -210,11 +210,11 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
                     onChange={e => changeTarget(parseFloat(e.target.value) || sliderMin)}
                     style={{
                       background: "transparent", border: "none", borderBottom: `1px solid ${C.seam}`,
-                      color: C.volt, fontSize: 22, fontWeight: 700, fontFamily: "'DM Sans',sans-serif",
+                      color: C.volt, fontSize: 22, fontWeight: 700, fontFamily: "var(--font-sans)",
                       width: 70, textAlign: "right", outline: "none", fontVariantNumeric: "tabular-nums",
                     }}
                   />
-                  <span style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>{meta.unit}</span>
+                  <span style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)" }}>{meta.unit}</span>
                 </div>
               </div>
               <Slider
@@ -225,7 +225,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
                 onValueChange={([v]) => changeTarget(v)}
                 data-testid="slider-goal-target"
               />
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: C.t4, marginTop: 5, fontFamily: "'DM Sans',sans-serif" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: C.t4, marginTop: 5, fontFamily: "var(--font-sans)" }}>
                 <span>{sliderMin} {meta.unit}</span>
                 <span>{sliderMax} {meta.unit}</span>
               </div>
@@ -241,8 +241,8 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
           {(goalSubType === "lose_weight" || goalSubType === "lose_fat_percent" || goalSubType === "gain_muscle") && (
             <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${aggrColor}`, padding: 14 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
-                <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>Pace</div>
-                <span style={{ color: aggrColor, fontSize: 12, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+                <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "var(--font-sans)" }}>Pace</div>
+                <span style={{ color: aggrColor, fontSize: 12, fontWeight: 700, fontFamily: "var(--font-sans)" }}>
                   {describeAggressiveness(goalAggressiveness).label}
                 </span>
               </div>
@@ -254,18 +254,18 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
                 onValueChange={([a]) => changeAggr(a)}
                 data-testid="slider-aggressiveness"
               />
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: C.t4, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 8, color: C.t4, marginTop: 4, fontFamily: "var(--font-sans)" }}>
                 {AGGRESSIVENESS_META.map((m, i) => (
                   <span key={i} style={{ width: "20%", textAlign: i === 0 ? "left" : i === 4 ? "right" : "center" }}>{m.label}</span>
                 ))}
               </div>
               {/* Caloric offset description */}
               <div style={{ marginTop: 10, padding: "6px 10px", background: tint(aggrColor, 8), border: `1px solid ${tint(aggrColor, 16)}` }}>
-                <div style={{ color: aggrColor, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>
+                <div style={{ color: aggrColor, fontSize: 11, fontFamily: "var(--font-sans)" }}>
                   {aggrDesc(goalSubType, goalAggressiveness)}
                 </div>
                 {needsTarget && (
-                  <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>
+                  <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "var(--font-sans)" }}>
                     ≈ {Math.abs(projection.weeklyWeightChange).toFixed(2)} lb/week
                   </div>
                 )}
@@ -275,7 +275,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
 
           {/* Target date picker */}
           <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 14 }}>
-            <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 8 }}>
+            <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "var(--font-sans)", marginBottom: 8 }}>
               Target Date <span style={{ color: C.t5, fontWeight: 400, textTransform: "none", letterSpacing: 0 }}>(optional)</span>
             </div>
             <input
@@ -287,16 +287,16 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
               style={{
                 background: "var(--ink-3)", border: `1px solid ${C.seam}`,
                 color: C.t1, fontSize: 13, padding: "6px 10px",
-                width: "100%", fontFamily: "'DM Sans',sans-serif", outline: "none",
+                width: "100%", fontFamily: "var(--font-sans)", outline: "none",
               }}
             />
             {projection.estimatedArrivalDate && needsTarget && (
-              <div style={{ marginTop: 8, fontSize: 11, color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>
+              <div style={{ marginTop: 8, fontSize: 11, color: C.t4, fontFamily: "var(--font-sans)" }}>
                 At this pace: {fmtWeeks(projection.weeksNeeded)} ({fmtDate(projection.estimatedArrivalDate)})
               </div>
             )}
             {projection.warningMsg && (
-              <div style={{ marginTop: 8, padding: "6px 10px", background: tint(C.amber, 10), border: `1px solid ${tint(C.amber, 20)}`, color: C.amber, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>
+              <div style={{ marginTop: 8, padding: "6px 10px", background: tint(C.amber, 10), border: `1px solid ${tint(C.amber, 20)}`, color: C.amber, fontSize: 10, fontFamily: "var(--font-sans)" }}>
                 ⚠ {projection.warningMsg}
               </div>
             )}
@@ -308,11 +308,11 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
       {needsTarget && chartData.length > 2 && (
         <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 14 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
-            <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", fontFamily: "var(--font-sans)" }}>
               Projection
             </div>
             {projection.estimatedArrivalDate && (
-              <div style={{ color: projection.isAchievable ? C.volt : C.amber, fontSize: 10, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+              <div style={{ color: projection.isAchievable ? C.volt : C.amber, fontSize: 10, fontWeight: 700, fontFamily: "var(--font-sans)" }}>
                 {fmtWeeks(projection.weeksNeeded)}
               </div>
             )}
@@ -322,7 +322,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
               <XAxis dataKey="name" tick={{ fill: "var(--t4)", fontSize: 8 }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fill: "var(--t4)", fontSize: 8 }} tickLine={false} axisLine={false} domain={["auto", "auto"]} />
               <Tooltip
-                contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}
+                contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9, fontFamily: "var(--font-sans)" }}
                 itemStyle={{ color: "var(--t1)" }}
               />
               {/* Goal dashed line */}
@@ -347,7 +347,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
               {endPt && chartData.length > 1 && <ReferenceDot x={chartData[chartData.length - 1]?.name} y={endPt.weightLb} r={3} fill="var(--volt)" label={{ value: "Target", position: "top", fill: "var(--volt)", fontSize: 8 }} />}
             </LineChart>
           </ResponsiveContainer>
-          <div style={{ display: "flex", gap: 12, fontSize: 9, color: C.t4, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
+          <div style={{ display: "flex", gap: 12, fontSize: 9, color: C.t4, marginTop: 4, fontFamily: "var(--font-sans)" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
               <span style={{ width: 10, height: 2, background: "var(--sapphire)", display: "inline-block" }} /> Weight
             </span>

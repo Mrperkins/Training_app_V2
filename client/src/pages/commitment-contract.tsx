@@ -13,13 +13,13 @@ import type { CommitmentContract } from "@shared/schema";
 import type { CommitmentCharity } from "@shared/commitment-charities";
 
 const V = {
-  volt: "#C8FF00",
-  bg: "#090909",
-  card: "#111",
-  border: "#1e1e1e",
-  white: "#fff",
-  muted: "#888",
-  dim: "#333",
+  volt: "var(--volt)",
+  bg: "var(--ink)",
+  card: "var(--ink-3)",
+  border: "var(--seam)",
+  white: "var(--t1)",
+  muted: "var(--t3)",
+  dim: "var(--t5)",
   red: "#FF453A",
   green: "#30D158",
   blue: "#0A84FF",
@@ -381,7 +381,7 @@ function SetupWizard({ charities }: { charities: CommitmentCharity[] }) {
                 data-testid={`button-charity-${c.key}`}
                 style={{
                   textAlign: "left", padding: 12, borderRadius: 10,
-                  background: charityKey === c.key ? "rgba(200, 255, 0, 0.08)" : V.bg,
+                  background: charityKey === c.key ? "color-mix(in srgb, var(--volt) 8%, transparent)" : V.bg,
                   border: `1px solid ${charityKey === c.key ? V.volt : V.border}`,
                   color: V.white, cursor: "pointer",
                 }}

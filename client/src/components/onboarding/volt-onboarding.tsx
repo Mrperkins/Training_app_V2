@@ -69,22 +69,22 @@ interface Props {
 
 // ── Color palette aligned to spec D = { bg #090909, volt #C8FF00 } ────
 const D = {
-  bg: "#090909",
-  card: "#111111",
-  card2: "#161616",
-  border: "#1e1e1e",
-  border2: "#262626",
-  volt: "#C8FF00",
+  bg: "var(--ink)",
+  card: "var(--ink-3)",
+  card2: "var(--ink-4)",
+  border: "var(--seam)",
+  border2: "var(--seam-b)",
+  volt: "var(--volt)",
   teal: "#5AC8FA",
-  white: "#ffffff",
-  off: "#cccccc",
-  muted: "#444444",
-  soft: "#666666",
+  white: "var(--t1)",
+  off: "var(--t2)",
+  muted: "var(--t5)",
+  soft: "var(--t4)",
   red: "#FF453A",
   orange: "#FF9F0A",
   green: "#30D158",
-  disp: "'Bebas Neue','Anton',sans-serif",
-  sans: "'DM Sans','Helvetica Neue',sans-serif",
+  disp: "var(--font-display)",
+  sans: "var(--font-sans)",
 };
 
 // ── Choice option lists (spec) ────────────────────────────────────────

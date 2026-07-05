@@ -117,7 +117,7 @@ export default function PainReportPage() {
     padding: "16px 16px 80px", maxWidth: 560, margin: "0 auto",
   } as const;
   const titleStyle = {
-    fontFamily: "'Bebas Neue','Anton',sans-serif",
+    fontFamily: "var(--font-display)",
     fontSize: 36, lineHeight: 0.9, letterSpacing: 1.2,
     textTransform: "uppercase" as const,
   };
@@ -388,7 +388,7 @@ function OutcomeScreen({ report, onDone }: { report: PainReport; onDone: () => v
           <Icon size={22} color={visuals.color} />
           <div
             style={{
-              fontFamily: "'Bebas Neue','Anton',sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 30, color: visuals.color, letterSpacing: 1.2,
               textTransform: "uppercase",
             }}

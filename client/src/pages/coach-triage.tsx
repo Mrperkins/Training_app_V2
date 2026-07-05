@@ -75,7 +75,7 @@ function StatusPill({ status }: { status: ThreadStatus }) {
     <span style={{
       fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
       color: col, background: tint(col, 13), border: `1px solid ${tint(col, 28)}`,
-      padding: "2px 6px", borderRadius: 4, fontFamily: "'DM Sans',sans-serif",
+      padding: "2px 6px", borderRadius: 4, fontFamily: "var(--font-sans)",
       whiteSpace: "nowrap",
     }}>{label}</span>
   );
@@ -92,7 +92,7 @@ const voltCta: CSSProperties = {
   color: C.ink,
   borderRadius: 8,
   padding: "12px 16px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -110,7 +110,7 @@ const ghostBtn: CSSProperties = {
   color: C.t2,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontWeight: 600,
   fontSize: 12,
   cursor: "pointer",
@@ -217,7 +217,7 @@ export default function CoachTriage() {
                 </div>
                 <div className="min-w-0">
                   <h2
-                    style={{ fontSize: 16, fontWeight: 700, color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+                    style={{ fontSize: 16, fontWeight: 700, color: C.t1, fontFamily: "var(--font-sans)" }}
                     data-testid="text-thread-client"
                   >{detail.clientName}</h2>
                   <p style={{ fontSize: 10, color: C.t4, marginTop: 2 }}>{detail.thread.subject}</p>
@@ -261,7 +261,7 @@ export default function CoachTriage() {
                     padding: "8px 14px",
                     fontSize: 13, lineHeight: 1.5, color: C.t1,
                     background: bg, border: `1px solid ${border}`,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}>
                     {isAi && (
                       <div style={{
@@ -355,7 +355,7 @@ export default function CoachTriage() {
         </button>
         <Label>Inbox</Label>
         <h1 style={{
-          fontFamily: "'Rajdhani',sans-serif", fontSize: 32, fontWeight: 700,
+          fontFamily: "var(--font-display)", fontSize: 32, fontWeight: 700,
           letterSpacing: 1, color: C.t1, marginTop: 4, lineHeight: 1.1,
           textTransform: "uppercase",
         }}>
@@ -382,7 +382,7 @@ export default function CoachTriage() {
                 border: `1px solid ${active ? C.volt : C.seam}`,
                 display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4,
                 cursor: "pointer",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
               data-testid={`tab-triage-${t.id}`}
             >
@@ -402,7 +402,7 @@ export default function CoachTriage() {
             width: "100%", background: C.ink3,
             border: `1px solid ${C.seam}`, borderRadius: 8,
             padding: "8px 12px", fontSize: 12, color: C.t1,
-            outline: "none", fontFamily: "'DM Sans',sans-serif",
+            outline: "none", fontFamily: "var(--font-sans)",
           }}
           data-testid="input-triage-search"
         />
@@ -473,7 +473,7 @@ export default function CoachTriage() {
                       <p
                         style={{
                           fontSize: 13, fontWeight: 600, color: C.t1,
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                         }}
                         data-testid={`thread-client-${t.id}`}
@@ -495,7 +495,7 @@ export default function CoachTriage() {
                         style={{
                           fontSize: 9, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase",
                           color: C.ink, background: C.crimson,
-                          padding: "2px 6px", borderRadius: 4, fontFamily: "'DM Sans',sans-serif",
+                          padding: "2px 6px", borderRadius: 4, fontFamily: "var(--font-sans)",
                           whiteSpace: "nowrap",
                         }}
                       >

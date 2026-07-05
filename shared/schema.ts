@@ -626,8 +626,8 @@ export const userProfiles = pgTable("user_profiles", {
   unitDistance: text("unit_distance").default("mi"),             // mi | km
   timeFormat: text("time_format").default("12h"),                // 12h | 24h
   language: text("language").default("en"),
-  themePreference: text("theme_preference").default("dark"),     // light | dark | system (VOLT is dark-only at runtime)
-  skinPreference: text("skin_preference").default("volt"),       // volt | atlas | ember | clinic
+  themePreference: text("theme_preference").default("system"),   // light | dark | system (system = the direction's designed default)
+  skinPreference: text("skin_preference").default("atlas"),      // atlas | ember | clinic (volt = legacy alias of atlas)
   notifTraining: boolean("notif_training").default(true),
   notifRecovery: boolean("notif_recovery").default(true),
   notifNutrition: boolean("notif_nutrition").default(true),
@@ -682,8 +682,8 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   unitDistance: "mi",
   timeFormat: "12h",
   language: "en",
-  themePreference: "dark",
-  skinPreference: "volt",
+  themePreference: "system",
+  skinPreference: "atlas",
   notifTraining: true,
   notifRecovery: true,
   notifNutrition: true,

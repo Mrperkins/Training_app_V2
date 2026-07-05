@@ -1,171 +1,289 @@
-export type SkinId = "volt" | "atlas" | "ember" | "clinic";
+// Aithos.Fit theme directions — from the claude.ai/design handoff
+// (project/redesign: atlas.jsx / ember.jsx / clinic.jsx token functions).
+// Three directions, each with a light and dark mode. Every legacy CSS var
+// (--ink*, --seam*, --volt*, --t1..5, status accents, shadcn HSL triples)
+// is derived from the direction palette so the entire app — athlete, coach,
+// legacy pages — retints from one source of truth.
 
-export interface SkinDef {
-  id: SkinId;
-  label: string;
-  description: string;
-  mode: "dark" | "light";
-  preview: { bg: string; accent: string; surface: string };
-  vars: Record<string, string>;
+export type SkinId = "volt" | "atlas" | "ember" | "clinic";
+export type SkinMode = "light" | "dark";
+
+interface DirectionPalette {
+  bg: string; surface: string; surface2: string;
+  line: string;
+  t1: string; t2: string; t3: string;
+  accent: string; accent2: string;
+  pos: string; warn: string; alert: string;
+  info: string;   // sapphire slot — informational/biometric
+  premium: string; // orchid slot — coach/premium
+  chip: string;
 }
 
-export const SKINS: SkinDef[] = [
-  {
-    id: "volt",
-    label: "VOLT",
-    description: "Neon lime on obsidian. The original.",
-    mode: "dark",
-    preview: { bg: "#090909", accent: "#CCFF00", surface: "#111111" },
-    vars: {
-      "--ink": "#080808",
-      "--ink-2": "#0D0D0D",
-      "--ink-3": "#111111",
-      "--ink-4": "#161616",
-      "--ink-5": "#1C1C1C",
-      "--seam": "#232323",
-      "--seam-b": "#2A2A2A",
-      "--volt": "#CCFF00",
-      "--volt-mid": "#A8D400",
-      "--volt-deep": "#5C7500",
-      "--volt-fog": "rgba(204,255,0,0.055)",
-      "--t1": "#FFFFFF",
-      "--t2": "#E0E0E0",
-      "--t3": "#A0A0A0",
-      "--t4": "#666666",
-      "--t5": "#444444",
-      "--font-display": "'Rajdhani','DM Sans',sans-serif",
-      "--font-sans": "'DM Sans',sans-serif",
-      // shadcn HSL vars
-      "--background": "240 10% 3%",
-      "--foreground": "0 0% 100%",
-      "--card": "240 10% 5%",
-      "--card-foreground": "0 0% 100%",
-      "--primary": "73 100% 50%",
-      "--primary-foreground": "240 25% 3%",
-      "--muted": "240 8% 12%",
-      "--muted-foreground": "240 5% 60%",
-      "--border": "240 6% 14%",
-      "--input": "240 6% 14%",
-      "--ring": "73 100% 50%",
-    },
-  },
-  {
-    id: "atlas",
-    label: "Atlas",
-    description: "Clinical precision. Obsidian + steel blue.",
-    mode: "dark",
-    preview: { bg: "#0A0E15", accent: "#82A9D6", surface: "#101620" },
-    vars: {
-      "--ink": "#0A0E15",
-      "--ink-2": "#101620",
-      "--ink-3": "#161D29",
-      "--ink-4": "#1C2535",
-      "--ink-5": "#242E40",
-      "--seam": "rgba(232,236,243,0.07)",
-      "--seam-b": "rgba(232,236,243,0.12)",
-      "--volt": "#82A9D6",
-      "--volt-mid": "#5C8CC0",
-      "--volt-deep": "#2A4A70",
-      "--volt-fog": "rgba(130,169,214,0.07)",
-      "--t1": "#E8ECF3",
-      "--t2": "#94A0B2",
-      "--t3": "#5C6878",
-      "--t4": "#3A4558",
-      "--t5": "#252E3E",
-      "--font-display": "'Geist',system-ui,sans-serif",
-      "--font-sans": "'Geist',system-ui,sans-serif",
-      // shadcn HSL vars
-      "--background": "216 28% 7%",
-      "--foreground": "217 27% 90%",
-      "--card": "216 28% 10%",
-      "--card-foreground": "217 27% 90%",
-      "--primary": "209 52% 68%",
-      "--primary-foreground": "216 40% 8%",
-      "--muted": "216 20% 14%",
-      "--muted-foreground": "216 15% 55%",
-      "--border": "216 18% 16%",
-      "--input": "216 18% 16%",
-      "--ring": "209 52% 68%",
-    },
-  },
-  {
-    id: "ember",
-    label: "Ember",
-    description: "Hardware luxury. Warm obsidian + ember orange.",
-    mode: "dark",
-    preview: { bg: "#0B0907", accent: "#E55A2B", surface: "#15110C" },
-    vars: {
-      "--ink": "#0B0907",
-      "--ink-2": "#15110C",
-      "--ink-3": "#1E1813",
-      "--ink-4": "#26201A",
-      "--ink-5": "#2F2820",
-      "--seam": "rgba(240,228,206,0.08)",
-      "--seam-b": "rgba(240,228,206,0.14)",
-      "--volt": "#E55A2B",
-      "--volt-mid": "#C24A1F",
-      "--volt-deep": "#6E2410",
-      "--volt-fog": "rgba(229,90,43,0.07)",
-      "--t1": "#F0E4CE",
-      "--t2": "#B5A78F",
-      "--t3": "#6E6353",
-      "--t4": "#4A4035",
-      "--t5": "#322B22",
-      "--font-display": "'Hanken Grotesk',system-ui,sans-serif",
-      "--font-sans": "'Hanken Grotesk',system-ui,sans-serif",
-      // shadcn HSL vars
-      "--background": "20 33% 4%",
-      "--foreground": "36 58% 87%",
-      "--card": "20 33% 7%",
-      "--card-foreground": "36 58% 87%",
-      "--primary": "16 78% 53%",
-      "--primary-foreground": "20 40% 5%",
-      "--muted": "20 20% 12%",
-      "--muted-foreground": "30 15% 50%",
-      "--border": "25 18% 14%",
-      "--input": "25 18% 14%",
-      "--ring": "16 78% 53%",
-    },
-  },
-  {
-    id: "clinic",
-    label: "Clinic",
-    description: "Editorial wellness. Warm paper + sage.",
-    mode: "light",
-    preview: { bg: "#F2EDE3", accent: "#5E7A4F", surface: "#FAF6EC" },
-    vars: {
-      "--ink": "#FAF6EC",
-      "--ink-2": "#F2EDE3",
-      "--ink-3": "#E9E2D2",
-      "--ink-4": "#DDD6C4",
-      "--ink-5": "#D0C9B5",
-      "--seam": "rgba(26,22,18,0.10)",
-      "--seam-b": "rgba(26,22,18,0.18)",
-      "--volt": "#5E7A4F",
-      "--volt-mid": "#3D6030",
-      "--volt-deep": "#243818",
-      "--volt-fog": "rgba(94,122,79,0.07)",
-      "--t1": "#1A1612",
-      "--t2": "#5A4F40",
-      "--t3": "#8A7E69",
-      "--t4": "#A89C84",
-      "--t5": "#C5BAA5",
-      "--font-display": "'Instrument Serif',Georgia,serif",
-      "--font-sans": "'Hanken Grotesk',system-ui,sans-serif",
-      // shadcn HSL vars
-      "--background": "36 33% 91%",
-      "--foreground": "24 17% 9%",
-      "--card": "40 55% 96%",
-      "--card-foreground": "24 17% 9%",
-      "--primary": "103 22% 39%",
-      "--primary-foreground": "36 30% 95%",
-      "--muted": "36 20% 85%",
-      "--muted-foreground": "30 12% 42%",
-      "--border": "36 15% 82%",
-      "--input": "36 15% 82%",
-      "--ring": "103 22% 39%",
-    },
-  },
-];
+interface DirectionFonts {
+  display: string;
+  displayStyle: "normal" | "italic";
+  displayWeight: number;
+  body: string;
+  data: string;
+}
 
-export const SKIN_MAP = Object.fromEntries(SKINS.map(s => [s.id, s])) as Record<SkinId, SkinDef>;
+export interface SkinDef {
+  id: Exclude<SkinId, "volt">;
+  label: string;
+  description: string;
+  /** Default mode when themePreference is "system"/unset. */
+  defaultMode: SkinMode;
+  /** @deprecated kept for old call sites that read `mode` — equals defaultMode. */
+  mode: SkinMode;
+  preview: { bg: string; accent: string; surface: string };
+  fonts: DirectionFonts;
+  palette: Record<SkinMode, DirectionPalette>;
+}
+
+// ─── Direction palettes (verbatim from the handoff token functions) ────────
+
+const ATLAS: SkinDef = {
+  id: "atlas",
+  label: "Atlas",
+  description: "Clinical data, restrained. Porcelain + midnight obsidian + steel blue.",
+  defaultMode: "light",
+  mode: "light",
+  preview: { bg: "#F2F4F7", accent: "#3C6FA8", surface: "#FFFFFF" },
+  fonts: {
+    display: "'Geist', -apple-system, system-ui, sans-serif",
+    displayStyle: "normal",
+    displayWeight: 600,
+    body: "'Geist', -apple-system, system-ui, sans-serif",
+    data: "'Geist Mono', 'JetBrains Mono', ui-monospace, monospace",
+  },
+  palette: {
+    light: {
+      bg: "#F2F4F7", surface: "#FFFFFF", surface2: "#F7F8FA",
+      line: "rgba(11,19,32,0.08)",
+      t1: "#0B1320", t2: "#5D6776", t3: "#8E96A4",
+      accent: "#3C6FA8", accent2: "#7AA0CC",
+      pos: "#3F8F69", warn: "#B5862E", alert: "#C45653",
+      info: "#3C6FA8", premium: "#7E6A94",
+      chip: "rgba(11,19,32,0.05)",
+    },
+    dark: {
+      bg: "#0A0E15", surface: "#101620", surface2: "#161D29",
+      line: "rgba(232,236,243,0.07)",
+      t1: "#E8ECF3", t2: "#94A0B2", t3: "#5C6878",
+      accent: "#82A9D6", accent2: "#A6C5E3",
+      pos: "#62B894", warn: "#D9B070", alert: "#D87979",
+      info: "#82A9D6", premium: "#A995C4",
+      chip: "rgba(232,236,243,0.06)",
+    },
+  },
+};
+
+const EMBER: SkinDef = {
+  id: "ember",
+  label: "Ember",
+  description: "Hardware luxury, lived in. Bone + warm obsidian + ember + brass.",
+  defaultMode: "light",
+  mode: "light",
+  preview: { bg: "#F6F1E8", accent: "#C24A1F", surface: "#FFFCF6" },
+  fonts: {
+    display: "'Newsreader', 'Source Serif Pro', Georgia, serif",
+    displayStyle: "italic",
+    displayWeight: 500,
+    body: "'Hanken Grotesk', -apple-system, system-ui, sans-serif",
+    data: "'JetBrains Mono', ui-monospace, monospace",
+  },
+  palette: {
+    light: {
+      bg: "#F6F1E8", surface: "#FFFCF6", surface2: "#F0E9DC",
+      line: "rgba(26,20,16,0.10)",
+      t1: "#1A1410", t2: "#5A4E40", t3: "#8C7E6C",
+      accent: "#C24A1F", accent2: "#E07A4F",
+      pos: "#5E7A4F", warn: "#B5862E", alert: "#A8392A",
+      info: "#9B7A3F", premium: "#7E6A94",
+      chip: "rgba(26,20,16,0.06)",
+    },
+    dark: {
+      bg: "#0B0907", surface: "#15110C", surface2: "#1E1813",
+      line: "rgba(240,228,206,0.08)",
+      t1: "#F0E4CE", t2: "#B5A78F", t3: "#6E6353",
+      accent: "#E55A2B", accent2: "#F08B5C",
+      pos: "#94B07A", warn: "#D9B070", alert: "#D87063",
+      info: "#C9A96E", premium: "#A995C4",
+      chip: "rgba(240,228,206,0.06)",
+    },
+  },
+};
+
+const CLINIC: SkinDef = {
+  id: "clinic",
+  label: "Clinic",
+  description: "The lab report, edited. Warm paper + ink + sage + camel.",
+  defaultMode: "dark",
+  mode: "dark",
+  preview: { bg: "#13110E", accent: "#A0B58A", surface: "#1C1915" },
+  fonts: {
+    display: "'Instrument Serif', 'Cormorant Garamond', Georgia, serif",
+    displayStyle: "italic",
+    displayWeight: 400,
+    body: "'Hanken Grotesk', -apple-system, system-ui, sans-serif",
+    data: "'IBM Plex Mono', ui-monospace, monospace",
+  },
+  palette: {
+    light: {
+      bg: "#F2EDE3", surface: "#FAF6EC", surface2: "#E9E2D2",
+      line: "rgba(26,22,18,0.10)",
+      t1: "#1A1612", t2: "#5A4F40", t3: "#8A7E69",
+      accent: "#5E7A4F", accent2: "#7A9668",
+      pos: "#5E7A4F", warn: "#A8855A", alert: "#A8392A",
+      info: "#A8855A", premium: "#7E6A94",
+      chip: "rgba(26,22,18,0.05)",
+    },
+    dark: {
+      bg: "#13110E", surface: "#1C1915", surface2: "#252118",
+      line: "rgba(239,231,215,0.10)",
+      t1: "#EFE7D6", t2: "#A89C84", t3: "#6F6450",
+      accent: "#A0B58A", accent2: "#B8C9A6",
+      pos: "#A0B58A", warn: "#D4B084", alert: "#C97B6D",
+      info: "#D4B084", premium: "#A995C4",
+      chip: "rgba(239,231,215,0.07)",
+    },
+  },
+};
+
+export const SKINS: SkinDef[] = [ATLAS, EMBER, CLINIC];
+
+export const SKIN_MAP: Record<SkinId, SkinDef> = {
+  atlas: ATLAS,
+  ember: EMBER,
+  clinic: CLINIC,
+  // Legacy id from the pre-redesign skin system — aliases to Atlas.
+  volt: ATLAS,
+};
+
+// ─── CSS var generation ─────────────────────────────────────────────────────
+
+function hexToHslTriple(hex: string): string {
+  const m = hex.replace("#", "");
+  const n = m.length === 3 ? m.split("").map(c => c + c).join("") : m;
+  const r = parseInt(n.slice(0, 2), 16) / 255;
+  const g = parseInt(n.slice(2, 4), 16) / 255;
+  const b = parseInt(n.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let h = 0, s = 0;
+  if (max !== min) {
+    const dlt = max - min;
+    s = l > 0.5 ? dlt / (2 - max - min) : dlt / (max + min);
+    if (max === r) h = ((g - b) / dlt + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / dlt + 2) / 6;
+    else h = ((r - g) / dlt + 4) / 6;
+  }
+  return `${Math.round(h * 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
+}
+
+function relLuma(hex: string): number {
+  const n = hex.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(n.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+const mix = (a: string, pct: number, b: string) =>
+  `color-mix(in srgb, ${a} ${pct}%, ${b})`;
+
+export function buildSkinVars(def: SkinDef, skinMode: SkinMode): Record<string, string> {
+  const p = def.palette[skinMode];
+  const f = def.fonts;
+  const onAccent = relLuma(p.accent) > 0.55 ? "#101010" : "#FFFFFF";
+  const isLight = skinMode === "light";
+
+  return {
+    // Surfaces
+    "--void": isLight ? p.bg : mix("#000000", 35, p.bg),
+    "--ink": p.bg,
+    "--ink-2": p.surface,
+    "--ink-3": p.surface2,
+    "--ink-4": mix(p.t1, 7, p.surface2),
+    "--ink-5": mix(p.t1, 12, p.surface2),
+    "--seam": p.line,
+    "--seam-b": mix(p.t1, 18, "transparent"),
+
+    // Brand accent (legacy name --volt drives every accent in the app)
+    "--volt": p.accent,
+    "--volt-mid": p.accent2,
+    "--volt-deep": mix(p.accent, 55, p.bg),
+    "--volt-fog": mix(p.accent, 7, "transparent"),
+    "--on-volt": onAccent,
+
+    // Text ramp
+    "--t1": p.t1,
+    "--t2": p.t2,
+    "--t3": p.t3,
+    "--t4": mix(p.t3, 72, p.bg),
+    "--t5": mix(p.t3, 45, p.bg),
+
+    // Status accents
+    "--emerald": p.pos,
+    "--emerald-dim": mix(p.pos, 10, "transparent"),
+    "--amber": p.warn,
+    "--amber-dim": mix(p.warn, 10, "transparent"),
+    "--orange": p.warn,
+    "--orange-dim": mix(p.warn, 10, "transparent"),
+    "--crimson": p.alert,
+    "--crimson-dim": mix(p.alert, 10, "transparent"),
+    "--sapphire": p.info,
+    "--sapphire-dim": mix(p.info, 10, "transparent"),
+    "--orchid": p.premium,
+    "--orchid-dim": mix(p.premium, 10, "transparent"),
+    "--chip": p.chip,
+
+    // Typography
+    "--font-display": f.display,
+    "--font-display-style": f.displayStyle,
+    "--font-display-weight": String(f.displayWeight),
+    "--font-sans": f.body,
+    "--font-data": f.data,
+
+    // shadcn HSL triples
+    "--background": hexToHslTriple(p.bg),
+    "--foreground": hexToHslTriple(p.t1),
+    "--card": hexToHslTriple(p.surface),
+    "--card-foreground": hexToHslTriple(p.t1),
+    "--popover": hexToHslTriple(p.surface2),
+    "--popover-foreground": hexToHslTriple(p.t1),
+    "--primary": hexToHslTriple(p.accent),
+    "--primary-foreground": hexToHslTriple(onAccent),
+    "--secondary": hexToHslTriple(p.surface2),
+    "--secondary-foreground": hexToHslTriple(p.t1),
+    "--muted": hexToHslTriple(p.surface2),
+    "--muted-foreground": hexToHslTriple(p.t3),
+    "--accent": hexToHslTriple(p.surface2),
+    "--accent-foreground": hexToHslTriple(p.t1),
+    "--destructive": hexToHslTriple(p.alert),
+    "--destructive-foreground": hexToHslTriple(isLight ? "#FFFFFF" : p.bg),
+    "--border": hexToHslTriple(isLight ? "#DCDFE4" : mix1(p.t1, 12, p.bg)),
+    "--input": hexToHslTriple(isLight ? "#DCDFE4" : mix1(p.t1, 12, p.bg)),
+    "--ring": hexToHslTriple(p.accent),
+    "--chart-1": hexToHslTriple(p.accent),
+    "--chart-2": hexToHslTriple(p.pos),
+    "--chart-3": hexToHslTriple(p.warn),
+    "--chart-4": hexToHslTriple(p.info),
+    "--chart-5": hexToHslTriple(p.alert),
+  };
+}
+
+// Static hex mix for the few places that need a resolved hex (hexToHslTriple
+// can't parse color-mix()). Linear sRGB-space approximation is fine here.
+function mix1(hexA: string, pct: number, hexB: string): string {
+  const pa = pct / 100;
+  const na = hexA.replace("#", ""), nb = hexB.replace("#", "");
+  const ch = (i: number) => Math.round(
+    parseInt(na.slice(i, i + 2), 16) * pa + parseInt(nb.slice(i, i + 2), 16) * (1 - pa),
+  ).toString(16).padStart(2, "0");
+  return `#${ch(0)}${ch(2)}${ch(4)}`;
+}
+
+/** Resolve a stored preference id (may be legacy "volt") to a real direction. */
+export function resolveSkinId(id: string | null | undefined): Exclude<SkinId, "volt"> {
+  const def = SKIN_MAP[(id as SkinId) ?? "atlas"] ?? ATLAS;
+  return def.id;
+}

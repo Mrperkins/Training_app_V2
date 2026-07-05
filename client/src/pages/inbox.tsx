@@ -117,7 +117,7 @@ export default function InboxPage() {
       style={{
         maxWidth: 430, margin: "0 auto", minHeight: "100vh",
         background: C.ink, color: C.t1, paddingBottom: 96,
-        fontFamily: "'DM Sans',sans-serif",
+        fontFamily: "var(--font-sans)",
       }}
       data-testid="page-inbox"
     >

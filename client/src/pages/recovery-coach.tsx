@@ -24,7 +24,7 @@ const D = {
   bg: C.ink, card: C.ink2, card2: C.ink3, border: C.seam, volt: C.volt,
   t1: C.t1, t2: C.t2, t3: C.t3, t4: C.t4,
   emerald: C.emerald, amber: C.amber, crimson: C.crimson, sapphire: C.sapphire,
-  sans: "'DM Sans',sans-serif", disp: "'Rajdhani',sans-serif",
+  sans: "var(--font-sans)", disp: "var(--font-display)",
 };
 
 type ProtocolsResp = {

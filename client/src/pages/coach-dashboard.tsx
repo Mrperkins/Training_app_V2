@@ -102,7 +102,7 @@ function DetailRow({
       <span style={{
         fontSize: 10, color: C.t4,
         textTransform: "uppercase", letterSpacing: "0.12em",
-        fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
+        fontFamily: "var(--font-sans)", fontWeight: 600,
       }}>
         {label}
       </span>
@@ -167,12 +167,12 @@ export default function CoachDashboard() {
     return (
       <div style={{ background: C.ink, minHeight: "100vh" }} className="p-6 max-w-lg mx-auto text-center pt-20">
         <div className="flex justify-center mb-4"><Briefcase className="h-12 w-12" style={{ color: C.t4, strokeWidth: 1.6 }} /></div>
-        <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.t1 }} className="text-2xl mb-2 uppercase tracking-wide">Not a Coach</h2>
+        <h2 style={{ fontFamily: "var(--font-display)", fontWeight: 700, color: C.t1 }} className="text-2xl mb-2 uppercase tracking-wide">Not a Coach</h2>
         <p style={{ color: C.t3 }} className="text-sm mb-4">Activate coach mode from your profile settings.</p>
         <button
           onClick={() => setLocation("/profile")}
           data-testid="button-go-profile"
-          style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "12px 16px", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}
+          style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "12px 16px", fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}
         >
           Go to Settings
         </button>
@@ -197,7 +197,7 @@ export default function CoachDashboard() {
             <h1
               data-testid="text-coach-title"
               className="truncate"
-              style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 24, color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase" }}
+              style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 24, color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase" }}
             >
               {coachProfile?.businessName || "Coach Dashboard"}
             </h1>
@@ -231,7 +231,7 @@ export default function CoachDashboard() {
               onClick={() => generateInviteMutation.mutate()}
               disabled={generateInviteMutation.isPending}
               data-testid="button-generate-invite"
-              style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "12px 16px", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", width: "100%", opacity: generateInviteMutation.isPending ? 0.6 : 1 }}
+              style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "12px 16px", fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", width: "100%", opacity: generateInviteMutation.isPending ? 0.6 : 1 }}
               className="flex items-center justify-center gap-2"
             >
               {generateInviteMutation.isPending ? <Dots color={C.ink} /> : "Generate Invite Link"}
@@ -249,7 +249,7 @@ export default function CoachDashboard() {
                 <button
                   onClick={copyLink}
                   data-testid="button-copy-invite"
-                  style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "10px 14px", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", flex: 1 }}
+                  style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "10px 14px", fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", flex: 1 }}
                   className="flex items-center justify-center gap-1.5 text-xs"
                 >
                   {showLinkCopied ? (<><CheckCircle2 className="h-3.5 w-3.5" style={{ strokeWidth: 1.6 }} />Copied</>) : (<><Copy className="h-3.5 w-3.5" style={{ strokeWidth: 1.6 }} />Copy Link</>)}
@@ -306,7 +306,7 @@ export default function CoachDashboard() {
                   fontWeight: 600,
                   letterSpacing: 2.5,
                   textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >
                 {key === "all" ? "All" : meta!.label}
@@ -375,7 +375,7 @@ export default function CoachDashboard() {
                             fontWeight: 600,
                             letterSpacing: 2,
                             textTransform: "uppercase",
-                            fontFamily: "'DM Sans',sans-serif",
+                            fontFamily: "var(--font-sans)",
                             flexShrink: 0,
                             lineHeight: 1,
                           }}
@@ -396,7 +396,7 @@ export default function CoachDashboard() {
                               fontWeight: 600,
                               letterSpacing: 1.5,
                               textTransform: "uppercase",
-                              fontFamily: "'DM Sans',sans-serif",
+                              fontFamily: "var(--font-sans)",
                               lineHeight: 1.2,
                             }}
                           >
@@ -414,7 +414,7 @@ export default function CoachDashboard() {
                               fontWeight: 600,
                               letterSpacing: 1.5,
                               textTransform: "uppercase",
-                              fontFamily: "'DM Sans',sans-serif",
+                              fontFamily: "var(--font-sans)",
                               lineHeight: 1.2,
                             }}
                             className="flex items-center gap-1"
@@ -434,7 +434,7 @@ export default function CoachDashboard() {
                               fontWeight: 600,
                               letterSpacing: 1.5,
                               textTransform: "uppercase",
-                              fontFamily: "'DM Sans',sans-serif",
+                              fontFamily: "var(--font-sans)",
                               lineHeight: 1.2,
                             }}
                           >
@@ -458,7 +458,7 @@ export default function CoachDashboard() {
                               fontWeight: 800,
                               letterSpacing: 1.5,
                               textTransform: "uppercase",
-                              fontFamily: "'DM Sans',sans-serif",
+                              fontFamily: "var(--font-sans)",
                               lineHeight: 1.2,
                             }}
                           >
@@ -558,7 +558,7 @@ export default function CoachDashboard() {
                           <span style={{
                             fontSize: 9, fontWeight: 700, color: C.amber,
                             textTransform: "uppercase", letterSpacing: "0.14em",
-                            fontFamily: "'DM Sans',sans-serif",
+                            fontFamily: "var(--font-sans)",
                           }}>
                             Latest Adaptation · {ADAPTED_SESSION_LABELS[client.latestAdaptation.type as AdaptedSessionType] || "Adapted"}
                           </span>
@@ -582,7 +582,7 @@ export default function CoachDashboard() {
                           color: meta.color,
                           borderRadius: 8,
                           padding: "6px 12px",
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                           fontWeight: 700,
                           fontSize: 10,
                           letterSpacing: "0.12em",

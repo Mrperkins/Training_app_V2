@@ -45,7 +45,7 @@ export function CoachEmptyState({
       <p
         style={{
           color: C.t2,
-          fontFamily: "'DM Sans',sans-serif",
+          fontFamily: "var(--font-sans)",
           fontWeight: 600,
           fontSize: compact ? 12 : 13,
           margin: 0,
@@ -57,7 +57,7 @@ export function CoachEmptyState({
         <p
           style={{
             color: C.t4,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             fontSize: compact ? 11 : 12,
             lineHeight: 1.5,
             margin: 0,
@@ -80,7 +80,7 @@ export function CoachEmptyState({
             color: C.volt,
             borderRadius: 8,
             padding: "8px 14px",
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             fontWeight: 700,
             fontSize: 11,
             letterSpacing: "0.12em",

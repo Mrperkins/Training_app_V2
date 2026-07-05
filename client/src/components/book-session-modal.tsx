@@ -342,7 +342,7 @@ export function BookSessionModal({
           border: `1.5px solid ${active ? accent : C.seam}`,
           background: active ? tint(accent, 12) : C.ink3,
           color: active ? accent : C.t3,
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontWeight: 700,
           fontSize: 13,
           letterSpacing: "0.06em",
@@ -380,7 +380,7 @@ export function BookSessionModal({
               <Label color={accent}>Book a Session</Label>
               <p
                 style={{
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 20,
                   color: C.t1,
@@ -475,7 +475,7 @@ export function BookSessionModal({
                 </button>
                 <span
                   style={{
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontWeight: 700,
                     fontSize: 12,
                     letterSpacing: "0.08em",
@@ -559,14 +559,14 @@ export function BookSessionModal({
                           fontWeight: 700,
                           letterSpacing: "0.08em",
                           textTransform: "uppercase",
-                          fontFamily: "'Rajdhani',sans-serif",
+                          fontFamily: "var(--font-display)",
                         }}
                       >
                         {DAY_NAMES_SHORT[date.getDay()]}
                       </span>
                       <span
                         style={{
-                          fontFamily: "'Rajdhani',sans-serif",
+                          fontFamily: "var(--font-display)",
                           fontWeight: 700,
                           fontSize: 16,
                           lineHeight: 1,
@@ -650,7 +650,7 @@ export function BookSessionModal({
                             border: `1.5px solid ${border}`,
                             background: bg,
                             color,
-                            fontFamily: "'Rajdhani',sans-serif",
+                            fontFamily: "var(--font-display)",
                             fontWeight: 700,
                             fontSize: 12,
                             letterSpacing: "0.04em",
@@ -735,7 +735,7 @@ export function BookSessionModal({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{
                     fontSize: 12, fontWeight: 700, color: accent,
-                    fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.06em", textTransform: "uppercase",
+                    fontFamily: "var(--font-display)", letterSpacing: "0.06em", textTransform: "uppercase",
                   }}>
                     {appliedDiscount.code}
                   </div>
@@ -770,7 +770,7 @@ export function BookSessionModal({
                     border: `1px solid ${C.seam}`,
                     background: C.ink3,
                     color: C.t1,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     fontSize: 13,
                     letterSpacing: "0.04em",
                     textTransform: "uppercase",
@@ -788,7 +788,7 @@ export function BookSessionModal({
                     border: `1px solid ${C.seam}`,
                     background: !discountInput.trim() ? C.ink4 : C.ink3,
                     color: !discountInput.trim() ? C.t5 : C.t2,
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontSize: 12,
                     fontWeight: 700,
                     letterSpacing: "0.06em",
@@ -816,7 +816,7 @@ export function BookSessionModal({
             border: "none",
             background: !canSubmit || bookMutation.isPending ? C.ink4 : accent,
             color: !canSubmit || bookMutation.isPending ? C.t4 : C.ink,
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontWeight: 700,
             fontSize: 14,
             letterSpacing: "0.06em",

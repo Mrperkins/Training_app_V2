@@ -282,7 +282,7 @@ export default function CoachCueLibraryPage() {
       </div>
 
       <div style={{ padding: "0 16px 16px" }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontFamily: "'Rajdhani',sans-serif", letterSpacing: ".05em", textTransform: "uppercase" }}>
+        <h1 style={{ margin: 0, fontSize: 22, fontFamily: "var(--font-display)", letterSpacing: ".05em", textTransform: "uppercase" }}>
           Voice cue library
         </h1>
         <p style={{ margin: "6px 0 0", fontSize: 13, color: C.t3 }}>
@@ -392,7 +392,7 @@ function CueTriggerCard({
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
-          <div style={{ fontSize: 13, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", textTransform: "uppercase", letterSpacing: ".05em" }}>
+          <div style={{ fontSize: 13, fontWeight: 700, fontFamily: "var(--font-display)", textTransform: "uppercase", letterSpacing: ".05em" }}>
             {title}
           </div>
           <div style={{ fontSize: 11, color: C.t3 }}>

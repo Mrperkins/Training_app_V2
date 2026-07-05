@@ -43,7 +43,7 @@ function ScaleRow({
               background: value === n ? color : C.ink4,
               border: `1px solid ${value === n ? color : C.seam}`,
               borderRadius: 8, padding: "8px 0",
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontFamily: "var(--font-display)", fontWeight: 700,
               fontSize: 14, color: value === n ? "#000" : C.t3,
               cursor: "pointer", transition: "all 0.15s",
             }}
@@ -53,8 +53,8 @@ function ScaleRow({
         ))}
       </div>
       <div style={{ display: "flex", justifyContent: "space-between" }}>
-        <span style={{ color: C.t5, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>{lowLabel}</span>
-        <span style={{ color: C.t5, fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}>{highLabel}</span>
+        <span style={{ color: C.t5, fontSize: 9, fontFamily: "var(--font-sans)" }}>{lowLabel}</span>
+        <span style={{ color: C.t5, fontSize: 9, fontFamily: "var(--font-sans)" }}>{highLabel}</span>
       </div>
     </div>
   );
@@ -146,7 +146,7 @@ export function WeeklyCheckinCard() {
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <Label color={C.orchid}>Coach Weekly Check-In</Label>
-              <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>
+              <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "var(--font-sans)" }}>
                 Your coach wants to hear from you
               </div>
             </div>
@@ -158,8 +158,8 @@ export function WeeklyCheckinCard() {
               border: `1px solid ${tint(C.orchid, 15)}`,
               borderRadius: 8, padding: "10px 12px",
             }}>
-              <div style={{ color: C.t4, fontSize: 9, letterSpacing: 1.5, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Note from your coach</div>
-              <div data-testid="text-coach-checkin-note" style={{ color: C.t2, fontSize: 13, lineHeight: 1.45, fontFamily: "'DM Sans',sans-serif" }}>
+              <div style={{ color: C.t4, fontSize: 9, letterSpacing: 1.5, textTransform: "uppercase", fontFamily: "var(--font-sans)", marginBottom: 4 }}>Note from your coach</div>
+              <div data-testid="text-coach-checkin-note" style={{ color: C.t2, fontSize: 13, lineHeight: 1.45, fontFamily: "var(--font-sans)" }}>
                 {checkin.customNote}
               </div>
             </div>
@@ -203,10 +203,10 @@ export function WeeklyCheckinCard() {
                   background: C.ink4, border: `1px solid ${C.seam}`,
                   borderRadius: 8, padding: "8px 10px",
                   color: C.t1, fontSize: 14, outline: "none",
-                  fontFamily: "'Rajdhani',sans-serif", fontWeight: 600,
+                  fontFamily: "var(--font-display)", fontWeight: 600,
                 }}
               />
-              <span style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>lbs</span>
+              <span style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)" }}>lbs</span>
             </div>
           </div>
 
@@ -222,7 +222,7 @@ export function WeeklyCheckinCard() {
                 background: C.ink4, border: `1px solid ${C.seam}`,
                 borderRadius: 8, padding: "10px 12px",
                 color: C.t1, fontSize: 13, outline: "none",
-                fontFamily: "'DM Sans',sans-serif", lineHeight: 1.5,
+                fontFamily: "var(--font-sans)", lineHeight: 1.5,
                 resize: "vertical", width: "100%", boxSizing: "border-box",
               }}
             />
@@ -249,13 +249,13 @@ export function WeeklyCheckinCard() {
                     position: "absolute", top: 6, right: 6,
                     background: "rgba(0,0,0,0.65)", border: "none", borderRadius: 6,
                     color: "#fff", fontSize: 10, padding: "3px 8px",
-                    cursor: "pointer", fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
+                    cursor: "pointer", fontFamily: "var(--font-sans)", fontWeight: 600,
                   }}
                 >
                   Remove
                 </button>
                 {photoName && (
-                  <div style={{ color: C.t4, fontSize: 10, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>{photoName}</div>
+                  <div style={{ color: C.t4, fontSize: 10, marginTop: 4, fontFamily: "var(--font-sans)" }}>{photoName}</div>
                 )}
               </div>
             ) : (
@@ -270,7 +270,7 @@ export function WeeklyCheckinCard() {
                 }}
               >
                 <Ic n="person" sz={16} col={C.t4} />
-                <span style={{ color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>Tap to attach a progress photo</span>
+                <span style={{ color: C.t4, fontSize: 11, fontFamily: "var(--font-sans)" }}>Tap to attach a progress photo</span>
               </button>
             )}
             <input
@@ -293,7 +293,7 @@ export function WeeklyCheckinCard() {
               color: canSubmit ? "#fff" : C.t4,
               border: "none", borderRadius: 8,
               padding: "12px 0", width: "100%",
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontFamily: "var(--font-display)", fontWeight: 700,
               fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase",
               cursor: canSubmit ? "pointer" : "not-allowed",
               transition: "all 0.15s",

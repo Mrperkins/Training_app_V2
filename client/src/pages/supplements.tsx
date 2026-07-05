@@ -21,20 +21,20 @@ import {
 } from "@/components/supplement-stack-extras";
 
 const V = {
-  volt: "#CCFF00",
-  bg: "#080808",
-  card: "#111111",
-  cardAlt: "#0D0D0D",
-  border: "#232323",
-  white: "#fff",
-  muted: "#5C5C5C",
-  dim: "#333",
+  volt: "var(--volt)",
+  bg: "var(--ink)",
+  card: "var(--ink-3)",
+  cardAlt: "var(--ink-2)",
+  border: "var(--seam)",
+  white: "var(--t1)",
+  muted: "var(--t4)",
+  dim: "var(--t5)",
   red: "#FF453A",
   orange: "#FF9F0A",
   blue: "#0A84FF",
   green: "#30D158",
-  display: "'Bebas Neue','Anton',sans-serif",
-  sans: "'DM Sans','Helvetica Neue',sans-serif",
+  display: "var(--font-display)",
+  sans: "var(--font-sans)",
 };
 
 type Row = UserSupplement & {
@@ -600,7 +600,7 @@ export default function SupplementsPage({ embedded = false }: { embedded?: boole
           >
             <div style={{
               width: 56, height: 56, borderRadius: 16,
-              background: `${V.volt}12`, border: `1px solid ${V.volt}30`,
+              background: `color-mix(in srgb, ${V.volt} 7%, transparent)`, border: `1px solid color-mix(in srgb, ${V.volt} 19%, transparent)`,
               margin: "0 auto 14px",
               display: "flex", alignItems: "center", justifyContent: "center",
             }}>
@@ -1520,11 +1520,11 @@ function SupplementRow({
                     borderRadius: 12,
                     background: isLogged
                       ? `${V.green}18`
-                      : isToday ? `${V.volt}10` : "transparent",
+                      : isToday ? `color-mix(in srgb, ${V.volt} 6%, transparent)` : "transparent",
                     border: `1px solid ${
                       isLogged
                         ? `${V.green}50`
-                        : isToday ? `${V.volt}40` : V.border
+                        : isToday ? `color-mix(in srgb, ${V.volt} 25%, transparent)` : V.border
                     }`,
                     color: isLogged ? V.green : V.white,
                     cursor: isLogged ? "default" : logging ? "progress" : "pointer",
@@ -1579,9 +1579,9 @@ function SupplementRow({
             data-testid={`button-supplement-log-for-${row.id}`}
             style={{
               display: "flex", alignItems: "center", gap: 6,
-              background: pickerOpen ? `${V.volt}18` : V.card,
+              background: pickerOpen ? `color-mix(in srgb, ${V.volt} 9%, transparent)` : V.card,
               color: pickerOpen ? V.volt : V.white,
-              border: `1px solid ${pickerOpen ? `${V.volt}50` : V.border}`,
+              border: `1px solid ${pickerOpen ? `color-mix(in srgb, ${V.volt} 31%, transparent)` : V.border}`,
               borderRadius: 8,
               padding: "6px 10px", fontSize: 11, fontWeight: 700,
               letterSpacing: 0.6, textTransform: "uppercase",
@@ -1639,7 +1639,7 @@ function SupplementRow({
             style={{
               display: "flex", alignItems: "center", gap: 6,
               background: V.card, color: V.volt,
-              border: `1px solid ${V.volt}40`, borderRadius: 8,
+              border: `1px solid color-mix(in srgb, ${V.volt} 25%, transparent)`, borderRadius: 8,
               padding: "6px 10px", fontSize: 11, fontWeight: 700,
               letterSpacing: 0.6, textTransform: "uppercase",
               cursor: "pointer", opacity: toggling ? 0.6 : 1,

@@ -166,7 +166,7 @@ export function CalendarGrid<T extends ScheduleSession>({
               letterSpacing: "0.16em",
               color: C.t5,
               padding: "4px 0",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {d}
@@ -237,7 +237,7 @@ export function CalendarGrid<T extends ScheduleSession>({
                     >
                       <span
                         style={{
-                          fontFamily: "'Rajdhani',sans-serif",
+                          fontFamily: "var(--font-display)",
                           fontWeight: isToday || isSelected || isExpanded ? 700 : 500,
                           fontSize: 13,
                           color: isExpanded || isSelected ? C.volt : isToday ? C.t1 : C.t2,
@@ -389,7 +389,7 @@ export function EventRow({
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 13,
               color: C.t1,
@@ -409,7 +409,7 @@ export function EventRow({
               fontWeight: 700,
               letterSpacing: "0.14em",
               textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {STATUS_LABELS[session.status] ?? session.status}
@@ -426,7 +426,7 @@ export function EventRow({
                 fontWeight: 700,
                 letterSpacing: "0.14em",
                 textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >
               Reschedule
@@ -564,7 +564,7 @@ export function CalendarSubscribeCard() {
             letterSpacing: "0.14em",
             textTransform: "uppercase",
             fontWeight: 700,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >
           Calendar Sync
@@ -588,7 +588,7 @@ export function CalendarSubscribeCard() {
             color: C.emerald,
             borderRadius: 8,
             padding: "8px 14px",
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             fontWeight: 700,
             fontSize: 11,
             letterSpacing: "0.1em",
@@ -688,7 +688,7 @@ function FeedRow({
             borderRadius: 6,
             padding: "4px 8px",
             fontSize: 10,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             fontWeight: 700,
             letterSpacing: "0.1em",
             textTransform: "uppercase",

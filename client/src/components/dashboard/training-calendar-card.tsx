@@ -118,9 +118,9 @@ export function TrainingCalendarCard() {
               style={{
                 flex: 1, display: "flex", flexDirection: "column",
                 alignItems: "center", gap: 4,
-                background: isToday_ ? `${V.volt}14`
+                background: isToday_ ? `color-mix(in srgb, ${V.volt} 8%, transparent)`
                   : isRest ? "transparent" : `${c}08`,
-                border: `1px solid ${isToday_ ? V.volt + "40"
+                border: `1px solid ${isToday_ ? `color-mix(in srgb, ${V.volt} 25%, transparent)`
                   : isRest ? "#1a1a1a" : c + "20"}`,
                 borderRadius: 10, padding: "8px 0",
                 textDecoration: "none",
@@ -221,8 +221,8 @@ function ExpandedMonth({
               data-testid={`card-day-${dateKeyOf(cellDate)}`}
               style={{
                 minHeight: 36, borderRadius: 8,
-                background: today_ ? `${V.volt}14` : isRest ? V.card : `${c}08`,
-                border: `1px solid ${today_ ? V.volt + "40" : isRest ? "#1a1a1a" : c + "20"}`,
+                background: today_ ? `color-mix(in srgb, ${V.volt} 8%, transparent)` : isRest ? V.card : `${c}08`,
+                border: `1px solid ${today_ ? `color-mix(in srgb, ${V.volt} 25%, transparent)` : isRest ? "#1a1a1a" : c + "20"}`,
                 display: "flex", flexDirection: "column",
                 alignItems: "center", justifyContent: "center",
                 padding: "2px 0", textDecoration: "none",

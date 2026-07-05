@@ -869,7 +869,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
           }}
           data-testid="card-guided-summary"
         >
-          <h2 style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>
+          <h2 style={{ color: C.t1, fontFamily: "var(--font-display)", fontSize: 24, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>
             Great workout!
           </h2>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
@@ -879,7 +879,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
               { label: "reps", value: String(totals.totalReps), color: C.amber, testId: "text-summary-reps" },
             ].map(s => (
               <div key={s.label} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                <span data-testid={s.testId} style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{s.value}</span>
+                <span data-testid={s.testId} style={{ color: s.color, fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{s.value}</span>
                 <Label>{s.label}</Label>
               </div>
             ))}
@@ -1911,10 +1911,10 @@ export default function Workout() {
             <Ic n="trophy" sz={26} col={C.volt} />
           </div>
           <div>
-            <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 22, fontWeight: 700, lineHeight: 1.1 }}>
+            <div style={{ color: C.t1, fontFamily: "var(--font-display)", fontSize: 22, fontWeight: 700, lineHeight: 1.1 }}>
               No Active Program
             </div>
-            <div style={{ color: C.t4, fontSize: 12, marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ color: C.t4, fontSize: 12, marginTop: 6, fontFamily: "var(--font-sans)" }}>
               Select a program first
             </div>
           </div>
@@ -1925,7 +1925,7 @@ export default function Workout() {
               marginTop: 4, padding: "10px 20px", background: C.volt, color: "#000",
               border: `1px solid ${C.volt}`, cursor: "pointer",
               fontSize: 12, fontWeight: 700, letterSpacing: 0.8,
-              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+              textTransform: "uppercase", fontFamily: "var(--font-sans)",
             }}
           >
             Choose Program
@@ -1953,7 +1953,7 @@ export default function Workout() {
         <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`, padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
           <div className="flex items-center gap-2">
             <Ic n="activity" sz={18} col={C.amber} />
-            <p style={{ color: C.amber, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase" }} data-testid="text-adaptation-label">
+            <p style={{ color: C.amber, fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase" }} data-testid="text-adaptation-label">
               {ADAPTED_SESSION_LABELS[adaptation.type] ?? adaptation.type}
             </p>
           </div>
@@ -2329,7 +2329,7 @@ export default function Workout() {
             data-testid="dialog-resume-conflict"
           >
             <div>
-              <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: C.t1 }}>
+              <p style={{ fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: C.t1 }}>
                 Unfinished workout
               </p>
               <p style={{ color: C.t4, fontSize: 12, marginTop: 6, lineHeight: 1.5 }}>
@@ -2344,7 +2344,7 @@ export default function Workout() {
                   padding: "10px 16px", background: C.emerald, color: "#000",
                   border: "none", cursor: "pointer",
                   fontSize: 12, fontWeight: 700, letterSpacing: 0.8,
-                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  textTransform: "uppercase", fontFamily: "var(--font-sans)",
                 }}
               >
                 Resume previous workout
@@ -2359,7 +2359,7 @@ export default function Workout() {
                   border: `1px solid ${C.seam}`,
                   cursor: discardConflictMutation.isPending ? "wait" : "pointer",
                   fontSize: 12, fontWeight: 700, letterSpacing: 0.8,
-                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  textTransform: "uppercase", fontFamily: "var(--font-sans)",
                   opacity: discardConflictMutation.isPending ? 0.6 : 1,
                 }}
               >
@@ -2385,7 +2385,7 @@ export default function Workout() {
             data-testid="dialog-end-early"
           >
             <div>
-              <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: C.t1 }}>
+              <p style={{ fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: C.t1 }}>
                 End workout early?
               </p>
               <p style={{ color: C.t4, fontSize: 12, marginTop: 6, lineHeight: 1.5 }}>
@@ -2417,7 +2417,7 @@ export default function Workout() {
                   padding: "10px 16px", background: C.crimson, color: "#fff",
                   border: "none", cursor: "pointer",
                   fontSize: 12, fontWeight: 700, letterSpacing: 0.8,
-                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  textTransform: "uppercase", fontFamily: "var(--font-sans)",
                 }}
               >
                 End Now
@@ -2503,7 +2503,7 @@ export default function Workout() {
                   fontWeight: 700,
                   letterSpacing: 0.5,
                   textTransform: "uppercase" as const,
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
                 aria-label="Use full session"
               >
@@ -2532,7 +2532,7 @@ export default function Workout() {
               background: "transparent",
               border: `1px solid ${workoutLogId ? C.crimson : C.t5}`,
               cursor: workoutLogId ? "pointer" : "not-allowed",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               opacity: workoutLogId ? 1 : 0.45,
             }}
           >
@@ -2575,7 +2575,7 @@ export default function Workout() {
           />
         )}
         {focusMode && (
-          <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", color: C.amber, fontFamily: "'DM Sans',sans-serif" }} data-testid="text-focus-badge">
+          <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", color: C.amber, fontFamily: "var(--font-sans)" }} data-testid="text-focus-badge">
             Focus
           </span>
         )}
@@ -2592,7 +2592,7 @@ export default function Workout() {
         ].map((s) => (
           <div key={s.label} style={{ background: C.ink2, padding: "8px 6px", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
             <Label>{s.label}</Label>
-            <span style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={s.testid}>
+            <span style={{ color: s.color, fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={s.testid}>
               {s.value}
             </span>
           </div>
@@ -2752,7 +2752,7 @@ export default function Workout() {
               <div className="absolute top-3 left-3">
                 <span style={{
                   padding: "3px 8px", textTransform: "uppercase", fontSize: 9,
-                  letterSpacing: 1.5, fontFamily: "'DM Sans',sans-serif",
+                  letterSpacing: 1.5, fontFamily: "var(--font-sans)",
                   color: C.t1, background: tint(C.volt, 18), border: `1px solid ${tint(C.volt, 28)}`,
                   fontWeight: 700, backdropFilter: "blur(4px)",
                 }}>
@@ -2913,7 +2913,7 @@ export default function Workout() {
                     style={{
                       fontSize: 10, fontWeight: 800, color: pColor,
                       letterSpacing: 1.4, textTransform: "uppercase",
-                      fontFamily: "'DM Sans',sans-serif", marginBottom: 2,
+                      fontFamily: "var(--font-sans)", marginBottom: 2,
                     }}
                   >
                     Caution · {workoutPathwayDef.label}
@@ -2922,7 +2922,7 @@ export default function Workout() {
                     data-testid="text-pathway-warning-body"
                     style={{
                       fontSize: 12, color: C.t2, lineHeight: 1.45,
-                      fontFamily: "'DM Sans',sans-serif",
+                      fontFamily: "var(--font-sans)",
                     }}
                   >
                     This movement involves <span style={{ color: C.t1, fontWeight: 600 }}>{conflict}</span>, which is flagged for your pathway. If anything feels off, stop and pick a safer alternative.
@@ -2939,7 +2939,7 @@ export default function Workout() {
                       fontSize: 10, fontWeight: 800,
                       letterSpacing: 1.2, textTransform: "uppercase",
                       cursor: "pointer",
-                      fontFamily: "'DM Sans',sans-serif",
+                      fontFamily: "var(--font-sans)",
                       display: "inline-flex", alignItems: "center", gap: 5,
                     }}
                   >
@@ -3052,7 +3052,7 @@ export default function Workout() {
                       <Ic n="check" sz={14} col={C.emerald} />
                     </div>
                     <span style={{ flex: 1, color: C.t1, fontSize: 13, fontWeight: 700 }}>Set {si + 1}</span>
-                    <span style={{ color: C.emerald, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                    <span style={{ color: C.emerald, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
                       {(weightUnit === "kg" ? ((Number(setEntry.weight) || 0) / 2.20462262185).toFixed(1) : (Number(setEntry.weight) || 0))} {weightUnit} x {setEntry.reps}
                     </span>
                     <Button
@@ -3451,7 +3451,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
       style={{
         display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px",
         textTransform: "uppercase", fontSize: 10, letterSpacing: 1,
-        fontFamily: "'DM Sans',sans-serif", fontWeight: 700,
+        fontFamily: "var(--font-sans)", fontWeight: 700,
         color, background: tint(color, 12), border: `1px solid ${tint(color, 22)}`,
       }}
       data-testid={testid}
@@ -3490,7 +3490,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
               <Ic n={config.iconName} sz={22} col={reduce > 0 ? C.crimson : config.color} sx={{ flexShrink: 0 } as any} />
               <div data-testid="icon-progression-direction" style={{ display: "none" }} />
               <div>
-                <span style={{ color: reduce > 0 ? C.crimson : config.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
+                <span style={{ color: reduce > 0 ? C.crimson : config.color, fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
                   {weightUnit === "kg" ? (reduced / 2.20462262185).toFixed(1) : reduced}
                 </span>
                 <span style={{ color: C.t4, fontSize: 13, marginLeft: 4 }}>{weightUnit}</span>
@@ -4354,7 +4354,7 @@ function PostWorkoutRating({
               <Ic n="trophy" sz={28} col={C.volt} />
             </div>
             <p style={{
-              fontFamily: "'Rajdhani',sans-serif", fontSize: 30, letterSpacing: 3,
+              fontFamily: "var(--font-display)", fontSize: 30, letterSpacing: 3,
               textTransform: "uppercase", color: C.volt, lineHeight: 1, fontWeight: 700,
               position: "relative", zIndex: 1,
             }} data-testid="text-session-complete">Session<br/>Complete</p>
@@ -4375,7 +4375,7 @@ function PostWorkoutRating({
               }}>
                 <Label>{s.label}</Label>
                 <p style={{
-                  color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 22,
+                  color: s.color, fontFamily: "var(--font-display)", fontSize: 22,
                   fontWeight: 700, fontVariantNumeric: "tabular-nums", lineHeight: 1, marginTop: 4,
                 }} data-testid={`stat-${s.label.toLowerCase().replace(/\s+/g, "-")}`}>{s.value}</p>
                 <p style={{ color: C.t4, fontSize: 10, marginTop: 4 }}>{s.unit}</p>
@@ -4384,7 +4384,7 @@ function PostWorkoutRating({
           </div>
 
           <div>
-            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
+            <p style={{ fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
               How was that session?
             </p>
             <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Your honest feedback trains Aithos.Fit to optimize your next workout.</p>
@@ -4474,7 +4474,7 @@ function PostWorkoutRating({
                 <p style={{ color: C.t1, fontSize: 13, fontWeight: 700, marginTop: 2 }} data-testid="text-selected-rating">{selectedTier.label}</p>
               </div>
             </div>
-            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
+            <p style={{ fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
               Tell Aithos.Fit a bit more
             </p>
             <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Select anything that applies. This helps calibrate your next session.</p>
@@ -4542,7 +4542,7 @@ function PostWorkoutRating({
                         background: active ? tint(tierColor, 14) : C.ink2,
                         border: `1px solid ${active ? tierColor : C.seam}`,
                         color: active ? tierColor : C.t3,
-                        fontFamily: "'Rajdhani',sans-serif",
+                        fontFamily: "var(--font-display)",
                         fontSize: 14,
                         fontWeight: 700,
                       }}
@@ -4576,7 +4576,7 @@ function PostWorkoutRating({
         <div className="flex-1 px-5 pt-8 pb-safe space-y-5" data-testid="phase-insight">
           <div>
             <Label style={{ marginBottom: 8 }}>Post-Workout Analysis</Label>
-            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, letterSpacing: 1, lineHeight: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
+            <p style={{ fontFamily: "var(--font-display)", fontSize: 30, letterSpacing: 1, lineHeight: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
               Aithos.Fit<br/><span style={{ color: C.volt }}>Insights</span>
             </p>
           </div>
@@ -4714,7 +4714,7 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
             </p>
           </div>
           <div style={{ textAlign: "right", flexShrink: 0 }}>
-            <span style={{ color: C.sapphire, fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+            <span style={{ color: C.sapphire, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
               {Math.round(weightUnit === "kg" ? ex.volume / 2.20462262185 : ex.volume).toLocaleString()} {weightUnit}
             </span>
             <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
@@ -4755,7 +4755,7 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
                   data-testid={`row-summary-set-${ex.exerciseId}-${s.setNumber ?? 0}`}
                 >
                   <span style={{ width: 36, color: C.t4 }}>Set {s.setNumber ?? 0}</span>
-                  <span style={{ flex: 1, color: s.completed ? C.t1 : C.t5, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                  <span style={{ flex: 1, color: s.completed ? C.t1 : C.t5, fontFamily: "var(--font-display)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
                     {weightUnit === "kg" ? ((s.weight ?? 0) / 2.20462262185).toFixed(1) : (s.weight ?? 0)} {weightUnit} × {(s.reps ?? 0)}
                   </span>
                   {s.rpe != null && (
@@ -4894,7 +4894,7 @@ function ComprehensiveWorkoutSummary(props: {
           <Ic n={endedEarly ? "activity" : "trophy"} sz={26} col={endedEarly ? C.amber : C.emerald} />
         </div>
         <p style={{
-          fontFamily: "'Rajdhani',sans-serif", fontSize: 28, letterSpacing: 3,
+          fontFamily: "var(--font-display)", fontSize: 28, letterSpacing: 3,
           textTransform: "uppercase", color: endedEarly ? C.amber : C.emerald,
           lineHeight: 1, fontWeight: 700, position: "relative", zIndex: 1,
         }} data-testid="text-summary-title">
@@ -4919,7 +4919,7 @@ function ComprehensiveWorkoutSummary(props: {
             ];
           })().map(s => (
             <div key={s.label} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-              <span className="volt-count-pop" style={{ color: s.color, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={`stat-${s.label.replace(/\s+/g, "-")}`}>{s.value}</span>
+              <span className="volt-count-pop" style={{ color: s.color, fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={`stat-${s.label.replace(/\s+/g, "-")}`}>{s.value}</span>
               <Label>{s.label}</Label>
             </div>
           ))}
@@ -4958,7 +4958,7 @@ function ComprehensiveWorkoutSummary(props: {
           </div>
         ) : summary?.exercises && summary.exercises.length > 0 && (
           <div data-testid="section-exercises">
-            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Exercises</p>
+            <p style={{ fontFamily: "var(--font-display)", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Exercises</p>
             <div className="space-y-2">
               {summary.exercises.map(ex => (
                 <ExerciseSummaryCard key={ex.exerciseId} ex={ex} workoutLogId={workoutLogId} />
@@ -4970,7 +4970,7 @@ function ComprehensiveWorkoutSummary(props: {
         {/* Muscle volume breakdown with % bars (array sorted by volumeLbs desc) */}
         {!summaryLoading && summary?.volumeByMuscleGroup && summary.volumeByMuscleGroup.length > 0 && (
           <div data-testid="section-muscle-volume">
-            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Volume by Muscle</p>
+            <p style={{ fontFamily: "var(--font-display)", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, marginBottom: 8 }}>Volume by Muscle</p>
             <div className="space-y-1.5">
               {summary.volumeByMuscleGroup.map(({ muscleGroup, volumeLbs, percent }) => (
                 <div key={muscleGroup} style={{ display: "flex", alignItems: "center", gap: 8 }} data-testid={`row-muscle-${muscleGroup}`}>
@@ -4991,7 +4991,7 @@ function ComprehensiveWorkoutSummary(props: {
         {!summaryLoading && summary?.previousSession && (
           <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.t5}`, padding: 14 }} data-testid="card-prev-comparison">
             <div className="flex items-center justify-between" style={{ marginBottom: 10 }}>
-              <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700 }}>vs Last Session</p>
+              <p style={{ fontFamily: "var(--font-display)", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700 }}>vs Last Session</p>
               <p style={{ color: C.t5, fontSize: 10 }} data-testid="text-prev-date">
                 {new Date(summary.previousSession.completedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
               </p>
@@ -5004,7 +5004,7 @@ function ComprehensiveWorkoutSummary(props: {
               ].map(s => (
                 <div key={s.label} style={{ textAlign: "center" }}>
                   <Label style={{ fontSize: 9 }}>{s.label}</Label>
-                  <p style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, marginTop: 2 }}>{s.curr}</p>
+                  <p style={{ color: C.t1, fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700, marginTop: 2 }}>{s.curr}</p>
                   {s.delta !== null && (
                     <p style={{ fontSize: 10, color: s.delta > 0 ? C.emerald : s.delta < 0 ? C.crimson : C.t4, marginTop: 1 }}>
                       {s.delta > 0 ? "+" : ""}{typeof s.delta === "number" && s.label === "Volume" ? Math.round(s.delta).toLocaleString() : s.delta}{s.unit}
@@ -5018,7 +5018,7 @@ function ComprehensiveWorkoutSummary(props: {
 
         {/* Integrated feedback section */}
         <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }} data-testid="section-feedback">
-          <p style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700, marginBottom: 4 }}>
+          <p style={{ fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700, marginBottom: 4 }}>
             How was that session?
           </p>
           <p style={{ color: C.t4, fontSize: 11, marginBottom: 14 }}>Rate 0–10 and leave a note. Your feedback trains Aithos.Fit to optimize your next session.</p>
@@ -5027,7 +5027,7 @@ function ComprehensiveWorkoutSummary(props: {
             <div className="space-y-3" data-testid="section-feedback-submitted">
               {feedbackScore !== null && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ color: feedbackScore >= 7 ? C.emerald : feedbackScore >= 5 ? C.amber : C.crimson, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700 }}>
+                  <span style={{ color: feedbackScore >= 7 ? C.emerald : feedbackScore >= 5 ? C.amber : C.crimson, fontFamily: "var(--font-display)", fontSize: 28, fontWeight: 700 }}>
                     {feedbackScore}/10
                   </span>
                   <span style={{ color: C.t3, fontSize: 12 }}>
@@ -5094,7 +5094,7 @@ function ComprehensiveWorkoutSummary(props: {
                       fontSize: 11, padding: "4px 10px",
                       color: C.t3, background: "transparent",
                       border: `1px solid ${C.seam}`,
-                      cursor: "pointer", fontFamily: "'DM Sans',sans-serif",
+                      cursor: "pointer", fontFamily: "var(--font-sans)",
                     }}
                   >
                     {pill}

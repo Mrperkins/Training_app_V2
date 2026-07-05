@@ -441,7 +441,7 @@ const ctaStyle: CSSProperties = {
   color: C.ink,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -455,7 +455,7 @@ const ghostStyle: CSSProperties = {
   color: C.t2,
   borderRadius: 8,
   padding: "8px 12px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontWeight: 600,
   fontSize: 11,
   letterSpacing: "0.05em",
@@ -910,7 +910,7 @@ export default function CoachCommandCenter() {
           <Label color={C.t4}>{formatToday()}</Label>
           <h1
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 40,
               lineHeight: 0.95,
@@ -1033,7 +1033,7 @@ export default function CoachCommandCenter() {
                       color: briefingFreshness.state === "stale" ? C.amber : C.emerald,
                       borderRadius: 999,
                       padding: "2px 8px",
-                      fontFamily: "'DM Sans',sans-serif",
+                      fontFamily: "var(--font-sans)",
                       fontWeight: 700,
                       fontSize: 9,
                       letterSpacing: "0.1em",
@@ -1100,7 +1100,7 @@ export default function CoachCommandCenter() {
               <div
                 data-testid="text-briefing-body"
                 style={{
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   fontSize: 13,
                   lineHeight: 1.55,
                   color: C.t2,
@@ -1140,7 +1140,7 @@ export default function CoachCommandCenter() {
                 color: totalRows === 0 ? C.t5 : C.volt,
                 fontSize: 11,
                 fontWeight: 700,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 letterSpacing: "0.12em",
                 textTransform: "uppercase",
               }}
@@ -1200,7 +1200,7 @@ export default function CoachCommandCenter() {
                     color: C.volt,
                     fontSize: 11,
                     fontWeight: 700,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     letterSpacing: "0.12em",
                     textTransform: "uppercase",
                     opacity: bulkApprove.isPending ? 0.5 : 1,
@@ -1222,7 +1222,7 @@ export default function CoachCommandCenter() {
                   fontWeight: 600,
                   letterSpacing: "0.12em",
                   textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >
                 View all
@@ -1239,7 +1239,7 @@ export default function CoachCommandCenter() {
               style={{ ...cardStyle, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}
               data-testid="card-approvals-empty"
             >
-              <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}>
+              <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, fontFamily: "var(--font-sans)" }}>
                 No new progression suggestions. Run a scan to evaluate the latest sessions.
               </div>
               <button
@@ -1324,7 +1324,7 @@ export default function CoachCommandCenter() {
                     color: C.t1,
                     fontSize: 13,
                     fontWeight: 700,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     letterSpacing: "0.02em",
                   }}
                 >
@@ -1647,7 +1647,7 @@ function WeekStrip({
                   fontSize: 10,
                   fontWeight: 700,
                   color: isToday ? C.volt : C.t4,
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   letterSpacing: "0.06em",
                 }}
               >
@@ -1670,7 +1670,7 @@ function WeekStrip({
                     fontSize: 11,
                     fontWeight: 700,
                     color: isToday ? C.ink : C.t3,
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                   }}
                 >
                   {dateNum}
@@ -1730,7 +1730,7 @@ function RosterChip({
       <span
         style={{
           color,
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontWeight: 700,
           fontSize: 18,
           lineHeight: 1,
@@ -1742,7 +1742,7 @@ function RosterChip({
         style={{
           color: C.t4,
           fontSize: 10,
-          fontFamily: "'DM Sans',sans-serif",
+          fontFamily: "var(--font-sans)",
         }}
       >
         / {total}
@@ -1755,7 +1755,7 @@ function RosterChip({
           fontWeight: 700,
           letterSpacing: "0.16em",
           textTransform: "uppercase",
-          fontFamily: "'DM Sans',sans-serif",
+          fontFamily: "var(--font-sans)",
         }}
       >
         {label}
@@ -1792,7 +1792,7 @@ function StatCard({
               fontWeight: 700,
               letterSpacing: "0.12em",
               textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {subnote}
@@ -1865,20 +1865,20 @@ function CoachKpiStrip({ kpis, loading }: { kpis: CoachKpis | undefined; loading
               fontWeight: 700,
               letterSpacing: "0.12em",
               textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >30d</span>
         </div>
         <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
           <span
             data-testid="kpi-retention-60d"
-            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+            style={{ color: C.t3, fontSize: 11, fontFamily: "var(--font-sans)" }}
           >
             60d <strong style={{ color: C.t1 }}>{kpis.retention60Pct}%</strong>
           </span>
           <span
             data-testid="kpi-retention-90d"
-            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+            style={{ color: C.t3, fontSize: 11, fontFamily: "var(--font-sans)" }}
           >
             90d <strong style={{ color: C.t1 }}>{kpis.retention90Pct}%</strong>
           </span>
@@ -2037,7 +2037,7 @@ function BusinessAnalyticsPanel({
           data-testid="text-business-analytics-window"
           style={{
             color: C.t4,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             fontSize: 10,
             letterSpacing: "0.08em",
             textTransform: "uppercase",
@@ -2071,7 +2071,7 @@ function BusinessAnalyticsPanel({
                 fontWeight: 700,
                 letterSpacing: "0.12em",
                 textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >
               30d
@@ -2079,7 +2079,7 @@ function BusinessAnalyticsPanel({
           </div>
           <span
             data-testid="text-churn-90d"
-            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+            style={{ color: C.t3, fontSize: 11, fontFamily: "var(--font-sans)" }}
           >
             90d <strong style={{ color: C.t1 }}>{kpis.churnRate90Pct}%</strong>
           </span>
@@ -2096,7 +2096,7 @@ function BusinessAnalyticsPanel({
         >
           <Num size={22} color={hasArpa ? C.t1 : C.t4}>{arpaDisplay}</Num>
           <span
-            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+            style={{ color: C.t3, fontSize: 11, fontFamily: "var(--font-sans)" }}
           >
             per active /mo
           </span>
@@ -2111,7 +2111,7 @@ function BusinessAnalyticsPanel({
         >
           <Num size={22} color={hasArpa ? C.volt : C.t4}>{ltvDisplay}</Num>
           <span
-            style={{ color: C.t3, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+            style={{ color: C.t3, fontSize: 11, fontFamily: "var(--font-sans)" }}
           >
             per client
           </span>
@@ -2136,7 +2136,7 @@ function BusinessAnalyticsPanel({
           <span
             style={{
               color: C.t3,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               fontSize: 11,
               letterSpacing: "0.04em",
             }}
@@ -2166,7 +2166,7 @@ function BusinessAnalyticsPanel({
                   borderRadius: 6,
                   color: C.t1,
                   padding: "4px 8px",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   fontSize: 12,
                   width: 64,
                 }}
@@ -2178,7 +2178,7 @@ function BusinessAnalyticsPanel({
               data-testid="text-gross-margin"
               style={{
                 color: C.t1,
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 14,
                 letterSpacing: "0.02em",
@@ -2240,7 +2240,7 @@ function BusinessAnalyticsPanel({
         style={{
           margin: "8px 0 0",
           color: C.t4,
-          fontFamily: "'DM Sans',sans-serif",
+          fontFamily: "var(--font-sans)",
           fontSize: 10,
           lineHeight: 1.4,
         }}
@@ -2353,7 +2353,7 @@ function AtRiskClientsSection({
                 <div
                   style={{
                     color: C.t1,
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontWeight: 700,
                     fontSize: 14,
                     letterSpacing: "0.02em",
@@ -2368,7 +2368,7 @@ function AtRiskClientsSection({
                   data-testid={`text-at-risk-triggers-${s.clientUserId}`}
                   style={{
                     color: C.t3,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     fontSize: 11,
                     marginTop: 2,
                     overflow: "hidden",
@@ -2386,7 +2386,7 @@ function AtRiskClientsSection({
                   color: C.ink,
                   borderRadius: 999,
                   padding: "2px 8px",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   fontWeight: 800,
                   fontSize: 9,
                   letterSpacing: "0.12em",
@@ -2479,7 +2479,7 @@ function AlertGroupCard({
               fontWeight: 700,
               letterSpacing: "0.14em",
               textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {group.label}
@@ -2488,7 +2488,7 @@ function AlertGroupCard({
             style={{
               color: C.t4,
               fontSize: 11,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {group.rows.length}
@@ -2502,7 +2502,7 @@ function AlertGroupCard({
             padding: "10px 12px 12px",
             color: C.t5,
             fontSize: 11,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >
           None
@@ -2620,7 +2620,7 @@ function AlertRowItem({
               color: C.t1,
               fontSize: 13,
               fontWeight: 700,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
@@ -2634,7 +2634,7 @@ function AlertRowItem({
               color: C.t4,
               fontSize: 11,
               marginTop: 2,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               lineHeight: 1.4,
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -2656,7 +2656,7 @@ function AlertRowItem({
           fontWeight: 700,
           letterSpacing: "0.16em",
           textTransform: "uppercase",
-          fontFamily: "'DM Sans',sans-serif",
+          fontFamily: "var(--font-sans)",
           whiteSpace: "nowrap",
         }}
       >
@@ -2791,7 +2791,7 @@ function ApprovalCard({
             color: C.t1,
             fontSize: 13,
             fontWeight: 700,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             flex: 1,
             minWidth: 0,
           }}
@@ -2840,7 +2840,7 @@ function ApprovalCard({
               fontWeight: 700,
               letterSpacing: "0.16em",
               textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               marginTop: 1,
             }}
           >
@@ -2861,7 +2861,7 @@ function ApprovalCard({
           border: `1px solid ${C.seam}`,
           borderRadius: 999,
           padding: "5px 12px",
-          fontFamily: "'DM Sans',sans-serif",
+          fontFamily: "var(--font-sans)",
           fontSize: 12,
           fontWeight: 700,
           color: C.t1,
@@ -2882,7 +2882,7 @@ function ApprovalCard({
             color: C.t4,
             fontSize: 11,
             fontStyle: "italic",
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             lineHeight: 1.4,
           }}
         >
@@ -2993,7 +2993,7 @@ function BulkActionBar({
             color: C.t1,
             fontSize: 12,
             fontWeight: 700,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             letterSpacing: "0.04em",
             marginRight: "auto",
           }}

@@ -1,10 +1,9 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { SKIN_MAP, type SkinId } from "@/lib/skins";
+import { SKIN_MAP, buildSkinVars, resolveSkinId, type SkinId, type SkinMode } from "@/lib/skins";
 
-// Aithos.Fit is a dark-only experience. The provider exists for backward compatibility
-// with code that still calls useTheme()/toggleTheme() — both are now no-ops.
+// Legacy shim — code that still calls useTheme()/toggleTheme() gets no-ops.
 type Theme = "dark";
 
 const ThemeContext = createContext<{
@@ -13,14 +12,6 @@ const ThemeContext = createContext<{
 }>({ theme: "dark", toggleTheme: () => {} });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add("dark");
-    try {
-      localStorage.setItem("theme", "dark");
-    } catch {}
-  }, []);
-
   return (
     <ThemeContext.Provider value={{ theme: "dark", toggleTheme: () => {} }}>
       {children}
@@ -32,58 +23,77 @@ export function useTheme() {
   return useContext(ThemeContext);
 }
 
-// ── Skin system ───────────────────────────────────────────────────────────────
+// ─── Skin (design direction) system ──────────────────────────────────────────
 
 interface SkinContextValue {
   skin: SkinId;
+  mode: SkinMode;
   setSkin: (id: SkinId) => void;
+  setMode: (mode: SkinMode | "system") => void;
 }
 
-const SkinContext = createContext<SkinContextValue>({ skin: "volt", setSkin: () => {} });
+const SkinContext = createContext<SkinContextValue>({
+  skin: "atlas",
+  mode: "light",
+  setSkin: () => {},
+  setMode: () => {},
+});
 
-export function applySkin(id: SkinId) {
-  const def = SKIN_MAP[id] ?? SKIN_MAP["volt"];
+export function applySkin(id: SkinId, mode?: SkinMode) {
+  const def = SKIN_MAP[id] ?? SKIN_MAP.atlas;
+  const m: SkinMode = mode ?? def.defaultMode;
   const root = document.documentElement;
 
-  root.dataset.skin = id;
+  root.dataset.skin = def.id;
+  root.dataset.mode = m;
+  root.style.colorScheme = m;
+  root.classList.toggle("dark", m === "dark");
 
-  if (def.mode === "light") {
-    root.classList.remove("dark");
-  } else {
-    root.classList.add("dark");
-  }
-
-  for (const [prop, val] of Object.entries(def.vars)) {
+  for (const [prop, val] of Object.entries(buildSkinVars(def, m))) {
     root.style.setProperty(prop, val);
   }
 }
 
+function resolveMode(themePreference: string | undefined, skinId: SkinId): SkinMode {
+  if (themePreference === "light") return "light";
+  if (themePreference === "dark") return "dark";
+  // "system"/unset → the direction's designed default
+  return (SKIN_MAP[skinId] ?? SKIN_MAP.atlas).defaultMode;
+}
+
 export function SkinProvider({ children }: { children: ReactNode }) {
-  const { data: prefs } = useQuery<{ skinPreference?: SkinId }>({
+  const { data: prefs } = useQuery<{ skinPreference?: SkinId; themePreference?: string }>({
     queryKey: ["/api/me/preferences"],
     staleTime: 60_000,
   });
 
   const mutation = useMutation({
-    mutationFn: async (skinId: SkinId) => {
-      await apiRequest("PATCH", "/api/me/preferences", { skinPreference: skinId });
+    mutationFn: async (patch: Record<string, string>) => {
+      await apiRequest("PATCH", "/api/me/preferences", patch);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/me/preferences"] }),
   });
 
-  const skin: SkinId = prefs?.skinPreference ?? "volt";
+  const skin = resolveSkinId(prefs?.skinPreference);
+  const mode = resolveMode(prefs?.themePreference, skin);
 
   useEffect(() => {
-    applySkin(skin);
-  }, [skin]);
+    applySkin(skin, mode);
+  }, [skin, mode]);
 
   const setSkin = (id: SkinId) => {
-    applySkin(id);
-    mutation.mutate(id);
+    const resolved = resolveSkinId(id);
+    applySkin(resolved, resolveMode(prefs?.themePreference, resolved));
+    mutation.mutate({ skinPreference: resolved });
+  };
+
+  const setMode = (m: SkinMode | "system") => {
+    applySkin(skin, m === "system" ? undefined : m);
+    mutation.mutate({ themePreference: m });
   };
 
   return (
-    <SkinContext.Provider value={{ skin, setSkin }}>
+    <SkinContext.Provider value={{ skin, mode, setSkin, setMode }}>
       {children}
     </SkinContext.Provider>
   );

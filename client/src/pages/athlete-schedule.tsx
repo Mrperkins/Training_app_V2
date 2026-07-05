@@ -329,13 +329,13 @@ function CalendarTab({ prog, initialDate, isLogsLoading }: { prog: TrainingProgr
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setSelectedDay(cellDate); }}
               style={{
                 minHeight: 48, borderRadius: 11,
-                background: today_ ? `${V.volt}15`
+                background: today_ ? `color-mix(in srgb, ${V.volt} 8%, transparent)`
                   : isSelected ? `${c}12`
                   : completedPast ? `${V.green}0c`
                   : ghostPast ? `${V.orange}0c`
                   : skippedPast ? `${V.red}08`
                   : V.card,
-                border: today_ ? `1.5px solid ${V.volt}60`
+                border: today_ ? `1.5px solid color-mix(in srgb, ${V.volt} 38%, transparent)`
                   : isSelected ? `1.5px solid ${c}50`
                   : completedPast ? `1px solid ${V.green}30`
                   : ghostPast ? `1px solid ${V.orange}40`
@@ -347,7 +347,7 @@ function CalendarTab({ prog, initialDate, isLogsLoading }: { prog: TrainingProgr
                 alignItems: "center", justifyContent: "flex-start",
                 padding: "5px 3px 4px", position: "relative", overflow: "hidden",
                 transition: "border-color .15s",
-                boxShadow: today_ ? `0 0 10px ${V.volt}20`
+                boxShadow: today_ ? `0 0 10px color-mix(in srgb, ${V.volt} 13%, transparent)`
                   : isSelected ? `0 0 8px ${c}15` : "none",
               }}
             >
@@ -1141,13 +1141,13 @@ function UpcomingTab({ prog }: { prog: TrainingProgram }) {
         const c = session?.color || V.muted;
         return (
           <div key={i} data-testid={`row-upcoming-${dateKeyOf(d)}`} style={{
-            background: isToday_ ? `${V.volt}08` : V.card,
-            border: `1.5px solid ${isToday_ ? V.volt + "35" : isRest ? "#1a1a1a" : c + "25"}`,
+            background: isToday_ ? `color-mix(in srgb, ${V.volt} 3%, transparent)` : V.card,
+            border: `1.5px solid ${isToday_ ? `color-mix(in srgb, ${V.volt} 21%, transparent)` : isRest ? "#1a1a1a" : c + "25"}`,
             borderRadius: 16, marginBottom: 8, overflow: "hidden", position: "relative",
           }}>
             {isToday_ && (
               <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2,
-                background: `linear-gradient(90deg,${V.volt}80,transparent)` }} />
+                background: `linear-gradient(90deg,color-mix(in srgb, ${V.volt} 50%, transparent),transparent)` }} />
             )}
             {!isRest && !isToday_ && (
               <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 2,
@@ -1156,8 +1156,8 @@ function UpcomingTab({ prog }: { prog: TrainingProgram }) {
             <div style={{ padding: "14px 16px", display: "flex", gap: 12, alignItems: "center" }}>
               <div style={{
                 width: 52, height: 52, borderRadius: 14, flexShrink: 0,
-                background: isToday_ ? `${V.volt}14` : "#1a1a1a",
-                border: `1px solid ${isToday_ ? V.volt + "40" : "#2a2a2a"}`,
+                background: isToday_ ? `color-mix(in srgb, ${V.volt} 8%, transparent)` : "#1a1a1a",
+                border: `1px solid ${isToday_ ? `color-mix(in srgb, ${V.volt} 25%, transparent)` : "#2a2a2a"}`,
                 display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
               }}>
                 <div style={{ fontSize: 8, fontWeight: 700, color: isToday_ ? V.volt : V.muted, textTransform: "uppercase" }}>{dayName}</div>
@@ -1171,7 +1171,7 @@ function UpcomingTab({ prog }: { prog: TrainingProgram }) {
                     <span style={{ fontSize: 14, fontWeight: 700, color: V.white }}>{session.name}</span>
                     {isToday_ && (
                       <div style={{
-                        background: `${V.volt}14`, border: `1px solid ${V.volt}30`,
+                        background: `color-mix(in srgb, ${V.volt} 8%, transparent)`, border: `1px solid color-mix(in srgb, ${V.volt} 19%, transparent)`,
                         borderRadius: 20, padding: "1px 8px",
                         fontSize: 8, fontWeight: 700, color: V.volt,
                       }}>TODAY</div>
@@ -1203,7 +1203,7 @@ function UpcomingTab({ prog }: { prog: TrainingProgram }) {
                     border: `1px solid ${isToday_ ? V.volt : c + "28"}`, cursor: "pointer",
                     fontFamily: V.disp, fontSize: 14, letterSpacing: 1,
                     color: isToday_ ? V.bg : c,
-                    boxShadow: isToday_ ? `0 4px 14px ${V.volt}35` : "none",
+                    boxShadow: isToday_ ? `0 4px 14px color-mix(in srgb, ${V.volt} 21%, transparent)` : "none",
                   }}
                 >{isToday_ ? "START" : "VIEW"}</button>
               )}
