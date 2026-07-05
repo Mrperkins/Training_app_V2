@@ -34,6 +34,8 @@ import RecordsPage from "@/pages/records";
 import GoalsPage from "@/pages/goals";
 import CommitmentContractPage from "@/pages/commitment-contract";
 import NutritionPage from "@/pages/nutrition";
+import TodayPage from "@/pages/today";
+import { AIcon } from "@/components/aithos/atoms";
 import ReportCardPage from "@/pages/report-card";
 import ProposedUpdatesPage from "@/pages/proposed-updates";
 import {
@@ -108,12 +110,11 @@ import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/compone
 import { resolveUiMode } from "@shared/ui-mode";
 import { C, Ic, Dots, tint } from "@/lib/volt";
 
-// Home routing. All pathways land on the standard athlete Dashboard;
-// the Healthspan page is still reachable at /healthspan. (Previously the
-// "healthspan" pathway forced the Healthspan dashboard onto the home
-// screen — reverted per user request.)
+// Home routing — the redesigned "Today" screen from the design handoff.
+// The legacy dashboard remains reachable at /dashboard-classic while the
+// remaining tabs are migrated to the new design.
 function HomeRouter() {
-  return <Dashboard />;
+  return <TodayPage />;
 }
 
 function FriendsInviteAccept() {
@@ -183,6 +184,9 @@ function Router() {
       <Route path="/recomp" component={RecompQuest} />
       <Route path="/ai-program" component={AIProgramBuilder} />
       <Route path="/analytics" component={Analytics} />
+      <Route path="/train" component={Programs} />
+      <Route path="/progress" component={Analytics} />
+      <Route path="/dashboard-classic" component={Dashboard} />
       <Route path="/records" component={RecordsPage} />
       <Route path="/goals" component={GoalsPage} />
       <Route path="/commitment-contract" component={CommitmentContractPage} />
@@ -324,26 +328,41 @@ function NavItem({
 }
 
 function ClientBottomNav() {
-  // Adaptive nav: Simple shows 4 calm tabs; Pro adds Recovery. Profile lives in
-  // the header avatar and Progress in the More menu, so the bar never exceeds 5.
-  const { data: profile } = useQuery<{ uiMode?: string | null; trainingExperience?: string | null }>({
-    queryKey: ["/api/profile"],
-    staleTime: 60_000,
-  });
-  const mode = resolveUiMode(profile?.uiMode, profile?.trainingExperience);
+  // The 5-tab IA from the design handoff: Today / Recovery / Train /
+  // Progress / Nutrition. Active state is a color change only (no pill,
+  // no indicator) per the design system.
+  const [location] = useLocation();
+  const tabs: Array<{ href: string; icon: Parameters<typeof AIcon>[0]["name"]; label: string; match: string[]; testId: string }> = [
+    { href: "/", icon: "home", label: "Today", match: ["/", "/dashboard-classic", "/customize-plan"], testId: "nav-today" },
+    { href: "/recovery-hub", icon: "pulse", label: "Recovery", match: ["/recovery-hub", "/recovery-score", "/recovery", "/sleep"], testId: "nav-recovery" },
+    { href: "/train", icon: "dumbbell", label: "Train", match: ["/train", "/programs", "/workout", "/program-builder", "/ai-program", "/import-program", "/exercises", "/video-coach", "/ai-spotter"], testId: "nav-train" },
+    { href: "/progress", icon: "chart", label: "Progress", match: ["/progress", "/analytics", "/records", "/body-composition", "/volume"], testId: "nav-progress" },
+    { href: "/nutrition", icon: "plate", label: "Nutrition", match: ["/nutrition", "/supplements"], testId: "nav-nutrition" },
+  ];
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 bg-[var(--ink)] border-t border-[var(--ink-5)] z-50 safe-area-bottom"
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
+      style={{ background: "var(--ink-2)", borderTop: "1px solid var(--seam)" }}
       data-testid="nav-bottom"
     >
       <div className="max-w-lg mx-auto flex">
-        <NavItem href="/" icon={Home} label="Home" match={["/", "/workout", "/customize-plan", "/video-coach", "/ai-spotter"]} testId="nav-home" />
-        <NavItem href="/coach" icon={Sparkles} label="Coach" match={["/coach", "/recovery-coach"]} testId="nav-coach" />
-        <NavItem href="/programs" icon={BookOpen} label="Train" match={["/programs", "/program-builder", "/ai-program", "/import-program", "/exercises"]} testId="nav-library" />
-        <NavItem href="/nutrition" icon={Apple} label="Nutrition" match={["/nutrition"]} testId="nav-nutrition" />
-        {mode === "pro" && (
-          <NavItem href="/recovery-hub" icon={HeartPulse} label="Recovery" match={["/recovery-hub", "/recovery-score", "/recovery"]} testId="nav-recovery" />
-        )}
+        {tabs.map(tab => {
+          const active = tab.match.some(m => (m === "/" ? location === "/" : location.startsWith(m)));
+          const color = active ? "var(--volt)" : "var(--t3)";
+          return (
+            <Link key={tab.testId} href={tab.href} className="flex-1">
+              <div className="flex flex-col items-center pt-2.5 pb-2 gap-1 cursor-pointer" data-testid={tab.testId} style={{ color }}>
+                <AIcon name={tab.icon} size={20} color={color} stroke={active ? 1.9 : 1.5} />
+                <span style={{
+                  fontFamily: "var(--font-data, ui-monospace, monospace)", fontSize: 9,
+                  fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase",
+                }}>
+                  {tab.label}
+                </span>
+              </div>
+            </Link>
+          );
+        })}
       </div>
     </nav>
   );
