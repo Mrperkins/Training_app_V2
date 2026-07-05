@@ -759,7 +759,7 @@ function ClinicProgress({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={26}>
           <CLabel T={T}>Estimated 1RM index</CLabel>
           <div style={{ marginTop: 10, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-            <CSerif T={T} size={64} weight={400}>132.6</CSerif>
+            <CSerif T={T} size={64} weight={400}>{D.strengthIndex ?? "132.6"}</CSerif>
             <div style={{ textAlign: 'right' }}>
               <div style={{ fontFamily: clinicFont.mono, fontSize: 13, color: T.sage, fontWeight: 500 }}>+8.4%</div>
               <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t3, marginTop: 2 }}>vs Feb</div>

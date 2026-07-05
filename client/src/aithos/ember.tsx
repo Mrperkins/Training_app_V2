@@ -799,7 +799,7 @@ function EmberProgress({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={22}>
           <ELabel T={T}>Estimated 1RM index</ELabel>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 8 }}>
-            <span style={{ fontFamily: emberFont.display, fontSize: 48, fontWeight: 400, color: T.t1, letterSpacing: '-0.03em', lineHeight: 1 }}>132.6</span>
+            <span style={{ fontFamily: emberFont.display, fontSize: 48, fontWeight: 400, color: T.t1, letterSpacing: '-0.03em', lineHeight: 1 }}>{D.strengthIndex ?? "132.6"}</span>
             <span style={{ fontFamily: emberFont.body, fontSize: 12, color: T.pos, fontWeight: 600 }}>+8.4%</span>
           </div>
           <div style={{ marginTop: 18 }}>

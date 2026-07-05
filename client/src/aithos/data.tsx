@@ -56,6 +56,10 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   const { data: targets } = useQuery<any>(q("/api/nutrition/targets"));
   const { data: supplementsRaw } = useQuery<any[]>(q("/api/supplements"));
   const { data: sleepSummary } = useQuery<any>(q("/api/sleep/summary"));
+  const { data: analytics } = useQuery<any>(q("/api/analytics/overview"));
+  const { data: volumeAnalytics } = useQuery<any>(q("/api/volume-analytics"));
+  const { data: personalRecords } = useQuery<any[]>(q("/api/personal-records"));
+  const { data: bodyComposition } = useQuery<any[]>(q("/api/body-composition"));
   const { data: nutritionLogs } = useQuery<any[]>({
     queryKey: ["/api/nutrition-logs", { date: todayISO }],
     queryFn: async () => {
@@ -130,6 +134,65 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     name: s.name, dose: s.dose ?? "", timing: s.timing ?? s.schedule ?? "", taken: !!s.takenToday,
   }));
 
+  // ── Progress: estimated-1RM curves, lift series, volume, body comp, PRs ──
+  const curves: any = analytics?.strengthCurves ?? {};
+  const curveList: any[] = Object.values(curves);
+  // Trajectory = the strongest lift's e1rm points over time (composite index).
+  const topCurve = curveList.slice().sort((a, b) => (b.bestE1rm ?? 0) - (a.bestE1rm ?? 0))[0];
+  const topPoints: number[] = (topCurve?.dataPoints ?? []).map((p: any) => Math.round(p.e1rm));
+  const hasStrength = topPoints.length >= 3;
+  const strengthTrajectory = hasStrength ? topPoints : STRENGTH_TRAJECTORY;
+  const strengthIndex = hasStrength ? topPoints[topPoints.length - 1] : null;
+
+  const pickLift = (needle: string): number[] => {
+    const c = curveList.find(c => (c.exerciseName ?? "").toLowerCase().includes(needle));
+    return c?.dataPoints?.map((p: any) => Math.round(p.e1rm)) ?? [];
+  };
+  const realLifts = {
+    squat: pickLift("squat"), bench: pickLift("bench"),
+    deadlift: pickLift("deadlift"), press: pickLift("press"),
+  };
+  const hasLifts = Object.values(realLifts).some((a: number[]) => a.length >= 2);
+  const liftSeries = hasLifts
+    ? {
+        squat: realLifts.squat.length ? realLifts.squat : LIFT_SERIES.squat,
+        bench: realLifts.bench.length ? realLifts.bench : LIFT_SERIES.bench,
+        deadlift: realLifts.deadlift.length ? realLifts.deadlift : LIFT_SERIES.deadlift,
+        press: realLifts.press.length ? realLifts.press : LIFT_SERIES.press,
+      }
+    : LIFT_SERIES;
+
+  // Volume by muscle: this week's sets vs target ceiling (color 1 = under).
+  const vCur = volumeAnalytics?.currentWeek ?? {};
+  const vTargets = volumeAnalytics?.targets ?? {};
+  const realVolume = Object.keys(vTargets).map((k) => {
+    const sets = Math.round(vCur[k] ?? 0);
+    const target = vTargets[k]?.max ?? vTargets[k]?.min ?? 0;
+    return { name: vTargets[k]?.label ?? k, sets, target, color: sets < (vTargets[k]?.min ?? target) ? 1 : 0 };
+  });
+  const volumeByMuscle = realVolume.some(v => v.sets > 0) ? realVolume : VOLUME_BY_MUSCLE;
+
+  // Body composition series (chronological).
+  const bc: any[] = Array.isArray(bodyComposition) ? [...bodyComposition] : [];
+  bc.sort((a, b) => String(a.recordedAt ?? a.recordedDate ?? a.date).localeCompare(String(b.recordedAt ?? b.recordedDate ?? b.date)));
+  const hasBodyComp = bc.length >= 2;
+  const bodyComp = hasBodyComp
+    ? {
+        weight: bc.map(e => e.weightLb ?? e.weightKg ?? e.weight).filter((v: any) => v != null),
+        leanMass: bc.map(e => e.leanMassLb ?? e.leanMassKg ?? e.leanMass).filter((v: any) => v != null),
+        bodyFat: bc.map(e => e.bodyFatPercent ?? e.bodyFat).filter((v: any) => v != null),
+      }
+    : BODY_COMP;
+
+  const prList = (Array.isArray(personalRecords) ? personalRecords : []).slice(0, 6).map((r: any) => ({
+    name: r.exerciseName ?? r.name ?? "Lift",
+    value: r.weightLb != null ? `${Math.round(r.weightLb)}` : r.e1rm != null ? `${Math.round(r.e1rm)}` : "—",
+    unit: r.weightLb != null ? "lb" : "kg",
+    date: r.achievedAt ?? r.date ?? "",
+    delta: r.deltaLb != null ? `+${Math.round(r.deltaLb)}` : "",
+    img: exImg(r.exerciseName ?? r.name ?? ""),
+  }));
+
   const value = {
     // header
     firstName, greeting, kicker, kickerShort,
@@ -154,11 +217,10 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     meals, kcalConsumed, kcalTarget, macros, supplements,
     // messages
     coachMessages: COACH_MESSAGES,
-    // progress (design seeds until dedicated endpoints are threaded)
-    strengthTrajectory: STRENGTH_TRAJECTORY,
-    volumeByMuscle: VOLUME_BY_MUSCLE,
-    liftSeries: LIFT_SERIES,
-    bodyComp: BODY_COMP,
+    // progress (real when workout history exists, else design seeds)
+    strengthTrajectory, volumeByMuscle, liftSeries, bodyComp,
+    strengthIndex, prList,
+    // ambient (no dedicated endpoint yet — design seeds)
     sleepStages: SLEEP_STAGES,
     hrLive: HR_LIVE,
     hydration: HYDRATION_DAY,
@@ -171,7 +233,7 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
       nutrition: logs.length > 0,
       supplements: supplements.length > 0,
       hrvTrend: hrvSeries.length >= 4,
-      progress: false,
+      progress: hasStrength || volumeByMuscle !== VOLUME_BY_MUSCLE,
       messages: false,
     },
   };

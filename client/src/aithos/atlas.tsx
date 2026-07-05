@@ -782,7 +782,7 @@ function AtlasProgress({ mode='dark', d=1 }) {
         <APanel T={T} d={d} pad={20}>
           <ALabel T={T}>Estimated 1RM index</ALabel>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 8 }}>
-            <span style={{ fontFamily: atlasFont.mono, fontSize: 36, fontWeight: 500, color: T.t1, letterSpacing: '-0.03em' }}>132.6</span>
+            <span style={{ fontFamily: atlasFont.mono, fontSize: 36, fontWeight: 500, color: T.t1, letterSpacing: '-0.03em' }}>{D.strengthIndex ?? "132.6"}</span>
             <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.pos }}>+8.4% vs Feb</span>
           </div>
           <div style={{ marginTop: 18 }}>

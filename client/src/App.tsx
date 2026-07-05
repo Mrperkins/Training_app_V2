@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ErrorBoundary } from "@/components/error-boundary";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
+import LandingAithos from "@/pages/landing-aithos";
 import Dashboard from "@/pages/dashboard";
 import Programs from "@/pages/programs";
 import ProgramDetail from "@/pages/program-detail";
@@ -811,7 +812,8 @@ function AppLayout() {
   // request, so the normal "sign out → see landing" flow doesn't work;
   // this gives a stable preview URL for iterating on the page. Placed
   // after all hooks above to satisfy the Rules of Hooks.
-  if (location === "/landing") return <Landing />;
+  if (location === "/landing") return <LandingAithos />;
+  if (location === "/landing-classic") return <Landing />;
   if (location === "/affiliate-program") {
     if (!affiliateEnabled) return <NotFound />;
     return <AffiliateProgramPage />;
@@ -827,7 +829,7 @@ function AppLayout() {
     if (location.startsWith("/join/")) return <JoinInvite />;
     if (location.startsWith("/coach/report/")) return <CoachAiReport />;
     if (location.startsWith("/c/")) return <CoachLanding />;
-    return <Landing />;
+    return <LandingAithos />;
   }
 
   if (roleLoading) return <LoadingScreen />;
