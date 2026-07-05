@@ -82,9 +82,13 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   // ── Recovery metrics ──────────────────────────────────────────────
   const ctx = recovery?.context ?? {};
   const readiness: number | null = ctx.readiness ?? null;
-  const readinessLabel = ctx.readinessLevel
-    ? ctx.readinessLevel.charAt(0).toUpperCase() + ctx.readinessLevel.slice(1)
-    : readiness != null ? (readiness >= 70 ? "Primed" : readiness >= 45 ? "Steady" : "Guarded") : "—";
+  // getReadinessLevel() returns high|medium|low and defaults to "medium" even
+  // with no data, so gate the label on the numeric score being present, then
+  // map the level to the design's Primed/Steady/Guarded vocabulary.
+  const READ_LABEL: Record<string, string> = { high: "Primed", medium: "Steady", low: "Guarded" };
+  const readinessLabel = readiness == null
+    ? "—"
+    : (READ_LABEL[ctx.readinessLevel] ?? (readiness >= 70 ? "Primed" : readiness >= 45 ? "Steady" : "Guarded"));
   // /api/biometrics/me returns newest-first — sort ascending by date for
   // the trend line, and take index 0 of the raw list as "latest".
   const bios: any[] = Array.isArray(biometrics) ? biometrics : [];
@@ -119,11 +123,15 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     kcal: l.calories ?? 0,
     p: Math.round(l.proteinG ?? 0), c: Math.round(l.carbsG ?? 0), f: Math.round(l.fatG ?? 0),
   }));
-  // Targets are nested under the active mode (standard | fatLoss |
-  // cycleAdjustment | lowEnergyAvailability); fall back to standard.
-  const tgt = targets?.[targets?.mode] ?? targets?.standard ?? {};
+  // Targets nest under a per-mode key. The mode value ("postpartum_lactating")
+  // doesn't always equal the response key ("postpartum"); map it. Recomp uses
+  // baseCalories rather than a flat `calories`, so try both.
+  const TARGET_KEY: Record<string, string> = {
+    standard: "standard", recomp: "recomp", postpartum_lactating: "postpartum",
+  };
+  const tgt = targets?.[TARGET_KEY[targets?.mode] ?? targets?.mode] ?? targets?.standard ?? {};
   const kcalConsumed = logs.reduce((a, l) => a + (l.calories ?? 0), 0);
-  const kcalTarget = tgt.calories ?? 2400;
+  const kcalTarget = tgt.calories ?? tgt.baseCalories ?? tgt.trainingDayCalories ?? 2400;
   const macros = {
     p: { v: Math.round(logs.reduce((a, l) => a + (l.proteinG ?? 0), 0)), t: tgt.proteinG ?? 180 },
     c: { v: Math.round(logs.reduce((a, l) => a + (l.carbsG ?? 0), 0)), t: tgt.carbsG ?? 250 },
@@ -184,14 +192,23 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
       }
     : BODY_COMP;
 
-  const prList = (Array.isArray(personalRecords) ? personalRecords : []).slice(0, 6).map((r: any) => ({
-    name: r.exerciseName ?? r.name ?? "Lift",
-    value: r.weightLb != null ? `${Math.round(r.weightLb)}` : r.e1rm != null ? `${Math.round(r.e1rm)}` : "—",
-    unit: r.weightLb != null ? "lb" : "kg",
-    date: r.achievedAt ?? r.date ?? "",
-    delta: r.deltaLb != null ? `+${Math.round(r.deltaLb)}` : "",
-    img: exImg(r.exerciseName ?? r.name ?? ""),
-  }));
+  // /api/personal-records → { exercise:{name}, best1RM:{weight,reps,e1rm,date},
+  // best3RM, best5RM, bestVolume }[]. Prefer the 1RM, else the best available.
+  const prList = (Array.isArray(personalRecords) ? personalRecords : [])
+    .slice(0, 6)
+    .map((r: any) => {
+      const best = r.best1RM ?? r.best3RM ?? r.best5RM ?? null;
+      const name = r.exercise?.name ?? "Lift";
+      return {
+        name,
+        value: best?.weight != null ? `${Math.round(best.weight)}`
+          : best?.e1rm != null ? `${Math.round(best.e1rm)}` : "—",
+        unit: "lb",
+        date: best?.date ?? "",
+        delta: "",
+        img: exImg(name),
+      };
+    });
 
   const value = {
     // header
