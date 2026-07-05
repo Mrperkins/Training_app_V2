@@ -36,6 +36,7 @@ import CommitmentContractPage from "@/pages/commitment-contract";
 import NutritionPage from "@/pages/nutrition";
 import TodayPage from "@/pages/today";
 import { AIcon } from "@/components/aithos/atoms";
+import { AithosScreen } from "@/aithos/screens";
 import ReportCardPage from "@/pages/report-card";
 import ProposedUpdatesPage from "@/pages/proposed-updates";
 import {
@@ -110,11 +111,11 @@ import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/compone
 import { resolveUiMode } from "@shared/ui-mode";
 import { C, Ic, Dots, tint } from "@/lib/volt";
 
-// Home routing — the redesigned "Today" screen from the design handoff.
-// The legacy dashboard remains reachable at /dashboard-classic while the
-// remaining tabs are migrated to the new design.
+// Home routing — the pixel-perfect "Today" screen from the design handoff
+// (per-direction implementation picked by the user's skin). The legacy
+// dashboard remains reachable at /dashboard-classic.
 function HomeRouter() {
-  return <TodayPage />;
+  return <AithosScreen screen="home" />;
 }
 
 function FriendsInviteAccept() {
@@ -184,13 +185,16 @@ function Router() {
       <Route path="/recomp" component={RecompQuest} />
       <Route path="/ai-program" component={AIProgramBuilder} />
       <Route path="/analytics" component={Analytics} />
-      <Route path="/train" component={Programs} />
-      <Route path="/progress" component={Analytics} />
+      <Route path="/train">{() => <AithosScreen screen="workout" />}</Route>
+      <Route path="/progress">{() => <AithosScreen screen="progress" />}</Route>
       <Route path="/dashboard-classic" component={Dashboard} />
+      <Route path="/today-lite" component={TodayPage} />
+      <Route path="/recovery-hub-classic" component={RecoveryHub} />
+      <Route path="/nutrition-classic" component={NutritionPage} />
       <Route path="/records" component={RecordsPage} />
       <Route path="/goals" component={GoalsPage} />
       <Route path="/commitment-contract" component={CommitmentContractPage} />
-      <Route path="/nutrition" component={NutritionPage} />
+      <Route path="/nutrition">{() => <AithosScreen screen="nutrition" />}</Route>
       <Route path="/report-card" component={ReportCardPage} />
       <Route path="/proposed-updates" component={ProposedUpdatesPage} />
       <Route path="/share/nsv/:id" component={ShareCard} />
@@ -200,7 +204,7 @@ function Router() {
       <Route path="/video-coach" component={VideoCoach} />
       <Route path="/program-builder" component={ProgramBuilder} />
       <Route path="/recovery-score" component={RecoveryScore} />
-      <Route path="/recovery-hub" component={RecoveryHub} />
+      <Route path="/recovery-hub">{() => <AithosScreen screen="recovery" />}</Route>
       <Route path="/sleep" component={Sleep} />
       <Route path="/healthspan" component={Healthspan} />
       <Route path="/challenges" component={Challenges} />
@@ -650,13 +654,13 @@ function ClientAppShell({
   useEffect(() => {
     if (affiliateOnly && location === "/") navigate("/affiliate");
   }, [affiliateOnly, location, navigate]);
-  // Aithos.Fit home (/) and the workout screen own their own topbars. Skip the
-  // default header on those routes so we don't double-stack. Affiliate-only
-  // users never see the workout screen, so the only special-case is `/`,
-  // which we redirect away from anyway.
-  const hideHeader = !affiliateOnly && (location === "/" || location === "/workout");
-  // Workout owns the full viewport — no nav bar so Aithos.Fit's chat panel is unobstructed.
-  const hideNav = !affiliateOnly && location === "/workout";
+  // The five designed tab screens (from the design handoff) are full-viewport
+  // and embed their own tab bars — the shell renders no chrome on them.
+  // The workout logger also owns its own topbar/chat panel.
+  const DESIGNED_ROUTES = ["/", "/recovery-hub", "/train", "/progress", "/nutrition"];
+  const onDesigned = !affiliateOnly && DESIGNED_ROUTES.includes(location);
+  const hideHeader = onDesigned || (!affiliateOnly && location === "/workout");
+  const hideNav = onDesigned || (!affiliateOnly && location === "/workout");
 
   return (
     <BrandingProvider>
