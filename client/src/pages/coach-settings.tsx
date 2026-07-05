@@ -107,7 +107,7 @@ const ctaStyle: React.CSSProperties = {
   color: C.ink,
   borderRadius: 8,
   padding: "12px 16px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -381,7 +381,7 @@ export default function CoachSettings() {
         <div className="px-4 pt-6 pb-4">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div>
-              <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, letterSpacing: "-0.5px", color: C.t1, textTransform: "uppercase" }}>
+              <h1 style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 28, letterSpacing: "-0.5px", color: C.t1, textTransform: "uppercase" }}>
                 Coach Settings
               </h1>
               <p style={{ color: C.t4, fontSize: 13, marginTop: 4 }}>Customize your brand and marketplace profile.</p>
@@ -410,7 +410,7 @@ export default function CoachSettings() {
                   flex: 1,
                   padding: "8px 0",
                   borderRadius: 8,
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 12,
                   letterSpacing: "0.06em",
@@ -627,7 +627,7 @@ export default function CoachSettings() {
                             <Dumbbell style={{ width: 16, height: 16, color: C.ink, strokeWidth: 1.6 }} />
                           </div>
                         )}
-                        <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 16, letterSpacing: "-0.3px", color: previewColor || C.t1 }}>
+                        <span style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 16, letterSpacing: "-0.3px", color: previewColor || C.t1 }}>
                           {watchedBizName || "Your Brand"}
                         </span>
                       </div>
@@ -672,7 +672,7 @@ export default function CoachSettings() {
               <div style={{ ...sectionStyle, borderColor: isPubliclyListed ? C.volt : C.seam }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                   <div>
-                    <p style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 15, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                    <p style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 15, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }}>
                       List Me Publicly
                     </p>
                     <p style={{ fontSize: 12, color: C.t4, marginTop: 2 }}>
@@ -710,7 +710,7 @@ export default function CoachSettings() {
                       onClick={() => marketplaceForm.setValue("coachingStyle", coachingStyle === id ? null : id)}
                       style={{
                         flex: 1, padding: "9px 0", borderRadius: 8, border: "none", cursor: "pointer",
-                        fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 12,
+                        fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 12,
                         letterSpacing: "0.05em", textTransform: "uppercase",
                         background: coachingStyle === id ? C.volt : C.ink3,
                         color: coachingStyle === id ? C.ink : C.t3,
@@ -757,7 +757,7 @@ export default function CoachSettings() {
                         disabled={disabled}
                         style={{
                           padding: "5px 12px", borderRadius: 20, border: "none", cursor: disabled ? "default" : "pointer",
-                          fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 500,
+                          fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 500,
                           background: active ? C.volt : C.ink3,
                           color: active ? C.ink : disabled ? C.t5 : C.t2,
                           outline: active ? "none" : `1px solid ${disabled ? C.ink4 : C.seam}`,
@@ -812,7 +812,7 @@ export default function CoachSettings() {
                           }}
                           style={{
                             padding: "5px 12px", borderRadius: 20, border: "none", cursor: "pointer",
-                            fontFamily: "'DM Sans',sans-serif", fontSize: 12,
+                            fontFamily: "var(--font-sans)", fontSize: 12,
                             background: pronounsPreset === p ? C.volt : C.ink3,
                             color: pronounsPreset === p ? C.ink : C.t2,
                             outline: pronounsPreset === p ? "none" : `1px solid ${C.seam}`,
@@ -903,7 +903,7 @@ export default function CoachSettings() {
                           }} />
                         </button>
                         <span style={{
-                          fontFamily: "'Rajdhani',sans-serif",
+                          fontFamily: "var(--font-display)",
                           fontWeight: 700,
                           fontSize: 14,
                           letterSpacing: "0.05em",
@@ -935,7 +935,7 @@ export default function CoachSettings() {
                                 color: C.t1,
                                 padding: "5px 8px",
                                 fontSize: 12,
-                                fontFamily: "'DM Sans',sans-serif",
+                                fontFamily: "var(--font-sans)",
                                 flex: 1,
                                 minWidth: 0,
                               }}
@@ -960,7 +960,7 @@ export default function CoachSettings() {
                                 color: C.t1,
                                 padding: "5px 8px",
                                 fontSize: 12,
-                                fontFamily: "'DM Sans',sans-serif",
+                                fontFamily: "var(--font-sans)",
                                 flex: 1,
                                 minWidth: 0,
                               }}

@@ -118,7 +118,7 @@ function StagesBar({ stages }: { stages: SleepStages }) {
         {segs.map(s => (
           <div key={s.label} style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <span style={{ width: 8, height: 8, background: s.color, display: "inline-block" }} />
-            <span style={{ fontSize: 10, color: C.t3, fontFamily: "'DM Sans',sans-serif" }}>
+            <span style={{ fontSize: 10, color: C.t3, fontFamily: "var(--font-sans)" }}>
               {s.label} {Math.round(s.mins)}m
             </span>
           </div>
@@ -238,7 +238,7 @@ export default function Sleep() {
         <div style={{ flex: 1 }}>
           <VLabel>Recovery</VLabel>
           <h1 data-testid="text-sleep-title" style={{
-            fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700,
+            fontFamily: "var(--font-display)", fontSize: 28, fontWeight: 700,
             letterSpacing: -0.5, color: C.t1, marginTop: 4,
           }}>Sleep</h1>
         </div>
@@ -249,7 +249,7 @@ export default function Sleep() {
             background: tint(C.sapphire, 12),
             border: `1px solid ${tint(C.sapphire, 30)}`,
             color: C.sapphire, padding: "6px 10px", fontSize: 11,
-            fontFamily: "'DM Sans',sans-serif", fontWeight: 700,
+            fontFamily: "var(--font-sans)", fontWeight: 700,
             display: "flex", alignItems: "center", gap: 6, cursor: "pointer",
           }}
         ><Plus size={12} /> Log</button>
@@ -272,7 +272,7 @@ export default function Sleep() {
                     <span style={{
                       fontSize: 8, letterSpacing: 1.5, color: C.t4,
                       textTransform: "uppercase", marginTop: 2,
-                      fontFamily: "'DM Sans',sans-serif", fontWeight: 700,
+                      fontFamily: "var(--font-sans)", fontWeight: 700,
                     }}>score</span>
                   </div>
                 </div>
@@ -281,14 +281,14 @@ export default function Sleep() {
                     <div>
                       <VLabel color={C.t4}>Duration</VLabel>
                       <div data-testid="text-sleep-duration" style={{
-                        fontFamily: "'Rajdhani',sans-serif", fontSize: 22,
+                        fontFamily: "var(--font-display)", fontSize: 22,
                         fontWeight: 700, color: C.t1, marginTop: 2,
                       }}>{latest!.durationHours?.toFixed(1) ?? "--"}<span style={{ fontSize: 12, color: C.t4 }}>h</span></div>
                     </div>
                     <div>
                       <VLabel color={C.t4}>HRV</VLabel>
                       <div data-testid="text-sleep-hrv" style={{
-                        fontFamily: "'Rajdhani',sans-serif", fontSize: 22,
+                        fontFamily: "var(--font-display)", fontSize: 22,
                         fontWeight: 700, color: C.t1, marginTop: 2,
                       }}>{latest!.hrvMs ? Math.round(latest!.hrvMs) : "--"}<span style={{ fontSize: 12, color: C.t4 }}>ms</span></div>
                     </div>
@@ -315,7 +315,7 @@ export default function Sleep() {
           ) : (
             <div style={{ textAlign: "center", padding: "16px 8px" }}>
               <Moon size={28} color={C.sapphire} />
-              <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 14, color: C.t1, marginTop: 8, fontWeight: 600 }}>
+              <div style={{ fontFamily: "var(--font-sans)", fontSize: 14, color: C.t1, marginTop: 8, fontWeight: 600 }}>
                 No sleep data yet
               </div>
               <div style={{ fontSize: 11, color: C.t4, marginTop: 4 }}>
@@ -347,7 +347,7 @@ export default function Sleep() {
                     border: `1px solid ${trendWindow === w ? tint(C.orchid, 36) : C.seam}`,
                     color: trendWindow === w ? C.orchid : C.t4,
                     padding: "4px 8px", fontSize: 10, fontWeight: 700,
-                    fontFamily: "'DM Sans',sans-serif", cursor: "pointer",
+                    fontFamily: "var(--font-sans)", cursor: "pointer",
                     letterSpacing: 0.5,
                   }}
                 >{w}d</button>
@@ -404,7 +404,7 @@ export default function Sleep() {
             <div style={{ display: "flex", alignItems: "baseline", gap: 16, marginTop: 8 }}>
               <div>
                 <div data-testid="text-delta-value" style={{
-                  fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700,
+                  fontFamily: "var(--font-display)", fontSize: 28, fontWeight: 700,
                   color: summaryQ.data.delta.delta == null
                     ? C.t3
                     : summaryQ.data.delta.delta >= 0 ? C.emerald : C.crimson,
@@ -432,7 +432,7 @@ export default function Sleep() {
               <VLabel color={C.t3}>Tonight's Plan</VLabel>
             </div>
             <div data-testid="text-bedtime-target" style={{
-              fontFamily: "'Rajdhani',sans-serif", fontSize: 26, fontWeight: 700,
+              fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700,
               color: C.volt, marginBottom: 4,
             }}>
               Bed by {fmtTime(tonight.bedtimeTarget, timeFormat)}
@@ -452,7 +452,7 @@ export default function Sleep() {
                 }}>
                   <div style={{ fontSize: 9, color: C.t5, letterSpacing: 1, textTransform: "uppercase" }}>{item.label}</div>
                   <div data-testid={item.testid} style={{
-                    fontFamily: "'Rajdhani',sans-serif", fontSize: 18,
+                    fontFamily: "var(--font-display)", fontSize: 18,
                     fontWeight: 700, color: C.t1, marginTop: 2,
                   }}>{fmtTime(item.time, timeFormat)}</div>
                 </div>
@@ -469,7 +469,7 @@ export default function Sleep() {
                         background: C.ink, border: `1px solid ${C.seam}`, padding: "6px 10px",
                       }}>
                       <span style={{ fontSize: 12, color: C.t2 }}>{s.name}</span>
-                      <span style={{ fontSize: 12, color: C.volt, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700 }}>
+                      <span style={{ fontSize: 12, color: C.volt, fontFamily: "var(--font-display)", fontWeight: 700 }}>
                         {fmtTime(s.time, timeFormat)}
                       </span>
                     </div>
@@ -480,7 +480,7 @@ export default function Sleep() {
                       background: C.ink, border: `1px solid ${C.seam}`, padding: "6px 10px",
                     }}>
                       <span style={{ fontSize: 12, color: C.t2 }}>Magnesium (suggested)</span>
-                      <span style={{ fontSize: 12, color: C.volt, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700 }}>
+                      <span style={{ fontSize: 12, color: C.volt, fontFamily: "var(--font-display)", fontWeight: 700 }}>
                         {fmtTime(tonight.magnesiumTime, timeFormat)}
                       </span>
                     </div>
@@ -508,7 +508,7 @@ export default function Sleep() {
             {latest?.hygieneScore != null && (
               <span data-testid="text-hygiene-score" style={{
                 fontSize: 11, color: getScoreColor(latest.hygieneScore),
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontFamily: "var(--font-display)", fontWeight: 700,
               }}>{latest.hygieneScore}/100</span>
             )}
           </div>
@@ -538,7 +538,7 @@ export default function Sleep() {
                   </div>
                   <span style={{
                     flex: 1, fontSize: 12, color: checked ? C.t1 : C.t3,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}>{item.label}</span>
                 </button>
               );
@@ -584,7 +584,7 @@ export default function Sleep() {
                       background: quality === v ? tint(C.amber, 14) : C.ink,
                       border: `1px solid ${quality === v ? tint(C.amber, 36) : C.seam}`,
                       color: quality === v ? C.amber : C.t3,
-                      fontFamily: "'Rajdhani',sans-serif", fontSize: 16,
+                      fontFamily: "var(--font-display)", fontSize: 16,
                       fontWeight: 700, cursor: "pointer",
                     }}
                   >{v}</button>

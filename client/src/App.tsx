@@ -451,7 +451,7 @@ function CoachHeader({
             <div className="flex flex-col" style={{ lineHeight: 1 }}>
               <span
                 style={{
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontSize: 18,
                   fontWeight: 700,
                   letterSpacing: 3.5,

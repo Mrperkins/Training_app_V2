@@ -93,7 +93,7 @@ export function CycleOptInCard() {
     <Panel accent={C.orchid} testid="card-cycle-optins">
       <div className="flex items-center gap-2 mb-2">
         <CalendarIcon className="h-4 w-4" style={{ color: C.orchid }} />
-        <h4 style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: C.t1 }}>
+        <h4 style={{ fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: C.t1 }}>
           Cycle Tracking
         </h4>
       </div>
@@ -133,7 +133,7 @@ function ToggleRow({ label, description, checked, disabled, testId, onChange }: 
       opacity: disabled ? 0.55 : 1,
     }}>
       <div>
-        <div style={{ fontSize: 12, fontWeight: 600, color: C.t1, fontFamily: "'DM Sans',sans-serif" }}>{label}</div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: C.t1, fontFamily: "var(--font-sans)" }}>{label}</div>
         <div style={{ fontSize: 10.5, color: C.t4, marginTop: 2 }}>{description}</div>
       </div>
       <button
@@ -235,7 +235,7 @@ export function CycleLogCard() {
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Droplet className="h-4 w-4" style={{ color: tone }} />
-          <h4 style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: C.t1 }}>
+          <h4 style={{ fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: C.t1 }}>
             Cycle
           </h4>
         </div>
@@ -396,7 +396,7 @@ export function CycleLogCard() {
           width: "100%",
           background: tone, color: "#000", border: "none",
           borderRadius: 8, padding: "10px 14px",
-          fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 700,
+          fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 700,
           cursor: saveLog.isPending ? "not-allowed" : "pointer",
           display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
           opacity: saveLog.isPending ? 0.6 : 1,
@@ -411,7 +411,7 @@ export function CycleLogCard() {
 const inputStyle: React.CSSProperties = {
   width: "100%", padding: "8px 10px", borderRadius: 6,
   border: `1px solid ${C.seam}`, background: C.ink3, color: C.t1,
-  fontSize: 12, fontFamily: "'DM Sans',sans-serif",
+  fontSize: 12, fontFamily: "var(--font-sans)",
 };
 
 function FieldHeader({ children }: { children: React.ReactNode }) {
@@ -447,7 +447,7 @@ export function ReadinessCard() {
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Heart className="h-4 w-4" style={{ color: tone }} />
-          <h4 style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: C.t1 }}>
+          <h4 style={{ fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: C.t1 }}>
             AI Readiness
           </h4>
         </div>
@@ -489,7 +489,7 @@ function Stat({ label, value, suffix, testId, decimals }: {
   return (
     <div style={{ background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 6, padding: 10 }}>
       <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: C.t4 }}>{label}</div>
-      <div data-testid={testId} style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 20, color: C.t1 }}>
+      <div data-testid={testId} style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 20, color: C.t1 }}>
         {value != null ? value.toFixed(decimals ?? (suffix === "ms" ? 0 : 1)) : "—"}
         {value != null && suffix && <span style={{ fontSize: 11, color: C.t4, fontWeight: 500, marginLeft: 4 }}>{suffix}</span>}
       </div>

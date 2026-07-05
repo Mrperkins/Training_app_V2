@@ -74,7 +74,7 @@ function ScaleSelector({ value, onChange, labels, testIdPrefix, accent }: {
           >
             <span style={{
               color: active ? accent : C.t2,
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 16,
               fontWeight: 700,
               lineHeight: 1,
@@ -82,7 +82,7 @@ function ScaleSelector({ value, onChange, labels, testIdPrefix, accent }: {
             <span style={{
               color: active ? accent : C.t4,
               fontSize: 9,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               letterSpacing: 0.5,
               lineHeight: 1.1,
             }}>{labels[v - 1]}</span>
@@ -292,7 +292,7 @@ export default function Recovery() {
             data-testid="text-recovery-title"
             style={{
               color: C.t1,
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 28,
               fontWeight: 700,
               letterSpacing: -0.5,
@@ -323,7 +323,7 @@ export default function Recovery() {
                   <span style={{
                     color: C.t4, fontSize: 9, letterSpacing: 2,
                     textTransform: "uppercase", marginTop: 4,
-                    fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
+                    fontFamily: "var(--font-sans)", fontWeight: 600,
                   }}>readiness</span>
                 </div>
               </div>
@@ -335,7 +335,7 @@ export default function Recovery() {
                   border: `1px solid ${tint(scoreColor, 30)}`,
                   padding: "5px 10px",
                   color: scoreColor, fontSize: 11, fontWeight: 600,
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >
                 <Ic
@@ -361,7 +361,7 @@ export default function Recovery() {
                 <Ic n="heart" sz={26} col={C.sapphire} />
               </div>
               <div>
-                <p style={{ color: C.t1, fontSize: 16, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>No Check-Ins Yet</p>
+                <p style={{ color: C.t1, fontSize: 16, fontWeight: 600, fontFamily: "var(--font-sans)" }}>No Check-Ins Yet</p>
                 <p style={{ color: C.t4, fontSize: 12, marginTop: 6 }}>Log your first daily check-in to see your recovery status</p>
               </div>
             </div>
@@ -485,10 +485,10 @@ export default function Recovery() {
                   <Ic n={FACTOR_ICONS[key]} sz={16} col={accent} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                      <span style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>{factor.label}</span>
+                      <span style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "var(--font-sans)" }}>{factor.label}</span>
                       <span
                         data-testid={`text-factor-value-${key}`}
-                        style={{ color: C.t4, fontSize: 11, fontVariantNumeric: "tabular-nums", fontFamily: "'DM Sans',sans-serif" }}
+                        style={{ color: C.t4, fontSize: 11, fontVariantNumeric: "tabular-nums", fontFamily: "var(--font-sans)" }}
                       >
                         {factor.value != null ? (key === "sleep" ? `${factor.value}h` : `${factor.value}/5`) : "--"}
                       </span>
@@ -509,7 +509,7 @@ export default function Recovery() {
                     data-testid={`text-factor-score-${key}`}
                     style={{
                       color: sColor,
-                      fontFamily: "'Rajdhani',sans-serif",
+                      fontFamily: "var(--font-display)",
                       fontSize: 18,
                       fontWeight: 700,
                       fontVariantNumeric: "tabular-nums",
@@ -620,7 +620,7 @@ export default function Recovery() {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <p
                       data-testid={`text-checkin-date-${ci.id}`}
-                      style={{ color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}
+                      style={{ color: C.t4, fontSize: 11, fontFamily: "var(--font-sans)" }}
                     >
                       {formatFullDate(ci.recordedAt, timeFormat)}
                     </p>

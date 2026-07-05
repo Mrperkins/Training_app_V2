@@ -24,13 +24,13 @@ type GoalProgressResp = {
 };
 
 const V = {
-  volt: "#C8FF00",
-  bg: "#090909",
-  card: "#111",
-  border: "#1e1e1e",
-  white: "#fff",
-  muted: "#888",
-  dim: "#333",
+  volt: "var(--volt)",
+  bg: "var(--ink)",
+  card: "var(--ink-3)",
+  border: "var(--seam)",
+  white: "var(--t1)",
+  muted: "var(--t3)",
+  dim: "var(--t5)",
   red: "#FF453A",
   green: "#30D158",
   blue: "#0A84FF",
@@ -282,7 +282,7 @@ function CreateGoalDialog({ onClose }: { onClose: () => void }) {
           style={{ width: "100%", padding: 10, background: "#0a0a0a", color: V.white, border: `1px solid ${V.border}`, borderRadius: 8 }}
         />
 
-        <div style={{ marginTop: 10, padding: 10, background: "rgba(200,255,0,.06)", border: `1px solid ${V.volt}33`, borderRadius: 8, fontSize: 11, color: V.muted, display: "flex", gap: 8, alignItems: "flex-start" }}>
+        <div style={{ marginTop: 10, padding: 10, background: "color-mix(in srgb, var(--volt) 6%, transparent)", border: `1px solid color-mix(in srgb, ${V.volt} 20%, transparent)`, borderRadius: 8, fontSize: 11, color: V.muted, display: "flex", gap: 8, alignItems: "flex-start" }}>
           <Sparkles size={14} color={V.volt} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>We'll auto-generate 4 evenly-spaced milestones and update progress from your training, body comp, and cardio data — no manual entry needed.</span>
         </div>

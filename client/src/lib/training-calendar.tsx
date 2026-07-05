@@ -12,13 +12,13 @@ import type { Program, ProgramWorkout, UserProgram, TrainingRescheduleOverride, 
 import { apiRequest, queryClient } from "./queryClient";
 
 export const V = {
-  bg: "#090909", card: "#111", card2: "#161616",
-  border: "#1e1e1e", border2: "#262626",
-  volt: "#C8FF00", white: "#fff", off: "#ccc", muted: "#444", soft: "#666",
+  bg: "var(--ink)", card: "var(--ink-3)", card2: "var(--ink-4)",
+  border: "var(--seam)", border2: "var(--seam-b)",
+  volt: "var(--volt)", white: "var(--t1)", off: "var(--t2)", muted: "var(--t5)", soft: "var(--t4)",
   red: "#FF453A", orange: "#FF9F0A", blue: "#0A84FF",
   green: "#30D158", purple: "#BF5AF2", teal: "#5AC8FA",
-  disp: "'Bebas Neue','Anton',sans-serif",
-  sans: "'DM Sans','Helvetica Neue',sans-serif",
+  disp: "var(--font-display)",
+  sans: "var(--font-sans)",
 } as const;
 
 // Palette for letter-keyed sessions. The key indexes into this when we

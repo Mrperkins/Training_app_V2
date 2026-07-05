@@ -110,7 +110,7 @@ function StatusPill({ status }: { status: string }) {
     <span style={{
       display: "inline-flex", alignItems: "center",
       background: tint(col, 13), color: col,
-      fontFamily: "'DM Sans',sans-serif", fontSize: 9, fontWeight: 700,
+      fontFamily: "var(--font-sans)", fontSize: 9, fontWeight: 700,
       letterSpacing: 1.5, textTransform: "uppercase",
       padding: "3px 7px", borderRadius: 4,
     }}>{status}</span>
@@ -126,7 +126,7 @@ function VoltCTA({ children, onClick, disabled, type, testid, style }: { childre
       data-testid={testid}
       style={{
         background: C.volt, color: C.ink, borderRadius: 8,
-        padding: "10px 16px", fontFamily: "'Rajdhani',sans-serif",
+        padding: "10px 16px", fontFamily: "var(--font-display)",
         fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase",
         fontSize: 13, border: "none",
         display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8,
@@ -150,7 +150,7 @@ function GhostBtn({ children, onClick, disabled, testid, style }: { children: Re
       style={{
         background: "transparent", border: `1px solid ${C.seam}`,
         color: C.t2, borderRadius: 8, padding: "9px 14px",
-        fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 600,
+        fontFamily: "var(--font-sans)", fontSize: 12, fontWeight: 600,
         display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
         opacity: disabled ? 0.5 : 1, cursor: disabled ? "not-allowed" : "pointer",
         ...style,
@@ -202,7 +202,7 @@ export default function CoachMigration() {
         <div className="flex items-start justify-between mb-5 gap-3">
           <div>
             <h1 style={{
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontFamily: "var(--font-display)", fontWeight: 700,
               fontSize: 28, letterSpacing: -0.5, color: C.t1,
             }} data-testid="text-migration-title">BULK MIGRATION</h1>
             <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>
@@ -262,7 +262,7 @@ function Stepper({ steps, active }: { steps: readonly string[]; active: number }
                   display: "flex", alignItems: "center", justifyContent: "center",
                   background: current ? tint(C.volt, 13) : C.ink3,
                   border: `1px solid ${current ? C.volt : C.seam}`,
-                  fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                  fontFamily: "var(--font-display)", fontWeight: 700,
                   color: accent, fontSize: 12,
                 }}
                 data-testid={`step-${i}`}
@@ -273,7 +273,7 @@ function Stepper({ steps, active }: { steps: readonly string[]; active: number }
                 <span className="hidden sm:inline">{s}</span>
               </Label>
               <span className="hidden sm:inline" style={{
-                fontFamily: "'DM Sans',sans-serif", fontSize: 9, fontWeight: 700,
+                fontFamily: "var(--font-sans)", fontSize: 9, fontWeight: 700,
                 letterSpacing: 2, textTransform: "uppercase", color: accent,
               }}>{s}</span>
             </div>
@@ -342,7 +342,7 @@ function StepHeader({ icon, children }: { icon: React.ReactNode; children: React
     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
       {icon}
       <div style={{
-        fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 700,
+        fontFamily: "var(--font-sans)", fontSize: 11, fontWeight: 700,
         letterSpacing: 2, textTransform: "uppercase", color: C.t1,
       }}>{children}</div>
     </div>
@@ -510,7 +510,7 @@ function MappingStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack:
                 </Select>
                 <span style={{
                   background: tint(confColor, 13), color: confColor,
-                  fontFamily: "'DM Sans',sans-serif", fontSize: 9, fontWeight: 700,
+                  fontFamily: "var(--font-sans)", fontSize: 9, fontWeight: 700,
                   letterSpacing: 1.5, textTransform: "uppercase",
                   padding: "3px 7px", borderRadius: 4,
                 }} data-testid={`badge-confidence-${f.key}`}>{confLabel}</span>
@@ -767,7 +767,7 @@ function ScheduleStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack
             <div style={{
               width: 64, padding: "6px 10px", borderRadius: 6,
               border: `1px solid ${C.seam}`, background: C.ink3,
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontFamily: "var(--font-display)", fontWeight: 700,
               fontSize: 13, letterSpacing: 1, textTransform: "uppercase",
               color: C.t1, textAlign: "center", flexShrink: 0,
             }}>Wave {g}</div>

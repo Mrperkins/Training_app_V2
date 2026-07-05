@@ -34,7 +34,7 @@ function VoltLogo() {
         <Ic n="bolt" sz={16} col={C.ink} />
       </div>
       <span style={{
-        fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+        fontFamily: "var(--font-display)", fontWeight: 700,
         fontSize: 20, letterSpacing: "0.12em", color: C.t1,
       }}>Aithos.Fit</span>
     </a>
@@ -331,7 +331,7 @@ export default function LoginChoice() {
 
   if (pickRole) {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column" }}>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
         <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
           <VoltLogo />
         </nav>
@@ -340,7 +340,7 @@ export default function LoginChoice() {
           <div style={{ width: "100%", maxWidth: 480 }}>
             <div style={{ textAlign: "center", marginBottom: 40 }}>
               <h1 style={{
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontFamily: "var(--font-display)", fontWeight: 700,
                 fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
                 textTransform: "uppercase",
               }}>
@@ -393,7 +393,7 @@ export default function LoginChoice() {
                     <opt.icon style={{ width: 20, height: 20, strokeWidth: 1.6, color: opt.accent }} />
                   </div>
                   <div>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</div>
+                    <div style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</div>
                     <div style={{ fontSize: 13, color: C.t3, marginTop: 3 }}>{opt.description}</div>
                   </div>
                   <div style={{ marginLeft: "auto", color: C.t4 }}>›</div>
@@ -417,7 +417,7 @@ export default function LoginChoice() {
 
   if (mode === "login" || mode === "register") {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column" }}>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
         <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
           <VoltLogo />
           <button
@@ -437,7 +437,7 @@ export default function LoginChoice() {
           <div style={{ width: "100%", maxWidth: 420 }}>
             <div style={{ textAlign: "center", marginBottom: 32 }}>
               <h1 style={{
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontFamily: "var(--font-display)", fontWeight: 700,
                 fontSize: 28, letterSpacing: "-0.01em", color: C.t1,
                 textTransform: "uppercase", marginBottom: 6,
               }}>
@@ -466,7 +466,7 @@ export default function LoginChoice() {
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column" }}>
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
       <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
         <VoltLogo />
         <a href="/" style={{ fontSize: 12, color: C.t3, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>
@@ -478,7 +478,7 @@ export default function LoginChoice() {
         <div style={{ width: "100%", maxWidth: 520 }}>
           <div style={{ textAlign: "center", marginBottom: 40 }}>
             <h1 style={{
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontFamily: "var(--font-display)", fontWeight: 700,
               fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
               textTransform: "uppercase",
             }}>

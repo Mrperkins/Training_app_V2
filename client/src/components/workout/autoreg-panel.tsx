@@ -198,10 +198,10 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
   return (
     <div style={panelStyles("var(--volt)")} data-testid={`panel-apre-${programExercise.id}`}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.5, color: "var(--volt)", textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.5, color: "var(--volt)", textTransform: "uppercase", fontFamily: "var(--font-sans)" }}>
           {proto} · Autoregulated
         </div>
-        <div style={{ fontSize: 10, color: "var(--t-4)", fontFamily: "'DM Sans',sans-serif" }}>
+        <div style={{ fontSize: 10, color: "var(--t-4)", fontFamily: "var(--font-sans)" }}>
           Anchor: Set {anchorIdx + 1}
         </div>
       </div>
@@ -220,12 +220,12 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
           }}
           data-testid={`text-apre-last-adjustment-${programExercise.id}`}
         >
-          <div style={{ fontSize: 10, color: "var(--t-4)", textTransform: "uppercase", letterSpacing: 1.2, fontFamily: "'DM Sans',sans-serif" }}>
+          <div style={{ fontSize: 10, color: "var(--t-4)", textTransform: "uppercase", letterSpacing: 1.2, fontFamily: "var(--font-sans)" }}>
             {/* "Most recent" rather than "Last session" — the suggestion may
                 be approved-but-not-yet-applied (still drives today's prefill). */}
             Most recent adjustment
           </div>
-          <div style={{ fontSize: 12, color: "var(--t-1)", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+          <div style={{ fontSize: 12, color: "var(--t-1)", fontFamily: "var(--font-display)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
             <span style={{ color: "var(--volt)" }}>{lastAdj.proposedWeightLb} lb</span>
             {lastAdj.deltaLb != null && lastAdj.deltaLb !== 0 && (
               <span style={{ color: "var(--t-4)", fontWeight: 500, marginLeft: 6 }}>
@@ -238,14 +238,14 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
               </span>
             )}
           </div>
-          <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "'DM Sans',sans-serif", fontStyle: "italic", lineHeight: 1.4 }}>
+          <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "var(--font-sans)", fontStyle: "italic", lineHeight: 1.4 }}>
             {lastAdj.reasoning}
           </div>
         </div>
       )}
 
       {!anchorSet ? (
-        <div style={{ fontSize: 12, color: "var(--t-3)", fontFamily: "'DM Sans',sans-serif", lineHeight: 1.5 }}>
+        <div style={{ fontSize: 12, color: "var(--t-3)", fontFamily: "var(--font-sans)", lineHeight: 1.5 }}>
           Log your AMRAP anchor set (Set {anchorIdx + 1}) at the prescribed working weight. The system will compute Set {set4Idx + 1}'s load, then propose next session's load after Set {set4Idx + 1} is also logged.
         </div>
       ) : anchorMutation.isPending ? (
@@ -254,14 +254,14 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <div
             data-testid={`text-apre-set4-${programExercise.id}`}
-            style={{ fontSize: 14, color: "var(--t-1)", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
+            style={{ fontSize: 14, color: "var(--t-1)", fontFamily: "var(--font-display)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
           >
             Set {set4Idx + 1} → <span style={{ color: "var(--volt)" }}>{result.proposedWeightLb} lb</span>
             <span style={{ color: "var(--t-4)", fontWeight: 500, marginLeft: 8 }}>
               ({result.deltaLb > 0 ? "+" : ""}{result.deltaLb} lb · {result.bucket.replace("_", " ")})
             </span>
           </div>
-          <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "'DM Sans',sans-serif", fontStyle: "italic", lineHeight: 1.45 }}>
+          <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "var(--font-sans)", fontStyle: "italic", lineHeight: 1.45 }}>
             {result.reasoning}
           </div>
         </div>
@@ -273,7 +273,7 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
           re-runs with Set-4 reps to produce the load to use next session. */}
       {set4Set && (
         <div style={{ borderTop: "1px solid var(--seam)", paddingTop: 8, marginTop: 4, display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: 10, color: "var(--t-4)", letterSpacing: 1.4, textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+          <div style={{ fontSize: 10, color: "var(--t-4)", letterSpacing: 1.4, textTransform: "uppercase", fontWeight: 700, fontFamily: "var(--font-sans)" }}>
             Next session
           </div>
           {nextWeekMutation.isPending ? (
@@ -282,18 +282,18 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
             <>
               <div
                 data-testid={`text-apre-nextweek-${programExercise.id}`}
-                style={{ fontSize: 14, color: "var(--t-1)", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
+                style={{ fontSize: 14, color: "var(--t-1)", fontFamily: "var(--font-display)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
               >
                 Use <span style={{ color: "var(--volt)" }}>{nextWeek.proposedWeightLb} lb</span>
                 <span style={{ color: "var(--t-4)", fontWeight: 500, marginLeft: 8 }}>
                   ({nextWeek.deltaLb > 0 ? "+" : ""}{nextWeek.deltaLb} lb · {nextWeek.bucket.replace("_", " ")})
                 </span>
               </div>
-              <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "'DM Sans',sans-serif", fontStyle: "italic", lineHeight: 1.45 }}>
+              <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "var(--font-sans)", fontStyle: "italic", lineHeight: 1.45 }}>
                 {nextWeek.reasoning}
               </div>
               {nextWeekMutation.data?.suggestionId && (
-                <div style={{ fontSize: 10, color: "var(--emerald)", letterSpacing: 1.4, textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+                <div style={{ fontSize: 10, color: "var(--emerald)", letterSpacing: 1.4, textTransform: "uppercase", fontWeight: 700, fontFamily: "var(--font-sans)" }}>
                   Queued for coach approval
                 </div>
               )}
@@ -359,13 +359,13 @@ function VbtBanner({ programExercise, activeWeightLb, workoutLogId }: Props) {
   return (
     <div style={panelStyles("var(--emerald)")} data-testid={`panel-vbt-${programExercise.id}`}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.5, color: "var(--emerald)", textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif" }}>
+        <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: 1.5, color: "var(--emerald)", textTransform: "uppercase", fontFamily: "var(--font-sans)" }}>
           VBT · Velocity-Based
         </div>
         {lvp && (
           <div
             data-testid={`text-vbt-e1rm-${programExercise.id}`}
-            style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "'DM Sans',sans-serif" }}
+            style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "var(--font-sans)" }}
           >
             e1RM <span style={{ color: "var(--t-1)", fontWeight: 700 }}>{lvp.e1RmLb} lb</span>
             <span style={{ marginLeft: 6, color: "var(--t-4)" }}>(r²={Number(lvp.rSquared).toFixed(2)})</span>
@@ -406,7 +406,7 @@ function VbtBanner({ programExercise, activeWeightLb, workoutLogId }: Props) {
       {drop && (
         <div
           data-testid={`text-vbt-drop-${programExercise.id}`}
-          style={{ fontSize: 12, color: dropColor, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.45 }}
+          style={{ fontSize: 12, color: dropColor, fontFamily: "var(--font-sans)", lineHeight: 1.45 }}
         >
           <span style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: 1.2, fontSize: 10 }}>{drop.level}</span>
           {" — "}
@@ -415,7 +415,7 @@ function VbtBanner({ programExercise, activeWeightLb, workoutLogId }: Props) {
       )}
 
       {fit && fit.confidence === "low" && (
-        <div style={{ fontSize: 10, color: "var(--t-4)", fontStyle: "italic", fontFamily: "'DM Sans',sans-serif" }}>
+        <div style={{ fontSize: 10, color: "var(--t-4)", fontStyle: "italic", fontFamily: "var(--font-sans)" }}>
           LVP fit is low confidence (r²={fit.rSquared.toFixed(2)}). Log reps across a wider load range for a sharper e1RM.
         </div>
       )}

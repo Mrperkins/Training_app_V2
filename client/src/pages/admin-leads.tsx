@@ -37,7 +37,7 @@ export default function AdminLeadsPage() {
         minHeight: "100vh",
         background: C.ink,
         color: C.t1,
-        fontFamily: "'DM Sans',sans-serif",
+        fontFamily: "var(--font-sans)",
         padding: "32px 16px",
       }}
       data-testid="page-admin-leads"
@@ -47,7 +47,7 @@ export default function AdminLeadsPage() {
           <div>
             <h1
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 28,
                 letterSpacing: "0.02em",

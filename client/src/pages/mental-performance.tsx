@@ -207,14 +207,14 @@ function RatingSelector({
             }}
           >
             <span style={{
-              fontFamily: "'Rajdhani', sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 18,
               fontWeight: 700,
               color: active ? color : C.t2,
               lineHeight: 1,
             }}>{v}</span>
             <span style={{
-              fontFamily: "'DM Sans', sans-serif",
+              fontFamily: "var(--font-sans)",
               fontSize: 8,
               color: active ? color : C.t4,
               letterSpacing: 0.3,
@@ -242,7 +242,7 @@ function StatChip({ label, value, color }: { label: string; value: number | null
       minWidth: 64,
     }}>
       <span style={{
-        fontFamily: "'Rajdhani', sans-serif",
+        fontFamily: "var(--font-display)",
         fontSize: 22,
         fontWeight: 700,
         color: value != null ? color : C.t4,
@@ -250,7 +250,7 @@ function StatChip({ label, value, color }: { label: string; value: number | null
       }}>
         {value != null ? value.toFixed(1) : "—"}
       </span>
-      <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 9, color: C.t4, letterSpacing: 1.5, textTransform: "uppercase" }}>
+      <span style={{ fontFamily: "var(--font-sans)", fontSize: 9, color: C.t4, letterSpacing: 1.5, textTransform: "uppercase" }}>
         {label}
       </span>
     </div>
@@ -269,7 +269,7 @@ function InsightCard({ text }: { text: string }) {
       marginBottom: 8,
     }}>
       <Lightbulb size={15} color={C.volt} style={{ flexShrink: 0, marginTop: 1 }} />
-      <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, color: C.t2, lineHeight: 1.45 }}>{text}</span>
+      <span style={{ fontFamily: "var(--font-sans)", fontSize: 13, color: C.t2, lineHeight: 1.45 }}>{text}</span>
     </div>
   );
 }
@@ -294,7 +294,7 @@ function ChartTooltip({ active, payload, label }: {
       borderRadius: 8,
       padding: "8px 12px",
       fontSize: 12,
-      fontFamily: "'DM Sans', sans-serif",
+      fontFamily: "var(--font-sans)",
     }}>
       <div style={{ color: C.t3, marginBottom: 6, fontWeight: 600 }}>{label}</div>
       {payload.map((p) => (
@@ -460,14 +460,14 @@ export default function MentalPerformance() {
         <Brain size={20} color={C.volt} />
         <div>
           <div style={{
-            fontFamily: "'Rajdhani', sans-serif",
+            fontFamily: "var(--font-display)",
             fontSize: 20,
             fontWeight: 700,
             color: C.t1,
             lineHeight: 1,
           }}>Mental Performance</div>
           <div style={{
-            fontFamily: "'DM Sans', sans-serif",
+            fontFamily: "var(--font-sans)",
             fontSize: 11,
             color: C.t4,
             marginTop: 2,
@@ -495,7 +495,7 @@ export default function MentalPerformance() {
               {METRIC_CONFIGS.map(({ key, label, color, sublabels }) => (
                 <div key={key}>
                   <div style={{
-                    fontFamily: "'DM Sans', sans-serif",
+                    fontFamily: "var(--font-sans)",
                     fontSize: 13,
                     fontWeight: 600,
                     color: C.t2,
@@ -520,7 +520,7 @@ export default function MentalPerformance() {
 
               <div>
                 <div style={{
-                  fontFamily: "'DM Sans', sans-serif",
+                  fontFamily: "var(--font-sans)",
                   fontSize: 13,
                   fontWeight: 600,
                   color: C.t2,
@@ -537,7 +537,7 @@ export default function MentalPerformance() {
                     color: C.t1,
                     borderRadius: 8,
                     fontSize: 13,
-                    fontFamily: "'DM Sans', sans-serif",
+                    fontFamily: "var(--font-sans)",
                     resize: "vertical",
                     minHeight: 72,
                   }}
@@ -552,7 +552,7 @@ export default function MentalPerformance() {
                 style={{
                   background: C.volt,
                   color: C.ink,
-                  fontFamily: "'Rajdhani', sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 15,
                   letterSpacing: 0.5,
@@ -584,10 +584,10 @@ export default function MentalPerformance() {
               <span style={{ color: C.emerald, fontSize: 14 }}>✓</span>
             </div>
             <div>
-              <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 13, fontWeight: 600, color: C.emerald }}>
+              <div style={{ fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 600, color: C.emerald }}>
                 Today&apos;s check-in complete
               </div>
-              <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: 11, color: C.t4, marginTop: 1 }}>
+              <div style={{ fontFamily: "var(--font-sans)", fontSize: 11, color: C.t4, marginTop: 1 }}>
                 Come back tomorrow to log again
               </div>
             </div>
@@ -626,7 +626,7 @@ export default function MentalPerformance() {
                 <div key={key} style={{ display: "flex", alignItems: "center", gap: 4 }}>
                   <TrendIcon dir={trends[key]} />
                   <span style={{
-                    fontFamily: "'DM Sans', sans-serif",
+                    fontFamily: "var(--font-sans)",
                     fontSize: 11,
                     color: trends[key] === "up" ? C.emerald : trends[key] === "down" ? C.crimson : C.t4,
                   }}>
@@ -657,7 +657,7 @@ export default function MentalPerformance() {
                 <CartesianGrid stroke={C.seam} strokeDasharray="3 3" vertical={false} />
                 <XAxis
                   dataKey="date"
-                  tick={{ fill: C.t4, fontSize: 10, fontFamily: "'DM Sans', sans-serif" }}
+                  tick={{ fill: C.t4, fontSize: 10, fontFamily: "var(--font-sans)" }}
                   axisLine={false}
                   tickLine={false}
                   interval="preserveStartEnd"
@@ -665,7 +665,7 @@ export default function MentalPerformance() {
                 <YAxis
                   domain={[1, 5]}
                   ticks={[1, 2, 3, 4, 5]}
-                  tick={{ fill: C.t4, fontSize: 10, fontFamily: "'DM Sans', sans-serif" }}
+                  tick={{ fill: C.t4, fontSize: 10, fontFamily: "var(--font-sans)" }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -673,7 +673,7 @@ export default function MentalPerformance() {
                 <Legend
                   wrapperStyle={{
                     paddingTop: 12,
-                    fontFamily: "'DM Sans', sans-serif",
+                    fontFamily: "var(--font-sans)",
                     fontSize: 11,
                     color: C.t3,
                   }}
@@ -770,7 +770,7 @@ export default function MentalPerformance() {
                     marginBottom: 10,
                   }}>
                     <span style={{
-                      fontFamily: "'DM Sans', sans-serif",
+                      fontFamily: "var(--font-sans)",
                       fontSize: 13,
                       fontWeight: 600,
                       color: C.t2,
@@ -779,7 +779,7 @@ export default function MentalPerformance() {
                       {log.logDate === today && (
                         <span style={{
                           marginLeft: 8,
-                          fontFamily: "'DM Sans', sans-serif",
+                          fontFamily: "var(--font-sans)",
                           fontSize: 10,
                           fontWeight: 600,
                           color: C.volt,
@@ -811,12 +811,12 @@ export default function MentalPerformance() {
                           }}
                         >
                           <span style={{
-                            fontFamily: "'DM Sans', sans-serif",
+                            fontFamily: "var(--font-sans)",
                             fontSize: 10,
                             color: C.t4,
                           }}>{label}</span>
                           <span style={{
-                            fontFamily: "'Rajdhani', sans-serif",
+                            fontFamily: "var(--font-display)",
                             fontSize: 14,
                             fontWeight: 700,
                             color: scoreBadgeColor(val),
@@ -829,7 +829,7 @@ export default function MentalPerformance() {
                   {log.notes && (
                     <div style={{
                       marginTop: 8,
-                      fontFamily: "'DM Sans', sans-serif",
+                      fontFamily: "var(--font-sans)",
                       fontSize: 12,
                       color: C.t4,
                       fontStyle: "italic",
@@ -858,7 +858,7 @@ export default function MentalPerformance() {
           }}>
             <Brain size={40} color={C.seam} />
             <div style={{
-              fontFamily: "'DM Sans', sans-serif",
+              fontFamily: "var(--font-sans)",
               fontSize: 14,
               color: C.t4,
               textAlign: "center",

@@ -246,7 +246,7 @@ export default function RevenuePage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <div style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 28,
               letterSpacing: -0.5,
@@ -283,7 +283,7 @@ export default function RevenuePage() {
                   borderRadius: 6,
                   background: active ? C.volt : "transparent",
                   color: active ? C.ink : C.t3,
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 12,
                   letterSpacing: 0.05 * 16,
@@ -402,7 +402,7 @@ export default function RevenuePage() {
               </div>
               <div style={{ minWidth: 0 }}>
                 <Label>Platform AI Overage</Label>
-                <div style={{ marginTop: 4, color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>
+                <div style={{ marginTop: 4, color: C.t4, fontSize: 11, fontFamily: "var(--font-sans)" }}>
                   Pool {billingStatus.pooledAi.used.toLocaleString()} / {billingStatus.pooledAi.cap.toLocaleString()} this cycle
                 </div>
               </div>
@@ -433,7 +433,7 @@ export default function RevenuePage() {
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
               <div style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 16,
                 color: C.t1,
@@ -499,7 +499,7 @@ export default function RevenuePage() {
         {/* Recent Transactions */}
         <div className="mt-6">
           <div style={{
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontWeight: 700,
             fontSize: 16,
             color: C.t1,
@@ -554,7 +554,7 @@ export default function RevenuePage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{
                           color: C.t1, fontSize: 13, fontWeight: 500,
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                         }}>
                           {p.note || "Coaching subscription"}

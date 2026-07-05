@@ -42,8 +42,8 @@ const D = {
   purple: C.orchid,
   teal: C.sapphireD,
 
-  disp: "'Bebas Neue','Rajdhani',sans-serif",
-  sans: "'DM Sans',sans-serif",
+  disp: "var(--font-display)",
+  sans: "var(--font-sans)",
 };
 
 // ─── Backend types ────────────────────────────────────────────────────

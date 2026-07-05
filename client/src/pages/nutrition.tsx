@@ -2831,7 +2831,7 @@ function NutritionHeroKpi({
     >
       <div
         style={{
-          fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontSize: 22, color, lineHeight: 1, fontVariantNumeric: "tabular-nums",
         }}
       >
@@ -2866,7 +2866,7 @@ function ShiftMealTimingCard() {
       style={{ background: "rgba(245,158,11,.06)", border: "1px solid rgba(245,158,11,.35)", borderLeft: "3px solid #f59e0b", borderRadius: 12, padding: 14 }}
     >
       <div className="flex items-center justify-between">
-        <div style={{ fontFamily: "Bebas Neue, sans-serif", fontSize: 16, color: "#f59e0b", letterSpacing: 1.2 }}>
+        <div style={{ fontFamily: "var(--font-display)", fontSize: 16, color: "#f59e0b", letterSpacing: 1.2 }}>
           Retimed Fueling — On Shift
         </div>
         <span data-testid="badge-meal-timing-applied" style={{ fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: "#f59e0b", background: "rgba(245,158,11,.14)", borderRadius: 6, padding: "3px 7px" }}>
@@ -2884,7 +2884,7 @@ function ShiftMealTimingCard() {
             className="flex items-start gap-3 p-2 rounded"
             style={{ background: "rgba(0,0,0,.3)", border: "1px solid rgba(255,255,255,.08)" }}
           >
-            <div style={{ width: 56, fontFamily: "Bebas Neue, sans-serif", color: "#f59e0b", fontSize: 13 }}>
+            <div style={{ width: 56, fontFamily: "var(--font-display)", color: "#f59e0b", fontSize: 13 }}>
               {new Date(s.timeIso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
             </div>
             <div className="flex-1 min-w-0">
@@ -3504,7 +3504,7 @@ export default function NutritionPage() {
               <div
                 data-testid="text-display-title-line1"
                 style={{
-                  fontFamily: "'Bebas Neue','Anton',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontSize: 52, color: C.t1,
                   letterSpacing: 1.5, lineHeight: 0.88,
                   fontWeight: 700, textTransform: "uppercase",
@@ -3515,7 +3515,7 @@ export default function NutritionPage() {
               <div
                 data-testid="text-display-title-line2"
                 style={{
-                  fontFamily: "'Bebas Neue','Anton',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontSize: 52, color: C.volt,
                   letterSpacing: 1.5, lineHeight: 0.88,
                   fontWeight: 700, textTransform: "uppercase",

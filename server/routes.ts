@@ -610,8 +610,8 @@ export async function registerRoutes(
         ADD COLUMN IF NOT EXISTS unit_distance text DEFAULT 'mi',
         ADD COLUMN IF NOT EXISTS time_format text DEFAULT '12h',
         ADD COLUMN IF NOT EXISTS language text DEFAULT 'en',
-        ADD COLUMN IF NOT EXISTS theme_preference text DEFAULT 'dark',
-        ADD COLUMN IF NOT EXISTS skin_preference text DEFAULT 'volt',
+        ADD COLUMN IF NOT EXISTS theme_preference text DEFAULT 'system',
+        ADD COLUMN IF NOT EXISTS skin_preference text DEFAULT 'atlas',
         ADD COLUMN IF NOT EXISTS notif_training boolean DEFAULT true,
         ADD COLUMN IF NOT EXISTS notif_recovery boolean DEFAULT true,
         ADD COLUMN IF NOT EXISTS notif_nutrition boolean DEFAULT true,
@@ -623,6 +623,11 @@ export async function registerRoutes(
         ADD COLUMN IF NOT EXISTS account_deleted_at timestamp
     `);
     console.log("[migration] task #397: settings preferences columns ensured");
+    // Redesign migration: 'volt' is now a legacy alias of the Atlas direction;
+    // move stored rows + column defaults so new users land on the handoff design.
+    await db.execute(sql`ALTER TABLE user_profiles ALTER COLUMN skin_preference SET DEFAULT 'atlas'`);
+    await db.execute(sql`ALTER TABLE user_profiles ALTER COLUMN theme_preference SET DEFAULT 'system'`);
+    await db.execute(sql`UPDATE user_profiles SET skin_preference = 'atlas' WHERE skin_preference = 'volt'`);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #397 settings preferences FAILED:", msg);

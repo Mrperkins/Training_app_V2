@@ -153,7 +153,7 @@ export default function CoachExerciseTagsPage() {
             <h1
               data-testid="text-page-title"
               style={{
-                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontSize: 26, color: C.t1, lineHeight: 1, letterSpacing: 0.5,
               }}
             >
@@ -192,7 +192,7 @@ export default function CoachExerciseTagsPage() {
                 borderRight: i < arr.length - 1 ? `1px solid ${C.seamB}` : "none",
               }}
             >
-              <div style={{ fontFamily: "'Bebas Neue','Rajdhani',sans-serif", fontSize: 24, color: k.color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
+              <div style={{ fontFamily: "var(--font-display)", fontSize: 24, color: k.color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
                 {k.val}
               </div>
               <div style={{ fontSize: 9, fontWeight: 600, color: C.t4, textTransform: "uppercase", letterSpacing: 0.7, marginTop: 2 }}>
@@ -217,7 +217,7 @@ export default function CoachExerciseTagsPage() {
               borderRadius: 10,
               padding: "10px 12px",
               color: C.t1,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               fontSize: 13,
               outline: "none",
             }}
@@ -237,7 +237,7 @@ export default function CoachExerciseTagsPage() {
                   color: active ? C.ink : C.t2,
                   padding: "6px 12px",
                   borderRadius: 999,
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: "pointer",
@@ -288,13 +288,13 @@ export default function CoachExerciseTagsPage() {
                       <div
                         data-testid={`text-name-${ex.id}`}
                         style={{
-                          color: C.t1, fontFamily: "'DM Sans',sans-serif",
+                          color: C.t1, fontFamily: "var(--font-sans)",
                           fontSize: 14, fontWeight: 700, marginBottom: 2,
                         }}
                       >
                         {ex.name}
                       </div>
-                      <div style={{ color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif", textTransform: "capitalize" }}>
+                      <div style={{ color: C.t4, fontSize: 11, fontFamily: "var(--font-sans)", textTransform: "capitalize" }}>
                         {ex.muscleGroup} · {ex.equipment}
                       </div>
                     </div>
@@ -335,7 +335,7 @@ export default function CoachExerciseTagsPage() {
                             borderRadius: 999,
                             fontSize: 11,
                             fontWeight: 600,
-                            fontFamily: "'DM Sans',sans-serif",
+                            fontFamily: "var(--font-sans)",
                             cursor: "pointer",
                             display: "flex",
                             alignItems: "center",
@@ -363,7 +363,7 @@ export default function CoachExerciseTagsPage() {
                           borderRadius: 8,
                           fontSize: 12,
                           fontWeight: 700,
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                           cursor: "pointer",
                           opacity: saveMutation.isPending ? 0.6 : 1,
                         }}
@@ -381,7 +381,7 @@ export default function CoachExerciseTagsPage() {
                           borderRadius: 8,
                           fontSize: 12,
                           fontWeight: 600,
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                           cursor: "pointer",
                         }}
                       >
@@ -397,7 +397,7 @@ export default function CoachExerciseTagsPage() {
                             color: C.t4,
                             border: "none",
                             fontSize: 11,
-                            fontFamily: "'DM Sans',sans-serif",
+                            fontFamily: "var(--font-sans)",
                             cursor: "pointer",
                             textDecoration: "underline",
                           }}
@@ -416,7 +416,7 @@ export default function CoachExerciseTagsPage() {
                           color: C.t4,
                           border: "none",
                           fontSize: 11,
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                           cursor: "pointer",
                           textDecoration: "underline",
                           padding: 0,

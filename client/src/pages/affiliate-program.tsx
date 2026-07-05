@@ -102,12 +102,12 @@ export default function AffiliateProgramPage() {
         @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap');
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         html{scroll-behavior:smooth;overflow-x:hidden}
-        body{background:#000;color:#fff;font-family:'DM Sans',sans-serif;overflow-x:hidden}
+        body{background:#000;color:#fff;font-family:var(--font-sans);overflow-x:hidden}
         ::-webkit-scrollbar{width:0;height:0}
         a{text-decoration:none;color:inherit}
-        button{cursor:pointer;font-family:'DM Sans',sans-serif;transition:opacity .12s}
+        button{cursor:pointer;font-family:var(--font-sans);transition:opacity .12s}
         button:active{opacity:.7}
-        input,textarea{font-family:'DM Sans',sans-serif;box-sizing:border-box}
+        input,textarea{font-family:var(--font-sans);box-sizing:border-box}
         input::placeholder,textarea::placeholder{color:#222}
         .avt{background:linear-gradient(135deg,#C8FF00 0%,#A0D000 50%,#C8FF00 100%);background-size:200%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;animation:ags 5s ease infinite}
         @keyframes ags{0%,100%{background-position:0%}50%{background-position:100%}}
@@ -142,14 +142,14 @@ export default function AffiliateProgramPage() {
               <div style={{ width: 26, height: 26, borderRadius: 5, background: "#C8FF00", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <Ic d={BOLT} w={13} h={13} col="#000" fill="#000" sw={0} />
               </div>
-              <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 15, fontWeight: 700, letterSpacing: 3 }}>Aithos.Fit</span>
+              <span style={{ fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, letterSpacing: 3 }}>Aithos.Fit</span>
               <span style={{ color: "#282828", fontSize: 11, letterSpacing: 1 }}>AFFILIATE</span>
             </div>
           </div>
           <button
             onClick={() => document.getElementById("aff-apply")?.scrollIntoView({ behavior: "smooth" })}
             className="avb"
-            style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "7px 16px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1 }}
+            style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "7px 16px", color: "#000", fontFamily: "var(--font-display)", fontSize: 13, fontWeight: 700, letterSpacing: 1 }}
           >
             APPLY FREE
           </button>
@@ -160,7 +160,7 @@ export default function AffiliateProgramPage() {
       <section style={{ position: "relative", padding: "100px 28px 80px", textAlign: "center", overflow: "hidden", background: "linear-gradient(180deg,#000,#030200)" }}>
         <div style={{ position: "absolute", top: "40%", left: "50%", transform: "translateX(-50%)", width: 700, height: 300, background: "radial-gradient(ellipse,rgba(200,255,0,0.06),transparent 70%)", pointerEvents: "none" }} />
         <div style={{ position: "relative", zIndex: 1, maxWidth: 680, margin: "0 auto", animation: "afadeUp .7s cubic-bezier(.4,0,.2,1)" }}>
-          <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(48px,10vw,88px)", fontWeight: 700, letterSpacing: -2, lineHeight: 0.88, color: "#fff", marginBottom: 18 }}>
+          <h1 style={{ fontFamily: "var(--font-display)", fontSize: "clamp(48px,10vw,88px)", fontWeight: 700, letterSpacing: -2, lineHeight: 0.88, color: "#fff", marginBottom: 18 }}>
             REFER ONCE.<br /><span className="avt">EARN FOREVER.</span>
           </h1>
           <p style={{ color: "rgba(255,255,255,0.38)", fontSize: "clamp(14px,2vw,17px)", lineHeight: 1.7, maxWidth: 480, margin: "0 auto 30px" }}>
@@ -169,7 +169,7 @@ export default function AffiliateProgramPage() {
           <button
             onClick={() => document.getElementById("aff-apply")?.scrollIntoView({ behavior: "smooth" })}
             className="avb"
-            style={{ background: "#C8FF00", border: "none", borderRadius: 8, padding: "13px 30px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 14, fontWeight: 700, letterSpacing: 1.5, display: "inline-flex", alignItems: "center", gap: 8 }}
+            style={{ background: "#C8FF00", border: "none", borderRadius: 8, padding: "13px 30px", color: "#000", fontFamily: "var(--font-display)", fontSize: 14, fontWeight: 700, letterSpacing: 1.5, display: "inline-flex", alignItems: "center", gap: 8 }}
           >
             <Ic d={BOLT} w={13} h={13} col="#000" fill="#000" sw={0} />
             START EARNING — IT'S FREE
@@ -182,7 +182,7 @@ export default function AffiliateProgramPage() {
         <div className="aff-stats-strip" style={{ maxWidth: 800, margin: "0 auto", display: "flex" }}>
           {[["30%", "Starting commission"], ["40%", "Elite tier rate"], ["$0", "To join"], ["1st", "Monthly payout day"]].map(([v, l], i) => (
             <div key={l} style={{ flex: 1, textAlign: "center", padding: "26px 16px", borderRight: i < 3 ? "1px solid rgba(200,255,0,0.08)" : "none" }}>
-              <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 36, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>{v}</div>
+              <div style={{ fontFamily: "var(--font-display)", fontSize: 36, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>{v}</div>
               <div style={{ color: "rgba(255,255,255,0.26)", fontSize: 12, marginTop: 5, lineHeight: 1.35 }}>{l}</div>
             </div>
           ))}
@@ -195,7 +195,7 @@ export default function AffiliateProgramPage() {
           <Reveal>
             <div style={{ textAlign: "center", marginBottom: 48 }}>
               <div style={{ color: "rgba(255,255,255,0.22)", fontSize: 10, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", marginBottom: 12 }}>How It Works</div>
-              <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(28px,5vw,52px)", fontWeight: 700, letterSpacing: -1, lineHeight: 0.92 }}>
+              <h2 style={{ fontFamily: "var(--font-display)", fontSize: "clamp(28px,5vw,52px)", fontWeight: 700, letterSpacing: -1, lineHeight: 0.92 }}>
                 Four steps from application<br /><span className="avt">to payout.</span>
               </h2>
             </div>
@@ -209,7 +209,7 @@ export default function AffiliateProgramPage() {
             ].map((s, i) => (
               <Reveal key={i} delay={i * 0.06}>
                 <div className="ach" style={{ background: "#080808", border: "1px solid rgba(255,255,255,0.055)", borderRadius: i === 0 ? "12px 3px 3px 3px" : i === 1 ? "3px 12px 3px 3px" : i === 2 ? "3px 3px 3px 12px" : "3px 3px 12px 3px", padding: "26px 24px", height: "100%", position: "relative", overflow: "hidden" }}>
-                  <div style={{ position: "absolute", top: 10, right: 14, fontFamily: "'Rajdhani',sans-serif", fontSize: 52, fontWeight: 700, color: "rgba(255,255,255,0.022)", lineHeight: 1 }}>{s.n}</div>
+                  <div style={{ position: "absolute", top: 10, right: 14, fontFamily: "var(--font-display)", fontSize: 52, fontWeight: 700, color: "rgba(255,255,255,0.022)", lineHeight: 1 }}>{s.n}</div>
                   <div style={{ width: 6, height: 6, borderRadius: 2, background: s.col, boxShadow: `0 0 9px ${s.col}`, marginBottom: 12 }} />
                   <div style={{ color: "#fff", fontSize: 17, fontWeight: 700, marginBottom: 4 }}>{s.title}</div>
                   <div style={{ color: s.col, fontSize: 12, fontWeight: 600, marginBottom: 14 }}>{s.sub}</div>
@@ -234,7 +234,7 @@ export default function AffiliateProgramPage() {
           <Reveal>
             <div style={{ textAlign: "center", marginBottom: 36 }}>
               <div style={{ color: "rgba(255,255,255,0.22)", fontSize: 10, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", marginBottom: 12 }}>Commission Tiers</div>
-              <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(28px,5vw,48px)", fontWeight: 700, letterSpacing: -0.5, lineHeight: 0.95 }}>
+              <h2 style={{ fontFamily: "var(--font-display)", fontSize: "clamp(28px,5vw,48px)", fontWeight: 700, letterSpacing: -0.5, lineHeight: 0.95 }}>
                 The more you refer,<br /><span className="avt">the more you earn.</span>
               </h2>
             </div>
@@ -257,7 +257,7 @@ export default function AffiliateProgramPage() {
                     <div style={{ color: "rgba(255,255,255,0.32)", fontSize: 13, lineHeight: 1.45 }}>{t.desc}</div>
                   </div>
                   <div style={{ textAlign: "right", flexShrink: 0 }}>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, color: t.col, lineHeight: 1 }}>{t.rate}</div>
+                    <div style={{ fontFamily: "var(--font-display)", fontSize: 28, fontWeight: 700, color: t.col, lineHeight: 1 }}>{t.rate}</div>
                     <div style={{ color: "rgba(255,255,255,0.18)", fontSize: 10, marginTop: 1 }}>recurring</div>
                   </div>
                 </div>
@@ -275,7 +275,7 @@ export default function AffiliateProgramPage() {
               <div style={{ height: 1.5, background: "linear-gradient(90deg,transparent,#C8FF00,transparent)" }} />
               <div style={{ padding: "28px" }}>
                 <div style={{ color: "#C8FF00", fontSize: 9.5, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", marginBottom: 8 }}>Earnings Example</div>
-                <h3 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(20px,3.5vw,28px)", fontWeight: 700, color: "#fff", marginBottom: 18, lineHeight: 1 }}>What does 20 referrals look like?</h3>
+                <h3 style={{ fontFamily: "var(--font-display)", fontSize: "clamp(20px,3.5vw,28px)", fontWeight: 700, color: "#fff", marginBottom: 18, lineHeight: 1 }}>What does 20 referrals look like?</h3>
                 <div className="aff-earn-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 14 }}>
                   {[
                     { label: "10 Starter trainers", calc: "10 × $49 × 30%",  mo: "$147",    yr: "$1,764" },
@@ -285,7 +285,7 @@ export default function AffiliateProgramPage() {
                     <div key={e.label} style={{ background: "#0A0A0A", border: "1px solid #181818", borderRadius: 7, padding: "14px 12px" }}>
                       <div style={{ color: "rgba(255,255,255,0.28)", fontSize: 10, marginBottom: 4, lineHeight: 1.3 }}>{e.label}</div>
                       <div style={{ color: "rgba(255,255,255,0.14)", fontSize: 9, marginBottom: 6, fontFamily: "'Courier New',monospace" }}>{e.calc}</div>
-                      <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>{e.mo}<span style={{ color: "rgba(255,255,255,0.18)", fontSize: 10 }}>/mo</span></div>
+                      <div style={{ fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>{e.mo}<span style={{ color: "rgba(255,255,255,0.18)", fontSize: 10 }}>/mo</span></div>
                       <div style={{ color: "rgba(255,255,255,0.25)", fontSize: 10, marginTop: 3 }}>{e.yr}/yr</div>
                     </div>
                   ))}
@@ -296,7 +296,7 @@ export default function AffiliateProgramPage() {
                     <div style={{ color: "rgba(255,255,255,0.2)", fontSize: 11 }}>Upgrade to Gold and earn 5% more — retroactively</div>
                   </div>
                   <div style={{ textAlign: "right" }}>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 32, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>$504</div>
+                    <div style={{ fontFamily: "var(--font-display)", fontSize: 32, fontWeight: 700, color: "#C8FF00", lineHeight: 1 }}>$504</div>
                     <div style={{ color: "rgba(255,255,255,0.28)", fontSize: 11 }}>per month</div>
                   </div>
                 </div>
@@ -311,7 +311,7 @@ export default function AffiliateProgramPage() {
         <div style={{ maxWidth: 560, margin: "0 auto" }}>
           <Reveal>
             <div style={{ textAlign: "center", marginBottom: 36 }}>
-              <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "clamp(30px,5vw,52px)", fontWeight: 700, letterSpacing: -0.5, lineHeight: 0.95, marginBottom: 10 }}>
+              <h2 style={{ fontFamily: "var(--font-display)", fontSize: "clamp(30px,5vw,52px)", fontWeight: 700, letterSpacing: -0.5, lineHeight: 0.95, marginBottom: 10 }}>
                 Join the program.<br /><span className="avt">Start earning today.</span>
               </h2>
               <p style={{ color: "rgba(255,255,255,0.3)", fontSize: 14 }}>Free to join. Stripe payouts on the 1st. Zero minimums.</p>
@@ -324,7 +324,7 @@ export default function AffiliateProgramPage() {
                 {!affDone ? (
                   <>
                     <div style={{ color: "#C8FF00", fontSize: 9.5, fontWeight: 700, letterSpacing: 2.5, textTransform: "uppercase", marginBottom: 5 }}>Create your affiliate account</div>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", lineHeight: 1, marginBottom: 5 }}>Free to join. Paid monthly.</div>
+                    <div style={{ fontFamily: "var(--font-display)", fontSize: 24, fontWeight: 700, color: "#fff", lineHeight: 1, marginBottom: 5 }}>Free to join. Paid monthly.</div>
                     <div style={{ color: "rgba(255,255,255,0.3)", fontSize: 13, marginBottom: 20 }}>Your dashboard, share link, and payout setup are ready the moment you submit.</div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
                       <input
@@ -389,7 +389,7 @@ export default function AffiliateProgramPage() {
                         borderRadius: 7,
                         padding: "13px 0",
                         color: "#000",
-                        fontFamily: "'Rajdhani',sans-serif",
+                        fontFamily: "var(--font-display)",
                         fontSize: 13,
                         fontWeight: 700,
                         letterSpacing: 1.5,
@@ -416,7 +416,7 @@ export default function AffiliateProgramPage() {
                     <div style={{ width: 52, height: 52, borderRadius: "50%", background: "rgba(0,232,122,0.09)", border: "2px solid rgba(0,232,122,0.22)", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
                       <Ic d={CHK} w={22} h={22} col="#00E87A" sw={2.5} />
                     </div>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 24, fontWeight: 700, color: "#fff", marginBottom: 8 }}>You're in.</div>
+                    <div style={{ fontFamily: "var(--font-display)", fontSize: 24, fontWeight: 700, color: "#fff", marginBottom: 8 }}>You're in.</div>
                     <div style={{ color: "rgba(255,255,255,0.36)", fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>
                       Opening your dashboard for <strong style={{ color: "#fff" }}>{affEmail}</strong>…
                     </div>
@@ -424,7 +424,7 @@ export default function AffiliateProgramPage() {
                       data-testid="button-aff-go-to-dashboard"
                       className="avb"
                       onClick={() => { window.location.href = "/affiliate"; }}
-                      style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 24px", color: "#000", fontFamily: "'Rajdhani',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: 1.5 }}
+                      style={{ background: "#C8FF00", border: "none", borderRadius: 7, padding: "12px 24px", color: "#000", fontFamily: "var(--font-display)", fontSize: 13, fontWeight: 700, letterSpacing: 1.5 }}
                     >
                       OPEN DASHBOARD
                     </button>
@@ -443,7 +443,7 @@ export default function AffiliateProgramPage() {
             <div style={{ width: 20, height: 20, borderRadius: 4, background: "#C8FF00", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Ic d={BOLT} w={10} h={10} col="#000" fill="#000" sw={0} />
             </div>
-            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 12, fontWeight: 700, letterSpacing: 3 }}>Aithos AI</span>
+            <span style={{ fontFamily: "var(--font-display)", fontSize: 12, fontWeight: 700, letterSpacing: 3 }}>Aithos AI</span>
           </div>
           <div style={{ color: "rgba(255,255,255,0.14)", fontSize: 12 }}>© 2026 Aithos AI. All rights reserved.</div>
         </div>

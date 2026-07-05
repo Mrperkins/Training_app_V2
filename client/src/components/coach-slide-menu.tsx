@@ -96,7 +96,7 @@ export function CoachDesktopSidebar() {
             <Ic n="bolt" sz={14} col="#000" />
           </div>
           <div style={{ display: "flex", flexDirection: "column", lineHeight: 1 }}>
-            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithos.Fit</span>
+            <span style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithos.Fit</span>
             <span style={{ color: C.t4, fontSize: 8, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", marginTop: 2 }}>Coach</span>
           </div>
         </div>
@@ -130,7 +130,7 @@ export function CoachDesktopSidebar() {
                     }}>
                       <Ic n={item.icon} sz={12} col={item.color || C.t3} />
                     </div>
-                    <span style={{ color: active ? C.t1 : C.t2, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</span>
+                    <span style={{ color: active ? C.t1 : C.t2, fontSize: 13, fontWeight: 500, fontFamily: "var(--font-sans)" }}>{item.label}</span>
                   </button>
                 );
               })}
@@ -145,7 +145,7 @@ export function CoachDesktopSidebar() {
           padding: "9px 8px", borderRadius: 6, textDecoration: "none",
         }}>
           <Ic n="logout" sz={13} col={C.t4} />
-          <span style={{ color: C.t3, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>Sign out</span>
+          <span style={{ color: C.t3, fontSize: 13, fontWeight: 500, fontFamily: "var(--font-sans)" }}>Sign out</span>
         </a>
       </div>
     </aside>
@@ -198,7 +198,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
               <Ic n="bolt" sz={14} col="#000" />
             </div>
             <div style={{ display: "flex", flexDirection: "column", lineHeight: 1 }}>
-              <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithos.Fit</span>
+              <span style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithos.Fit</span>
               <span style={{ color: C.t4, fontSize: 8, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", marginTop: 2 }}>Coach</span>
             </div>
           </div>
@@ -239,7 +239,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
                       }}>
                         <Ic n={item.icon} sz={12} col={item.color || C.t3} />
                       </div>
-                      <span style={{ color: active ? C.t1 : C.t2, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</span>
+                      <span style={{ color: active ? C.t1 : C.t2, fontSize: 13, fontWeight: 500, fontFamily: "var(--font-sans)" }}>{item.label}</span>
                     </button>
                   );
                 })}
@@ -254,7 +254,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
             padding: "10px 8px", borderRadius: 6, textDecoration: "none",
           }}>
             <Ic n="logout" sz={13} col={C.t4} />
-            <span style={{ color: C.t3, fontSize: 13, fontWeight: 500, fontFamily: "'DM Sans',sans-serif" }}>Sign out</span>
+            <span style={{ color: C.t3, fontSize: 13, fontWeight: 500, fontFamily: "var(--font-sans)" }}>Sign out</span>
           </a>
         </div>
       </div>

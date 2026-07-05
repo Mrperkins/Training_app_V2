@@ -183,7 +183,7 @@ function DerivedTile({ card }: { card: DerivedCard }) {
             {card.label}
           </div>
           <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 2 }}>
-            <div data-testid={`text-derived-value-${card.key}`} style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, color: C.t1, fontWeight: 700 }}>
+            <div data-testid={`text-derived-value-${card.key}`} style={{ fontFamily: "var(--font-display)", fontSize: 28, color: C.t1, fontWeight: 700 }}>
               {card.value != null ? fmtNum(card.value) : "—"}
             </div>
             <div style={{ fontSize: 11, color: C.t3 }}>{card.unit}</div>
@@ -222,7 +222,7 @@ function CardTile({ card }: { card: TrajectoryCard }) {
             {card.label}
           </div>
           <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 2 }}>
-            <div data-testid={`text-value-${card.key}`} style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, color: C.t1, fontWeight: 700 }}>
+            <div data-testid={`text-value-${card.key}`} style={{ fontFamily: "var(--font-display)", fontSize: 28, color: C.t1, fontWeight: 700 }}>
               {card.latest ? fmtNum(card.latest.value) : "—"}
             </div>
             <div style={{ fontSize: 11, color: C.t3 }}>{card.unit}</div>
@@ -420,7 +420,7 @@ export default function HealthspanPage() {
           <ArrowLeft size={20} />
         </button>
         <HeartPulse size={20} color={TEAL} />
-        <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, letterSpacing: 0.5, color: C.t1 }}>
+        <div style={{ fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 0.5, color: C.t1 }}>
           HEALTHSPAN
         </div>
       </div>
@@ -440,7 +440,7 @@ export default function HealthspanPage() {
           ) : (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 6 }}>
               <div data-testid="text-composite-status" style={{
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 28, color: compColor, fontWeight: 700,
+                fontFamily: "var(--font-display)", fontSize: 28, color: compColor, fontWeight: 700,
               }}>
                 {statusLabel(composite)}
               </div>

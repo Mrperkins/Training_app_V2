@@ -86,7 +86,7 @@ const ctaStyle = {
   color: C.ink,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase" as const,
@@ -104,7 +104,7 @@ const ghostStyle = {
   color: C.t2,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontWeight: 600,
   fontSize: 12,
   display: "inline-flex",
@@ -135,9 +135,9 @@ function KpiCard({
       {isLarge ? (
         <Num size={22}>{value}</Num>
       ) : (
-        <div style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 700 }}>{value}</div>
+        <div style={{ color: C.t1, fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 700 }}>{value}</div>
       )}
-      <div style={{ color: C.t4, fontSize: 10, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>{sub}</div>
+      <div style={{ color: C.t4, fontSize: 10, marginTop: 4, fontFamily: "var(--font-sans)" }}>{sub}</div>
     </div>
   );
 }
@@ -308,7 +308,7 @@ export default function CoachProfilePage() {
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontSize: 22,
                 fontWeight: 700,
                 color: C.t1,
@@ -321,7 +321,7 @@ export default function CoachProfilePage() {
               {profileLoading ? <Skeleton className="h-6 w-40" /> : (profile?.businessName || "Your Business")}
             </h1>
             <p
-              style={{ fontSize: 11, color: C.t4, fontFamily: "'DM Sans',sans-serif", marginTop: 2,
+              style={{ fontSize: 11, color: C.t4, fontFamily: "var(--font-sans)", marginTop: 2,
                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
               data-testid="text-coach-name"
             >
@@ -336,7 +336,7 @@ export default function CoachProfilePage() {
                   color: planAccent,
                   border: `1px solid ${tint(planAccent, 30)}`,
                   fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
                 data-testid="badge-plan-tier"
               >
@@ -345,7 +345,7 @@ export default function CoachProfilePage() {
               </div>
               {memberSince && (
                 <span
-                  style={{ fontSize: 10, color: C.t5, fontFamily: "'DM Sans',sans-serif" }}
+                  style={{ fontSize: 10, color: C.t5, fontFamily: "var(--font-sans)" }}
                   data-testid="text-member-since"
                 >
                   Member since {memberSince}
@@ -437,10 +437,10 @@ export default function CoachProfilePage() {
         }} />
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
           <div>
-            <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "var(--font-sans)" }}>
               Revenue trend
             </div>
-            <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "var(--font-sans)" }}>
               Last 6 months · tap for full breakdown
             </div>
           </div>
@@ -498,7 +498,7 @@ export default function CoachProfilePage() {
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 2 }}>
               <span
-                style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}
+                style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "var(--font-sans)" }}
                 data-testid="text-current-plan"
               >
                 {tierLabel(planTier)} plan
@@ -511,7 +511,7 @@ export default function CoachProfilePage() {
                   color: billingStatusColor,
                   border: `1px solid ${tint(billingStatusColor, 30)}`,
                   fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
                 data-testid="badge-billing-status"
               >
@@ -519,7 +519,7 @@ export default function CoachProfilePage() {
               </span>
             </div>
             <div
-              style={{ fontSize: 11, color: C.t4, fontFamily: "'DM Sans',sans-serif", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
+              style={{ fontSize: 11, color: C.t4, fontFamily: "var(--font-sans)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}
               data-testid="text-plan-capacity"
             >
               <span>
@@ -579,10 +579,10 @@ export default function CoachProfilePage() {
                 <item.icon style={{ width: 20, height: 20, color: item.color, strokeWidth: 1.6 }} />
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ color: C.t1, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>
+                <div style={{ color: C.t1, fontSize: 13, fontWeight: 600, fontFamily: "var(--font-sans)" }}>
                   {item.label}
                 </div>
-                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif", marginTop: 2 }}>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "var(--font-sans)", marginTop: 2 }}>
                   {item.desc}
                 </div>
               </div>
@@ -602,32 +602,32 @@ export default function CoachProfilePage() {
         <div style={{ ...cardStyle, padding: 16 }} data-testid="card-account">
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
-              <span style={{ color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>Name</span>
+              <span style={{ color: C.t4, fontFamily: "var(--font-sans)" }}>Name</span>
               <span
-                style={{ color: C.t1, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}
+                style={{ color: C.t1, fontWeight: 600, fontFamily: "var(--font-sans)" }}
                 data-testid="text-account-name"
               >
                 {user?.firstName ? `${user.firstName}${user.lastName ? " " + user.lastName : ""}` : "—"}
               </span>
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, gap: 8 }}>
-              <span style={{ color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>Email</span>
+              <span style={{ color: C.t4, fontFamily: "var(--font-sans)" }}>Email</span>
               <span
-                style={{ color: C.t1, fontWeight: 600, fontFamily: "'DM Sans',sans-serif", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                style={{ color: C.t1, fontWeight: 600, fontFamily: "var(--font-sans)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                 data-testid="text-account-email"
               >
                 {user?.email || "—"}
               </span>
             </div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
-              <span style={{ color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>Role</span>
+              <span style={{ color: C.t4, fontFamily: "var(--font-sans)" }}>Role</span>
               <span
                 style={{
                   display: "inline-flex", alignItems: "center",
                   padding: "2px 6px", borderRadius: 4,
                   border: `1px solid ${C.seam}`, color: C.t2,
                   fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
                 data-testid="badge-account-role"
               >

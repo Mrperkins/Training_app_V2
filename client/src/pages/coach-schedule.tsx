@@ -129,7 +129,7 @@ function ConflictBanner({ payload }: { payload: ConflictPayload }) {
     >
       <span
         style={{
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontWeight: 700,
           fontSize: 12,
           letterSpacing: "0.12em",
@@ -362,7 +362,7 @@ export default function CoachSchedulePage() {
 
   return (
     <div
-      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "var(--font-sans)" }}
       data-testid="page-coach-schedule"
     >
       <div className="max-w-lg mx-auto px-4 pt-6 pb-24" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -372,7 +372,7 @@ export default function CoachSchedulePage() {
             <Label>SCHEDULE</Label>
             <h1
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 36,
                 lineHeight: 0.95,
@@ -415,7 +415,7 @@ export default function CoachSchedulePage() {
                 border: "none",
                 borderRadius: 8,
                 padding: "10px 14px",
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 12,
                 letterSpacing: "0.06em",
@@ -457,7 +457,7 @@ export default function CoachSchedulePage() {
                   border: "none",
                   background: active ? C.volt : "transparent",
                   color: active ? C.ink : C.t3,
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 12,
                   letterSpacing: "0.1em",
@@ -488,7 +488,7 @@ export default function CoachSchedulePage() {
             style={{
               ...navBtnStyle(),
               padding: "8px 14px",
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 13,
               letterSpacing: "0.1em",
@@ -642,7 +642,7 @@ function DayPanel({
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
         <h2
           style={{
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontWeight: 700,
             fontSize: 18,
             color: C.t1,
@@ -667,7 +667,7 @@ function DayPanel({
             letterSpacing: "0.1em",
             textTransform: "uppercase",
             cursor: "pointer",
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >
           + Add
@@ -739,7 +739,7 @@ function DayBusyStrip({
           gap: 8,
           fontSize: 11,
           color: C.t4,
-          fontFamily: "'DM Sans',sans-serif",
+          fontFamily: "var(--font-sans)",
         }}
       >
         <span
@@ -805,7 +805,7 @@ function DayBusyStrip({
             letterSpacing: "0.16em",
             textTransform: "uppercase",
             color: C.t5,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >
           Busy Times
@@ -818,7 +818,7 @@ function DayBusyStrip({
             letterSpacing: "0.14em",
             textTransform: "uppercase",
             color: C.t4,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >
           {busy.length} booked
@@ -897,7 +897,7 @@ function DayBusyStrip({
                 top: 0,
                 fontSize: 9,
                 color: C.t5,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 letterSpacing: "0.04em",
               }}
             >
@@ -931,7 +931,7 @@ function DayBusyStrip({
                 textAlign: "left",
                 color: C.t3,
                 fontSize: 11,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >
               <span
@@ -986,7 +986,7 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <span
           style={{
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontWeight: 700,
             fontSize: 16,
             color: C.t1,
@@ -1010,7 +1010,7 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
           border: "none",
           borderRadius: 8,
           padding: "10px 18px",
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontWeight: 700,
           fontSize: 12,
           letterSpacing: "0.08em",
@@ -1102,7 +1102,7 @@ function AerobicOverviewCard() {
               letterSpacing: "0.14em",
               textTransform: "uppercase",
               fontWeight: 700,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
             data-testid="text-aerobic-overview-heading"
           >
@@ -1153,7 +1153,7 @@ function AerobicClientRowView({ row, floor, ceil }: {
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           <span
             style={{
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               fontSize: 13,
               fontWeight: 600,
               color: C.t1,
@@ -1452,7 +1452,7 @@ function SessionDetailModal({
             <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
               <span
                 style={{
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 17,
                   color: C.t1,
@@ -1473,7 +1473,7 @@ function SessionDetailModal({
                   fontWeight: 700,
                   letterSpacing: "0.14em",
                   textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   alignSelf: "flex-start",
                 }}
                 data-testid="text-detail-status"
@@ -1518,7 +1518,7 @@ function SessionDetailModal({
               color: C.t1,
               fontSize: 13,
               fontWeight: 600,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               flex: 1,
             }}
             data-testid="text-detail-athlete"
@@ -1529,7 +1529,7 @@ function SessionDetailModal({
             style={{
               fontSize: 10,
               color: C.sapphire,
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -1622,7 +1622,7 @@ function SessionDetailModal({
                   style={{
                     fontSize: 10, fontWeight: 700, letterSpacing: "0.16em",
                     color: C.amber, textTransform: "uppercase",
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}
                 >
                   Reschedule Requested
@@ -1632,7 +1632,7 @@ function SessionDetailModal({
                 <span
                   style={{
                     fontSize: 13, color: C.t1, fontWeight: 600, lineHeight: 1.45,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}
                   data-testid="text-reschedule-proposed"
                 >
@@ -1665,7 +1665,7 @@ function SessionDetailModal({
                     color: C.t2,
                     borderRadius: 8,
                     padding: "9px 14px",
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontWeight: 700,
                     fontSize: 12,
                     letterSpacing: "0.08em",
@@ -1688,7 +1688,7 @@ function SessionDetailModal({
                     color: C.ink,
                     borderRadius: 8,
                     padding: "9px 14px",
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontWeight: 700,
                     fontSize: 12,
                     letterSpacing: "0.08em",
@@ -1721,7 +1721,7 @@ function SessionDetailModal({
                   border: "none",
                   color: C.sapphire,
                   fontSize: 11,
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   letterSpacing: "0.08em",
                   textTransform: "uppercase",
@@ -1752,7 +1752,7 @@ function SessionDetailModal({
                   color: C.t1,
                   padding: "10px 12px",
                   fontSize: 13,
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   resize: "vertical",
                   lineHeight: 1.45,
                   outline: "none",
@@ -1994,7 +1994,7 @@ function primaryLinkStyle(color: string) {
     border: `1px solid ${tint(color, 30)}`,
     fontSize: 13,
     fontWeight: 600,
-    fontFamily: "'DM Sans',sans-serif",
+    fontFamily: "var(--font-sans)",
     textDecoration: "none",
   } as const;
 }
@@ -2007,7 +2007,7 @@ function editInputStyle(): React.CSSProperties {
     color: C.t1,
     padding: "10px 12px",
     fontSize: 13,
-    fontFamily: "'DM Sans',sans-serif",
+    fontFamily: "var(--font-sans)",
     width: "100%",
     outline: "none",
   };
@@ -2021,7 +2021,7 @@ function secondaryBtnStyle(color: string) {
     background: tint(color, 10),
     color: color,
     border: `1px solid ${tint(color, 28)}`,
-    fontFamily: "'Rajdhani',sans-serif",
+    fontFamily: "var(--font-display)",
     fontWeight: 700,
     fontSize: 12,
     letterSpacing: "0.08em",
@@ -2156,7 +2156,7 @@ function CreateEventModal({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
           <h2
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 20,
               color: C.t1,
@@ -2204,7 +2204,7 @@ function CreateEventModal({
                             background: active ? tint(v.color, 14) : C.ink3,
                             border: active ? `1px solid ${v.color}` : `1px solid ${C.seam}`,
                             color: active ? v.color : C.t2,
-                            fontFamily: "'Rajdhani',sans-serif",
+                            fontFamily: "var(--font-display)",
                             fontWeight: 700,
                             fontSize: 12,
                             letterSpacing: "0.04em",
@@ -2363,7 +2363,7 @@ function CreateEventModal({
                 border: "none",
                 borderRadius: 10,
                 padding: "12px 18px",
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 14,
                 letterSpacing: "0.08em",
@@ -2398,7 +2398,7 @@ function formLabelStyle() {
     letterSpacing: "0.16em",
     textTransform: "uppercase" as const,
     color: C.t4,
-    fontFamily: "'DM Sans',sans-serif",
+    fontFamily: "var(--font-sans)",
   };
 }
 
@@ -2543,7 +2543,7 @@ function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
           <div>
             <Label color={C.volt}>Schedule Settings</Label>
             <h2 style={{
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontFamily: "var(--font-display)", fontWeight: 700,
               fontSize: 22, color: C.t1, marginTop: 2, letterSpacing: "0.02em",
             }}>
               YOUR AVAILABILITY
@@ -2583,7 +2583,7 @@ function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
                   >
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                       <span style={{
-                        fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                        fontFamily: "var(--font-display)", fontWeight: 700,
                         fontSize: 13, letterSpacing: "0.08em",
                         color: dayWins.length > 0 ? C.t1 : C.t4,
                         textTransform: "uppercase",
@@ -2599,7 +2599,7 @@ function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
                           color: C.volt, borderRadius: 6, padding: "3px 8px",
                           fontSize: 10, fontWeight: 700, letterSpacing: "0.08em",
                           textTransform: "uppercase", cursor: "pointer",
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                         }}
                       >
                         + Add
@@ -2716,7 +2716,7 @@ function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
                 width: "100%", padding: "12px 0", borderRadius: 8, border: "none",
                 background: isSaving ? C.ink4 : C.volt,
                 color: isSaving ? C.t4 : C.ink,
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+                fontFamily: "var(--font-display)", fontWeight: 700,
                 fontSize: 14, letterSpacing: "0.06em", textTransform: "uppercase",
                 cursor: isSaving ? "not-allowed" : "pointer",
                 display: "flex", alignItems: "center", justifyContent: "center", gap: 8,

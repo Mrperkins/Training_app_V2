@@ -7,11 +7,11 @@ const labelStyle: React.CSSProperties = {
   textTransform: "uppercase",
   color: C.t4,
   fontWeight: 700,
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
 };
 
 const heading: React.CSSProperties = {
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   textTransform: "uppercase",
   letterSpacing: "0.02em",

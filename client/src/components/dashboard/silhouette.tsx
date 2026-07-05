@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export type SilType = "bench" | "row" | "squat" | "pullup" | "ohp";
 
 const PALETTE = {
-  volt: "#C8FF00",
+  volt: "var(--volt)",
   green: "#30D158",
   blue: "#0A84FF",
   orange: "#FF9F0A",
@@ -27,17 +27,17 @@ const CONFIGS: Record<SilType, { grad: [string, string, string]; accent: string;
     grad: ["#1a1500", "#2a2000", "#0d0d00"],
     accent: PALETTE.volt,
     svg: (
-      <g fill="none" stroke="rgba(200,255,0,0.18)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="30" y="115" width="140" height="10" rx="4" fill="rgba(200,255,0,0.08)" stroke="rgba(200,255,0,0.15)" />
-        <rect x="35" y="125" width="6" height="25" rx="3" fill="rgba(200,255,0,0.08)" />
-        <rect x="159" y="125" width="6" height="25" rx="3" fill="rgba(200,255,0,0.08)" />
-        <ellipse cx="100" cy="110" rx="12" ry="12" fill="rgba(200,255,0,0.12)" stroke="rgba(200,255,0,0.25)" />
+      <g fill="none" stroke="color-mix(in srgb, var(--volt) 18%, transparent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="30" y="115" width="140" height="10" rx="4" fill="color-mix(in srgb, var(--volt) 8%, transparent)" stroke="color-mix(in srgb, var(--volt) 15%, transparent)" />
+        <rect x="35" y="125" width="6" height="25" rx="3" fill="color-mix(in srgb, var(--volt) 8%, transparent)" />
+        <rect x="159" y="125" width="6" height="25" rx="3" fill="color-mix(in srgb, var(--volt) 8%, transparent)" />
+        <ellipse cx="100" cy="110" rx="12" ry="12" fill="color-mix(in srgb, var(--volt) 12%, transparent)" stroke="color-mix(in srgb, var(--volt) 25%, transparent)" />
         <line x1="100" y1="122" x2="100" y2="158" strokeWidth="3" />
         <line x1="100" y1="135" x2="68" y2="90" strokeWidth="3" />
         <line x1="100" y1="135" x2="132" y2="90" strokeWidth="3" />
-        <line x1="50" y1="88" x2="150" y2="88" strokeWidth="4" stroke="rgba(200,255,0,0.3)" />
-        <rect x="48" y="80" width="8" height="16" rx="2" fill="rgba(200,255,0,0.2)" />
-        <rect x="144" y="80" width="8" height="16" rx="2" fill="rgba(200,255,0,0.2)" />
+        <line x1="50" y1="88" x2="150" y2="88" strokeWidth="4" stroke="color-mix(in srgb, var(--volt) 30%, transparent)" />
+        <rect x="48" y="80" width="8" height="16" rx="2" fill="color-mix(in srgb, var(--volt) 20%, transparent)" />
+        <rect x="144" y="80" width="8" height="16" rx="2" fill="color-mix(in srgb, var(--volt) 20%, transparent)" />
         <line x1="100" y1="158" x2="82" y2="175" strokeWidth="3" />
         <line x1="100" y1="158" x2="118" y2="175" strokeWidth="3" />
         <line x1="82" y1="175" x2="78" y2="195" strokeWidth="2.5" />

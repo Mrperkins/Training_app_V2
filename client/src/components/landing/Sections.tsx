@@ -15,7 +15,7 @@ import { ProgressScreen, WorkoutScreen, TrainerScreen } from "./PhoneScreens";
 import { PhoneFrame } from "./PhoneFrame";
 
 const display: CSSProperties = {
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   textTransform: "uppercase",
   letterSpacing: "-0.01em",
@@ -26,7 +26,7 @@ const ctaPrimaryStyle: CSSProperties = {
   color: C.ink,
   borderRadius: 8,
   padding: "12px 20px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -44,7 +44,7 @@ const ctaGhostStyle: CSSProperties = {
   color: C.t2,
   borderRadius: 8,
   padding: "11px 18px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -969,7 +969,7 @@ export function AffiliateSection() {
                     borderRadius: 8,
                     padding: 10,
                     fontSize: 14,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     resize: "vertical",
                   }}
                 />

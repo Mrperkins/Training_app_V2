@@ -137,7 +137,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
                   <Icon style={{ width: 13, height: 13, color: meta.color, strokeWidth: 1.6 }} />
                   <span
                     style={{
-                      fontFamily: "'Rajdhani',sans-serif",
+                      fontFamily: "var(--font-display)",
                       fontWeight: 700,
                       fontSize: 14,
                       color: C.t1,
@@ -170,7 +170,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
                 fontWeight: 700,
                 letterSpacing: "0.16em",
                 textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >
               PAID
@@ -187,7 +187,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
               fontWeight: 700,
               letterSpacing: "0.16em",
               textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {statusLabel}
@@ -248,7 +248,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
               <span style={{
                 fontSize: 9, fontWeight: 700, letterSpacing: "0.14em",
                 color: C.sapphire, textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}>
                 {recapExpanded ? "Hide Recap" : "View Coach Recap"}
               </span>
@@ -260,7 +260,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
               data-testid={`text-athlete-recap-${session.id}`}
               style={{
                 fontSize: 12, color: C.t2, lineHeight: 1.55,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 padding: "0 12px 12px",
               }}
             >
@@ -288,7 +288,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
             border: "none",
             fontSize: 12,
             fontWeight: 700,
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             letterSpacing: "0.06em",
             textTransform: "uppercase",
             cursor: payMutation.isPending ? "not-allowed" : "pointer",
@@ -322,7 +322,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
             border: `1px solid ${tint(C.sapphire, 30)}`,
             fontSize: 12,
             fontWeight: 600,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             textDecoration: "none",
           }}
           onClick={(e) => e.stopPropagation()}
@@ -350,7 +350,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
             border: `1px solid ${tint(C.orchid, 30)}`,
             fontSize: 12,
             fontWeight: 600,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             textDecoration: "none",
           }}
           onClick={(e) => e.stopPropagation()}
@@ -381,7 +381,7 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
               color: C.crimson,
               fontSize: 10,
               fontWeight: 700,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               letterSpacing: "0.08em",
               textTransform: "uppercase",
               cursor: isCancelling ? "not-allowed" : "pointer",
@@ -449,7 +449,7 @@ export default function SessionsPage() {
           border: "none",
           background: active ? C.volt : "transparent",
           color: active ? C.ink : C.t3,
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontWeight: 700,
           fontSize: 12,
           letterSpacing: "0.1em",
@@ -482,7 +482,7 @@ export default function SessionsPage() {
 
   return (
     <div
-      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "var(--font-sans)" }}
       data-testid="page-sessions"
     >
       <div className="max-w-lg mx-auto px-4 pt-6 pb-24" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -492,7 +492,7 @@ export default function SessionsPage() {
             <Label>MY SESSIONS</Label>
             <h1
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 36,
                 lineHeight: 0.95,
@@ -514,7 +514,7 @@ export default function SessionsPage() {
               border: "none",
               borderRadius: 8,
               padding: "10px 14px",
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 12,
               letterSpacing: "0.06em",
@@ -584,7 +584,7 @@ export default function SessionsPage() {
                   border: `1px solid ${C.seam}`,
                   background: "transparent",
                   color: C.t2,
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 12,
                   letterSpacing: "0.06em",

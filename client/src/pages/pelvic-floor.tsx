@@ -186,7 +186,7 @@ function StepSelector({
         >–</button>
         <div style={{
           flex: 1, textAlign: "center", fontSize: 22, fontWeight: 700,
-          color: C.t1, fontFamily: "'Rajdhani', sans-serif",
+          color: C.t1, fontFamily: "var(--font-display)",
         }} data-testid={`${testid}-value`}>
           {value}
           <span style={{ fontSize: 12, color: C.t4, marginLeft: 4 }}>{unit}</span>
@@ -315,7 +315,7 @@ export default function PelvicFloor() {
   } as const;
 
   const titleStyle = {
-    fontFamily: "'Bebas Neue','Anton',sans-serif",
+    fontFamily: "var(--font-display)",
     fontSize: 32,
     lineHeight: 0.95,
     letterSpacing: 1.2,

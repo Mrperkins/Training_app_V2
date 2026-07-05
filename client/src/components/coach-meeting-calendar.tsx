@@ -150,7 +150,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
             <Label>MY SCHEDULE</Label>
             <h1
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 36,
                 lineHeight: 0.95,
@@ -172,7 +172,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
               border: "none",
               borderRadius: 8,
               padding: "10px 14px",
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 12,
               letterSpacing: "0.06em",
@@ -215,7 +215,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
                   border: "none",
                   background: active ? C.volt : "transparent",
                   color: active ? C.ink : C.t3,
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 12,
                   letterSpacing: "0.1em",
@@ -242,7 +242,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
             </button>
             <div
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 18,
                 color: C.t1,
@@ -290,7 +290,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <h2
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 18,
                 color: C.t1,
@@ -355,7 +355,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
               <Calendar style={{ width: 24, height: 24, color: C.volt, strokeWidth: 1.6 }} />
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <p style={{ fontSize: 14, fontWeight: 700, color: C.t2, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.02em" }}>
+              <p style={{ fontSize: 14, fontWeight: 700, color: C.t2, fontFamily: "var(--font-display)", letterSpacing: "0.02em" }}>
                 YOUR CALENDAR IS CLEAR
               </p>
               <p style={{ fontSize: 12, color: C.t5, lineHeight: 1.5 }}>
@@ -373,7 +373,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
                 background: C.volt,
                 color: C.ink,
                 border: "none",
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 12,
                 letterSpacing: "0.06em",
@@ -406,7 +406,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
   }
   return (
     <div
-      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+      style={{ background: C.ink, minHeight: "100vh", color: C.t1, fontFamily: "var(--font-sans)" }}
       data-testid="page-athlete-schedule"
     >
       <div className="max-w-lg mx-auto px-4 pt-6 pb-24" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -552,7 +552,7 @@ function SessionDetailModal({
               )}
               <span
                 style={{
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 16,
                   color: C.t1,
@@ -583,7 +583,7 @@ function SessionDetailModal({
                   fontWeight: 700,
                   letterSpacing: "0.16em",
                   textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >
                 PAID
@@ -600,7 +600,7 @@ function SessionDetailModal({
                 fontWeight: 700,
                 letterSpacing: "0.16em",
                 textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >
               {statusLabel}
@@ -634,7 +634,7 @@ function SessionDetailModal({
             gap: 4,
           }}
         >
-          <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+          <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "var(--font-sans)" }}>
             WHEN
           </span>
           <span style={{ fontSize: 14, color: C.t1 }} data-testid="text-detail-when">
@@ -662,7 +662,7 @@ function SessionDetailModal({
             }}
             data-testid="block-detail-location"
           >
-            <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+            <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "var(--font-sans)" }}>
               WHERE
             </span>
             <span style={{ fontSize: 14, color: C.t1 }}>{session.location}</span>
@@ -682,7 +682,7 @@ function SessionDetailModal({
               gap: 4,
             }}
           >
-            <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+            <span style={{ fontSize: 10, color: C.t5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "var(--font-sans)" }}>
               YOUR NOTE
             </span>
             <p style={{ fontSize: 13, color: C.t2, fontStyle: "italic", lineHeight: 1.45, margin: 0 }} data-testid="text-detail-note">
@@ -723,7 +723,7 @@ function SessionDetailModal({
                 <span style={{
                   fontSize: 10, fontWeight: 700, letterSpacing: "0.14em",
                   color: C.sapphire, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}>
                   {recapExpanded ? "Hide Coach Recap" : "View Coach Recap"}
                 </span>
@@ -735,7 +735,7 @@ function SessionDetailModal({
                 data-testid="text-detail-recap"
                 style={{
                   fontSize: 12, color: C.t2, lineHeight: 1.55,
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   padding: "0 12px 12px",
                   margin: 0,
                 }}
@@ -763,7 +763,7 @@ function SessionDetailModal({
               background: C.volt,
               color: C.ink,
               border: "none",
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 13,
               letterSpacing: "0.06em",
@@ -841,7 +841,7 @@ function SessionDetailModal({
                 style={{
                   fontSize: 10, fontWeight: 700, letterSpacing: "0.14em",
                   color: C.amber, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >
                 Reschedule Pending
@@ -871,7 +871,7 @@ function SessionDetailModal({
                 fontWeight: 700,
                 letterSpacing: "0.08em",
                 textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 cursor: withdrawRescheduleMutation.isPending ? "not-allowed" : "pointer",
                 opacity: withdrawRescheduleMutation.isPending ? 0.6 : 1,
               }}
@@ -904,7 +904,7 @@ function SessionDetailModal({
               border: `1px solid ${tint(C.amber, 30)}`,
               background: tint(C.amber, 10),
               color: C.amber,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               fontWeight: 700,
               fontSize: 11,
               letterSpacing: "0.08em",
@@ -931,7 +931,7 @@ function SessionDetailModal({
               gap: 10,
             }}
           >
-            <span style={{ fontSize: 10, color: C.amber, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+            <span style={{ fontSize: 10, color: C.amber, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 700, fontFamily: "var(--font-sans)" }}>
               Propose a new time
             </span>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -979,7 +979,7 @@ function SessionDetailModal({
                   color: C.t3,
                   borderRadius: 8,
                   padding: "9px 14px",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   fontWeight: 700,
                   fontSize: 11,
                   letterSpacing: "0.08em",
@@ -1017,7 +1017,7 @@ function SessionDetailModal({
                   color: C.ink,
                   borderRadius: 8,
                   padding: "9px 14px",
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 12,
                   letterSpacing: "0.08em",
@@ -1053,7 +1053,7 @@ function SessionDetailModal({
               border: `1px solid ${tint(C.crimson, 30)}`,
               background: tint(C.crimson, 10),
               color: C.crimson,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               fontWeight: 700,
               fontSize: 11,
               letterSpacing: "0.08em",
@@ -1083,7 +1083,7 @@ function rescheduleInputStyle(): React.CSSProperties {
     color: C.t1,
     padding: "9px 11px",
     fontSize: 13,
-    fontFamily: "'DM Sans',sans-serif",
+    fontFamily: "var(--font-sans)",
     width: "100%",
     outline: "none",
   };
@@ -1102,7 +1102,7 @@ function primaryLinkStyle(color: string): React.CSSProperties {
     border: `1px solid ${tint(color, 30)}`,
     fontSize: 13,
     fontWeight: 600,
-    fontFamily: "'DM Sans',sans-serif",
+    fontFamily: "var(--font-sans)",
     textDecoration: "none",
   };
 }

@@ -69,7 +69,7 @@ function HeroKpi({
       }}
       data-testid={testId}
     >
-      <div style={{ fontFamily: "'Bebas Neue','Rajdhani',sans-serif", fontSize: 22, color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{val}</div>
+      <div style={{ fontFamily: "var(--font-display)", fontSize: 22, color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{val}</div>
       <div
         style={{
           fontSize: 9,
@@ -288,7 +288,7 @@ function ExerciseGif({
             borderRadius: 7, padding: "3px 7px",
             fontSize: 9, fontWeight: 700, color: C.t3,
             textTransform: "uppercase", letterSpacing: 0.8,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >Reference</div>
       </div>
@@ -333,7 +333,7 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
           padding: "8px 12px", background: "transparent",
           border: `1px solid ${C.seam}`, borderRadius: 10,
           color: C.t2, cursor: "pointer",
-          fontSize: 12, fontWeight: 600, fontFamily: "'DM Sans',sans-serif",
+          fontSize: 12, fontWeight: 600, fontFamily: "var(--font-sans)",
         }}
       >
         <Ic n="activity" sz={12} col={C.t3} />
@@ -355,7 +355,7 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
     return (
       <div data-testid={`history-empty-${exerciseId}`}>
         <Label style={{ marginBottom: 6 }}>Recent Sets</Label>
-        <div style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>
+        <div style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)" }}>
           No logged sets yet
         </div>
       </div>
@@ -374,7 +374,7 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
               display: "flex", alignItems: "center", gap: 14,
               padding: "8px 0",
               borderBottom: i < arr.length - 1 ? `1px solid ${C.seam}` : "none",
-              fontSize: 12, color: C.t3, fontFamily: "'DM Sans',sans-serif",
+              fontSize: 12, color: C.t3, fontFamily: "var(--font-sans)",
               fontVariantNumeric: "tabular-nums",
             }}
           >
@@ -447,7 +447,7 @@ function ExerciseCard({
             borderRadius: 7, padding: "3px 7px",
             fontSize: 9, fontWeight: 700, color: C.t2,
             textTransform: "uppercase", letterSpacing: 0.8,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >{ex.equipment}</div>
         {/* favourite */}
@@ -489,7 +489,7 @@ function ExerciseCard({
               borderRadius: 6, padding: "3px 6px",
               fontSize: 8, fontWeight: 800,
               textTransform: "uppercase", letterSpacing: 1,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               display: "flex", alignItems: "center", gap: 3,
               zIndex: 2,
               maxWidth: "calc(100% - 18px)",
@@ -510,7 +510,7 @@ function ExerciseCard({
           style={{
             fontSize: 13, fontWeight: 700, color: C.t1,
             lineHeight: 1.3, marginBottom: 4,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
           }}
         >{ex.name}</div>
@@ -534,7 +534,7 @@ function ExerciseCard({
             style={{
               fontSize: 10, fontWeight: 600, color: C.t4,
               textTransform: "uppercase", letterSpacing: 0.8,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >{muscleLabel}</div>
         </div>
@@ -668,7 +668,7 @@ function ExerciseDetailSheet({
               flex: 1, height: 50, borderRadius: 14,
               background: addPending ? tint(C.volt, 60) : C.volt,
               color: "#000", border: "none",
-              fontFamily: "'Rajdhani',sans-serif", fontSize: 18,
+              fontFamily: "var(--font-display)", fontSize: 18,
               fontWeight: 700, letterSpacing: 1.5,
               cursor: addPending ? "wait" : "pointer",
               boxShadow: `0 4px 20px ${tint(C.volt, 30)}`,
@@ -686,7 +686,7 @@ function ExerciseDetailSheet({
               border: `1px solid ${view === "variations" ? tint(C.volt, 35) : C.seam}`,
               color: view === "variations" ? C.volt : C.t2,
               cursor: "pointer",
-              fontFamily: "'Rajdhani',sans-serif", fontSize: 14,
+              fontFamily: "var(--font-display)", fontSize: 14,
               fontWeight: 700, letterSpacing: 1.4,
               display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
               padding: "0 14px",
@@ -721,13 +721,13 @@ function DetailView({
             style={{
               fontSize: 10, fontWeight: 700, color: accent,
               textTransform: "uppercase", letterSpacing: 1.3, marginBottom: 6,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >{muscleLabel}</div>
           <div
             data-testid={`text-sheet-name-${exercise.id}`}
             style={{
-              fontFamily: "'Rajdhani',sans-serif", fontSize: 30,
+              fontFamily: "var(--font-display)", fontSize: 30,
               color: C.t1, letterSpacing: 0.5, lineHeight: 0.95, fontWeight: 700,
               textTransform: "uppercase",
             }}
@@ -765,7 +765,7 @@ function DetailView({
           <Label style={{ marginBottom: 8 }}>About</Label>
           <div style={{
             fontSize: 13, color: C.t3, lineHeight: 1.65,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}>{exercise.description}</div>
         </div>
       )}
@@ -794,7 +794,7 @@ function DetailView({
               <li
                 key={i}
                 data-testid={`text-cue-${exercise.id}-${i}`}
-                style={{ color: C.t3, fontSize: 13, lineHeight: 1.55, fontFamily: "'DM Sans',sans-serif" }}
+                style={{ color: C.t3, fontSize: 13, lineHeight: 1.55, fontFamily: "var(--font-sans)" }}
               >{cue}</li>
             ))}
           </ul>
@@ -807,7 +807,7 @@ function DetailView({
               style={{
                 padding: "4px 8px", borderRadius: 8,
                 border: `1px solid ${C.seam}`, color: C.t3,
-                fontSize: 10, fontFamily: "'DM Sans',sans-serif",
+                fontSize: 10, fontFamily: "var(--font-sans)",
               }}
             >{cue}</span>
           ))}
@@ -831,7 +831,7 @@ function DetailView({
                 style={{
                   padding: "4px 8px", borderRadius: 8,
                   border: `1px solid ${C.seam}`, background: C.ink,
-                  color: C.t2, fontSize: 11, fontFamily: "'DM Sans',sans-serif",
+                  color: C.t2, fontSize: 11, fontFamily: "var(--font-sans)",
                 }}
               >{alt}</span>
             ))}
@@ -844,7 +844,7 @@ function DetailView({
           data-testid={`text-notes-${exercise.id}`}
           style={{
             color: C.t4, fontSize: 12, fontStyle: "italic",
-            fontFamily: "'DM Sans',sans-serif", marginBottom: 18, lineHeight: 1.6,
+            fontFamily: "var(--font-sans)", marginBottom: 18, lineHeight: 1.6,
           }}
         >{exercise.notes}</div>
       )}
@@ -860,7 +860,7 @@ function DetailView({
               border: `1px solid ${tint(C.volt, 22)}`, borderRadius: 10,
               color: C.volt, cursor: "pointer",
               fontSize: 12, fontWeight: 700, letterSpacing: 0.5,
-              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+              textTransform: "uppercase", fontFamily: "var(--font-sans)",
             }}
           >
             <Ic n="activity" sz={12} col={C.volt} />
@@ -887,9 +887,9 @@ function SheetChip({ k, v, testid }: { k: string; v: string; testid: string }) {
       <div style={{
         fontSize: 9, fontWeight: 700, color: C.t4,
         textTransform: "uppercase", letterSpacing: 1, marginBottom: 3,
-        fontFamily: "'DM Sans',sans-serif",
+        fontFamily: "var(--font-sans)",
       }}>{k}</div>
-      <div style={{ fontSize: 13, fontWeight: 600, color: C.t2, fontFamily: "'DM Sans',sans-serif" }}>{v}</div>
+      <div style={{ fontSize: 13, fontWeight: 600, color: C.t2, fontFamily: "var(--font-sans)" }}>{v}</div>
     </div>
   );
 }
@@ -913,7 +913,7 @@ function VariationsView({
             display: "inline-flex", alignItems: "center", gap: 6,
             background: "transparent", border: "none",
             color: C.t2, cursor: "pointer", padding: "4px 0",
-            fontSize: 12, fontWeight: 600, fontFamily: "'DM Sans',sans-serif",
+            fontSize: 12, fontWeight: 600, fontFamily: "var(--font-sans)",
             letterSpacing: 0.4, textTransform: "uppercase",
           }}
         >
@@ -940,12 +940,12 @@ function VariationsView({
       <div style={{
         fontSize: 10, fontWeight: 700, color: C.volt,
         textTransform: "uppercase", letterSpacing: 1.3, marginBottom: 6,
-        fontFamily: "'DM Sans',sans-serif",
+        fontFamily: "var(--font-sans)",
       }}>Variations of</div>
       <div
         data-testid="text-variations-source"
         style={{
-          fontFamily: "'Rajdhani',sans-serif", fontSize: 26,
+          fontFamily: "var(--font-display)", fontSize: 26,
           color: C.t1, letterSpacing: 0.5, lineHeight: 1, fontWeight: 700,
           textTransform: "uppercase", marginBottom: 18,
         }}
@@ -960,11 +960,11 @@ function VariationsView({
           }}
         >
           <div style={{
-            fontFamily: "'Rajdhani',sans-serif", fontSize: 24, color: C.t4,
+            fontFamily: "var(--font-display)", fontSize: 24, color: C.t4,
             letterSpacing: 1, marginBottom: 8, fontWeight: 700,
           }}>NO VARIATIONS YET</div>
           <div style={{
-            fontSize: 13, color: C.t4, fontFamily: "'DM Sans',sans-serif",
+            fontSize: 13, color: C.t4, fontFamily: "var(--font-sans)",
           }}>Coach hasn't tagged alternatives for this lift.</div>
         </div>
       ) : (
@@ -990,12 +990,12 @@ function VariationsView({
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{
                       fontSize: 13, fontWeight: 600, color: C.t2,
-                      fontFamily: "'DM Sans',sans-serif",
+                      fontFamily: "var(--font-sans)",
                     }}>{alt}</div>
                     <div style={{
                       fontSize: 10, fontWeight: 600, color: C.t4,
                       textTransform: "uppercase", letterSpacing: 0.6,
-                      marginTop: 3, fontFamily: "'DM Sans',sans-serif",
+                      marginTop: 3, fontFamily: "var(--font-sans)",
                     }}>Reference only</div>
                   </div>
                 </div>
@@ -1028,14 +1028,14 @@ function VariationsView({
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{
                     fontSize: 13, fontWeight: 700, color: C.t1,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
                   }}>{ex.name}</div>
                   <div style={{
                     display: "flex", gap: 8, marginTop: 4,
                     fontSize: 10, fontWeight: 600, color: C.t4,
                     textTransform: "uppercase", letterSpacing: 0.6,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}>
                     <span>{muscle}</span>
                     <span>·</span>
@@ -1214,7 +1214,7 @@ export default function ExercisesPage() {
   const activeMuscleLabel = selectedMuscle
     ? getMuscleGroupLabel(selectedMuscle).toUpperCase()
     : "ALL MUSCLES";
-  const DISP = "'Bebas Neue','Rajdhani',sans-serif";
+  const DISP = "var(--font-display)";
 
   return (
     <div style={{ maxWidth: 480, margin: "0 auto" }}>
@@ -1433,7 +1433,7 @@ export default function ExercisesPage() {
               borderRadius: 12, color: C.t1,
               paddingLeft: 42, paddingRight: search ? 42 : 16,
               fontSize: 14, outline: "none",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           />
           {search && (
@@ -1473,7 +1473,7 @@ export default function ExercisesPage() {
                 color: hideContraindicated ? C.amber : C.t3,
                 letterSpacing: 0.3, whiteSpace: "nowrap",
                 cursor: "pointer",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 display: "flex", alignItems: "center", gap: 6,
               }}
             >
@@ -1505,7 +1505,7 @@ export default function ExercisesPage() {
                   letterSpacing: 0.3, whiteSpace: "nowrap",
                   boxShadow: active ? `0 0 12px ${tint(C.volt, 35)}` : "none",
                   cursor: "pointer",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >{label}</button>
             );
@@ -1521,11 +1521,11 @@ export default function ExercisesPage() {
             style={{ padding: "60px 24px", textAlign: "center" }}
           >
             <div style={{
-              fontFamily: "'Rajdhani',sans-serif", fontSize: 28, color: C.t4,
+              fontFamily: "var(--font-display)", fontSize: 28, color: C.t4,
               letterSpacing: 1, marginBottom: 8, fontWeight: 700,
               textTransform: "uppercase",
             }}>No Results</div>
-            <div style={{ fontSize: 13, color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ fontSize: 13, color: C.t4, fontFamily: "var(--font-sans)" }}>
               Try a different search or filter
             </div>
           </div>

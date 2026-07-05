@@ -148,7 +148,7 @@ export default function CoachLanding() {
     color: C.t2,
     borderRadius: 8,
     padding: "11px 18px",
-    fontFamily: "'Rajdhani',sans-serif",
+    fontFamily: "var(--font-display)",
     fontWeight: 700,
     letterSpacing: "0.05em",
     textTransform: "uppercase",
@@ -166,7 +166,7 @@ export default function CoachLanding() {
     border: "none",
     borderRadius: 8,
     padding: "14px 22px",
-    fontFamily: "'Rajdhani',sans-serif",
+    fontFamily: "var(--font-display)",
     fontWeight: 700,
     letterSpacing: "0.06em",
     textTransform: "uppercase",
@@ -181,7 +181,7 @@ export default function CoachLanding() {
 
   if (isLoading) {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif" }}>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)" }}>
         <div style={{ maxWidth: 512, margin: "0 auto", padding: "48px 16px", display: "flex", flexDirection: "column", gap: 16 }}>
           <Skeleton className="h-16 w-16 rounded-xl mx-auto" />
           <Skeleton className="h-8 w-48 mx-auto" />
@@ -195,9 +195,9 @@ export default function CoachLanding() {
 
   if (error || !data) {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, textAlign: "center" }}>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, textAlign: "center" }}>
         <Dumbbell style={{ width: 48, height: 48, color: C.t4, strokeWidth: 1.6, marginBottom: 16 }} />
-        <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 24, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Coach not found</h1>
+        <h1 style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 24, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Coach not found</h1>
         <p style={{ fontSize: 14, color: C.t3, marginBottom: 24 }}>This coaching page doesn't exist or has been removed.</p>
         <button style={ghostBtn} onClick={() => setLocation("/")}>Go to Aithos.Fit</button>
       </div>
@@ -205,7 +205,7 @@ export default function CoachLanding() {
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif" }} data-testid="page-coach-landing">
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)" }} data-testid="page-coach-landing">
       {data.heroImageUrl && (
         <div style={{ position: "relative", width: "100%", height: 224, overflow: "hidden" }}>
           <img
@@ -239,7 +239,7 @@ export default function CoachLanding() {
 
           <h1
             style={{
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+              fontFamily: "var(--font-display)", fontWeight: 700,
               fontSize: 32, letterSpacing: "-0.01em", color: accent,
               textTransform: "uppercase", marginBottom: 4,
             }}
@@ -265,7 +265,7 @@ export default function CoachLanding() {
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 12 }}>
               {data.coachingStyle && (
                 <span
-                  style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, fontFamily: "'DM Sans',sans-serif", background: tint(accent, 15), color: accent, textTransform: "capitalize" }}
+                  style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, fontFamily: "var(--font-sans)", background: tint(accent, 15), color: accent, textTransform: "capitalize" }}
                   data-testid="badge-coaching-style"
                 >
                   {data.coachingStyle === "inperson" ? "In-Person" : data.coachingStyle.charAt(0).toUpperCase() + data.coachingStyle.slice(1)}
@@ -302,7 +302,7 @@ export default function CoachLanding() {
           {data.certifications && data.certifications.length > 0 && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "center", marginBottom: 10 }} data-testid="div-cert-tags">
               {data.certifications.slice(0, 6).map((c) => (
-                <span key={c.id} style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.06em", background: "transparent", color: C.t4, border: `1px solid ${C.seam}`, textTransform: "uppercase" }}>
+                <span key={c.id} style={{ padding: "2px 8px", borderRadius: 4, fontSize: 10, fontWeight: 700, fontFamily: "var(--font-display)", letterSpacing: "0.06em", background: "transparent", color: C.t4, border: `1px solid ${C.seam}`, textTransform: "uppercase" }}>
                   {c.title}
                 </span>
               ))}
@@ -334,7 +334,7 @@ export default function CoachLanding() {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{
                 fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase",
-                color: accent, fontFamily: "'Rajdhani',sans-serif", marginBottom: 2,
+                color: accent, fontFamily: "var(--font-display)", marginBottom: 2,
               }}>
                 {data.promo.headline}
               </div>
@@ -386,7 +386,7 @@ export default function CoachLanding() {
             }
           </p>
           {minRateCents != null && minRateCents > 0 && !joined && (
-            <p style={{ fontSize: 13, fontWeight: 700, color: accent, marginBottom: 14, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.04em" }} data-testid="text-cta-rate">
+            <p style={{ fontSize: 13, fontWeight: 700, color: accent, marginBottom: 14, fontFamily: "var(--font-display)", letterSpacing: "0.04em" }} data-testid="text-cta-rate">
               from ${Math.round(minRateCents / 100)} / session
             </p>
           )}
@@ -470,7 +470,7 @@ export default function CoachLanding() {
                   >
                     <span
                       style={{
-                        fontFamily: "'Rajdhani',sans-serif",
+                        fontFamily: "var(--font-display)",
                         fontWeight: 700,
                         fontSize: 12,
                         letterSpacing: "0.08em",
@@ -531,7 +531,7 @@ export default function CoachLanding() {
                     )}
                   </div>
                   <div style={{ textAlign: "right", flexShrink: 0 }}>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: accent, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.02em" }}>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: accent, fontFamily: "var(--font-display)", letterSpacing: "0.02em" }}>
                       ${(r.priceCents / 100).toFixed(0)}
                     </div>
                     <div style={{ fontSize: 10, color: C.t5, marginTop: 1 }}>
@@ -592,7 +592,7 @@ export default function CoachLanding() {
                         background: C.ink3,
                         fontSize: 10,
                         fontWeight: 700,
-                        fontFamily: "'Rajdhani',sans-serif",
+                        fontFamily: "var(--font-display)",
                         letterSpacing: "0.08em",
                         textTransform: "uppercase",
                         textDecoration: "none",
@@ -661,7 +661,7 @@ export default function CoachLanding() {
                         background: C.ink3,
                         fontSize: 10,
                         fontWeight: 700,
-                        fontFamily: "'Rajdhani',sans-serif",
+                        fontFamily: "var(--font-display)",
                         letterSpacing: "0.08em",
                         textTransform: "uppercase",
                         textDecoration: "none",
@@ -705,7 +705,7 @@ export default function CoachLanding() {
         <div style={{ textAlign: "center" }}>
           <p style={{ fontSize: 10, color: C.t5, letterSpacing: "0.08em", textTransform: "uppercase" }}>
             Powered by{" "}
-            <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.volt, letterSpacing: "0.12em" }}>Aithos.Fit</span>
+            <span style={{ fontFamily: "var(--font-display)", fontWeight: 700, color: C.volt, letterSpacing: "0.12em" }}>Aithos.Fit</span>
           </p>
         </div>
       </div>

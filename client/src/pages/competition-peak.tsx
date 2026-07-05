@@ -94,8 +94,8 @@ const D = {
   orange: C.amber,
   red: C.crimson,
   gold: "#F5C842",
-  sans: "'DM Sans',sans-serif",
-  disp: "'Rajdhani','DM Sans',sans-serif",
+  sans: "var(--font-sans)",
+  disp: "'Rajdhani',var(--font-sans)",
 };
 
 // ─── Phase color map ──────────────────────────────────────────────────

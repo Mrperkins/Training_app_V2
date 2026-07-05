@@ -553,7 +553,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                         textTransform: "uppercase", padding: "2px 6px",
                         color: def.color, border: `1px solid ${def.color}`,
                         background: "transparent",
-                        fontFamily: "'DM Sans',sans-serif",
+                        fontFamily: "var(--font-sans)",
                       }}>
                         {def.badge}
                       </span>
@@ -736,32 +736,32 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                 <div data-testid="text-rec-calories" style={{ marginTop: 4 }}>
                   <Num size={22} color={C.t1}>{macroResult.calories}</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Calories</div>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "var(--font-sans)" }}>Calories</div>
               </div>
               <div style={{ background: tint(C.volt, 6), padding: 12, textAlign: "center" }}>
                 <Ic n="bolt" sz={14} col={C.volt} />
                 <div data-testid="text-rec-protein" style={{ marginTop: 4 }}>
                   <Num size={22} color={C.t1}>{macroResult.proteinG}g</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Protein</div>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "var(--font-sans)" }}>Protein</div>
               </div>
               <div style={{ background: C.ink2, padding: 12, textAlign: "center" }}>
                 <div data-testid="text-rec-carbs">
                   <Num size={20} color={C.t2}>{macroResult.carbsG}g</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Carbs</div>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "var(--font-sans)" }}>Carbs</div>
               </div>
               <div style={{ background: C.ink2, padding: 12, textAlign: "center" }}>
                 <div data-testid="text-rec-fat">
                   <Num size={20} color={C.t2}>{macroResult.fatG}g</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>Fat</div>
+                <div style={{ color: C.t4, fontSize: 10, fontFamily: "var(--font-sans)" }}>Fat</div>
               </div>
             </div>
             <div style={{
               display: "flex", justifyContent: "space-between",
               fontSize: 11, color: C.t4, paddingTop: 10, marginTop: 10,
-              borderTop: `1px solid ${C.seam}`, fontFamily: "'DM Sans',sans-serif",
+              borderTop: `1px solid ${C.seam}`, fontFamily: "var(--font-sans)",
             }}>
               <span>BMR: {macroResult.bmr} cal</span>
               <span>TDEE: {macroResult.tdee} cal</span>
@@ -788,8 +788,8 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                       <Ic n="bolt" sz={18} col={C.volt} />
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ color: C.t1, fontSize: 14, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>{prog.name}</div>
-                      <div style={{ color: C.t4, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>{prog.daysPerWeek}x/week · {prog.totalWeeks} weeks</div>
+                      <div style={{ color: C.t1, fontSize: 14, fontWeight: 600, fontFamily: "var(--font-sans)" }}>{prog.name}</div>
+                      <div style={{ color: C.t4, fontSize: 10, fontFamily: "var(--font-sans)" }}>{prog.daysPerWeek}x/week · {prog.totalWeeks} weeks</div>
                     </div>
                   </div>
                 );
@@ -950,7 +950,7 @@ function AppModeCard({ profile }: { profile: UserProfile }) {
             data-testid={`app-mode-${o.v}`}
             style={{
               textAlign: "left", padding: "11px 13px", borderRadius: 8, cursor: "pointer",
-              background: mode === o.v ? "rgba(204,255,0,0.10)" : C.ink,
+              background: mode === o.v ? "color-mix(in srgb, var(--volt) 10%, transparent)" : C.ink,
               border: `1px solid ${mode === o.v ? C.volt : C.seamB}`,
             }}
           >
@@ -991,7 +991,7 @@ function CoachPersonaCard({ profile }: { profile: UserProfile }) {
             data-testid={`persona-tone-${t.v}`}
             style={{
               textAlign: "left", padding: "9px 11px", borderRadius: 8, cursor: "pointer",
-              background: tone === t.v ? "rgba(204,255,0,0.10)" : C.ink,
+              background: tone === t.v ? "color-mix(in srgb, var(--volt) 10%, transparent)" : C.ink,
               border: `1px solid ${tone === t.v ? C.volt : C.seamB}`,
             }}
           >
@@ -1009,7 +1009,7 @@ function CoachPersonaCard({ profile }: { profile: UserProfile }) {
             data-testid={`persona-style-${s.v}`}
             style={{
               padding: "6px 12px", borderRadius: 999, cursor: "pointer", fontSize: 12, fontWeight: 600,
-              background: style === s.v ? "rgba(204,255,0,0.10)" : C.ink,
+              background: style === s.v ? "color-mix(in srgb, var(--volt) 10%, transparent)" : C.ink,
               border: `1px solid ${style === s.v ? C.volt : C.seamB}`,
               color: style === s.v ? C.volt : C.t2,
             }}
@@ -1141,7 +1141,7 @@ function SubscriptionCard() {
             display: "inline-flex", alignItems: "center", gap: 6,
             background: tint(accent, 12), color: accent,
             padding: "4px 10px", fontSize: 10, fontWeight: 700, letterSpacing: 1.5,
-            textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+            textTransform: "uppercase", fontFamily: "var(--font-sans)",
           }}
         >
           <Ic n="bolt" sz={11} col={accent} />
@@ -1153,7 +1153,7 @@ function SubscriptionCard() {
       {trialActive && (
         <div
           data-testid="banner-trial-status"
-          style={{ background: tint(C.amber, 10), border: `1px solid ${tint(C.amber, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "'DM Sans',sans-serif", color: C.t2 }}
+          style={{ background: tint(C.amber, 10), border: `1px solid ${tint(C.amber, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "var(--font-sans)", color: C.t2 }}
         >
           <strong style={{ color: C.amber }}>Trial: {trialDaysLeft} day{trialDaysLeft === 1 ? "" : "s"} left.</strong> Upgrade to keep Pro access — no card charged yet.
         </div>
@@ -1161,7 +1161,7 @@ function SubscriptionCard() {
       {pauseActive && (
         <div
           data-testid="banner-pause-status"
-          style={{ background: tint(C.sapphire, 10), border: `1px solid ${tint(C.sapphire, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "'DM Sans',sans-serif", color: C.t2 }}
+          style={{ background: tint(C.sapphire, 10), border: `1px solid ${tint(C.sapphire, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "var(--font-sans)", color: C.t2 }}
         >
           <strong style={{ color: C.sapphire }}>Paused until {pauseUntilLabel}.</strong> No billing during pause. Resume anytime.
         </div>
@@ -1169,17 +1169,17 @@ function SubscriptionCard() {
       {status === "past_due" && (
         <div
           data-testid="banner-past-due"
-          style={{ background: tint(C.crimson, 10), border: `1px solid ${tint(C.crimson, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "'DM Sans',sans-serif", color: C.t2 }}
+          style={{ background: tint(C.crimson, 10), border: `1px solid ${tint(C.crimson, 30)}`, padding: 10, marginBottom: 10, fontSize: 12, fontFamily: "var(--font-sans)", color: C.t2 }}
         >
           <strong style={{ color: C.crimson }}>Payment failed.</strong> Update your card to keep your subscription active.
         </div>
       )}
 
-      <p style={{ color: C.t3, fontSize: 13, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif", margin: 0 }}>
+      <p style={{ color: C.t3, fontSize: 13, lineHeight: 1.5, fontFamily: "var(--font-sans)", margin: 0 }}>
         {tierBlurb}
       </p>
       {periodEndLabel && isStripeBacked && !pauseActive && (
-        <p style={{ color: C.t4, fontSize: 11, marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+        <p style={{ color: C.t4, fontSize: 11, marginTop: 6, fontFamily: "var(--font-sans)" }}>
           Renews {periodEndLabel}
         </p>
       )}
@@ -1195,7 +1195,7 @@ function SubscriptionCard() {
               padding: "10px 12px", background: tint(accent, 14),
               border: `1px solid ${tint(accent, 30)}`, color: accent, cursor: "pointer",
               fontSize: 12, fontWeight: 700, letterSpacing: 0.6,
-              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+              textTransform: "uppercase", fontFamily: "var(--font-sans)",
             }}
           >
             {tier === "free" ? "View Plans" : "Upgrade"}
@@ -1214,7 +1214,7 @@ function SubscriptionCard() {
               padding: "10px 12px", background: "transparent",
               border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
               fontSize: 12, fontWeight: 700, letterSpacing: 0.6,
-              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+              textTransform: "uppercase", fontFamily: "var(--font-sans)",
               opacity: portal.isPending ? 0.6 : 1,
             }}
           >
@@ -1231,7 +1231,7 @@ function SubscriptionCard() {
               width: "100%", padding: "10px 12px", background: tint(C.sapphire, 14),
               border: `1px solid ${tint(C.sapphire, 30)}`, color: C.sapphire, cursor: "pointer",
               fontSize: 12, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase",
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {resume.isPending ? "Resuming..." : "Resume Now"}
@@ -1246,7 +1246,7 @@ function SubscriptionCard() {
               width: "100%", padding: "8px 12px", background: "transparent",
               border: "none", color: C.t4, cursor: "pointer",
               fontSize: 11, fontWeight: 600, letterSpacing: 0.4,
-              textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+              textTransform: "uppercase", fontFamily: "var(--font-sans)",
             }}
           >
             Cancel Subscription
@@ -1265,7 +1265,7 @@ function SubscriptionCard() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 24, maxWidth: 460, width: "100%", fontFamily: "'DM Sans',sans-serif" }}
+            style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: 24, maxWidth: 460, width: "100%", fontFamily: "var(--font-sans)" }}
           >
             {cancelStep === "pause" && (
               <>
@@ -1398,7 +1398,7 @@ function ClientAssignmentsSection() {
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <p style={{ color: C.t1, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <p style={{ color: C.t1, fontSize: 13, fontWeight: 600, fontFamily: "var(--font-sans)", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {a.programName || "Custom Workout"}
                   </p>
                   {!a.seenByClient && (
@@ -1406,20 +1406,20 @@ function ClientAssignmentsSection() {
                       background: C.amber, color: C.void,
                       padding: "2px 6px", fontSize: 9, fontWeight: 800,
                       letterSpacing: 1.2, textTransform: "uppercase",
-                      fontFamily: "'DM Sans',sans-serif", flexShrink: 0,
+                      fontFamily: "var(--font-sans)", flexShrink: 0,
                     }}>New</span>
                   )}
                 </div>
-                <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "'DM Sans',sans-serif" }}>
+                <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "var(--font-sans)" }}>
                   From {a.coachName} · {formatAssignDate(a.assignedAt)}
                 </p>
                 {a.note && (
-                  <p style={{ color: tint(C.amber, 80), fontSize: 10, fontStyle: "italic", margin: "2px 0 0", fontFamily: "'DM Sans',sans-serif" }}>
+                  <p style={{ color: tint(C.amber, 80), fontSize: 10, fontStyle: "italic", margin: "2px 0 0", fontFamily: "var(--font-sans)" }}>
                     "{a.note}"
                   </p>
                 )}
                 {a.customWorkoutJson?.exercises?.length ? (
-                  <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "'DM Sans',sans-serif" }}>
+                  <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "var(--font-sans)" }}>
                     {a.customWorkoutJson.exercises.length} exercise{a.customWorkoutJson.exercises.length !== 1 ? "s" : ""}
                   </p>
                 ) : null}
@@ -1437,10 +1437,10 @@ function ClientAssignmentsSection() {
             }}
           >
             <Ic n={a.programId ? "trophy" : "menu"} sz={13} col={C.t4} />
-            <p style={{ color: C.t2, fontSize: 12, fontWeight: 500, flex: 1, margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "'DM Sans',sans-serif" }}>
+            <p style={{ color: C.t2, fontSize: 12, fontWeight: 500, flex: 1, margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--font-sans)" }}>
               {a.programName || "Custom Workout"}
             </p>
-            <p style={{ color: C.t4, fontSize: 10, margin: 0, flexShrink: 0, fontFamily: "'DM Sans',sans-serif" }}>
+            <p style={{ color: C.t4, fontSize: 10, margin: 0, flexShrink: 0, fontFamily: "var(--font-sans)" }}>
               {formatAssignDate(a.assignedAt)}
             </p>
           </div>
@@ -1496,8 +1496,8 @@ function CoachSection() {
         <Ic n={icon} sz={18} col={accent} />
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>{title}</div>
-        <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{sub}</div>
+        <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "var(--font-sans)" }}>{title}</div>
+        <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "var(--font-sans)" }}>{sub}</div>
       </div>
       <Ic n="chevR" sz={14} col={C.t4} />
     </button>
@@ -1539,8 +1539,8 @@ function CoachSection() {
               <Ic n="person" sz={18} col={C.amber} />
             </div>
             <div style={{ flex: 1 }}>
-              <p style={{ color: C.t1, fontSize: 13, fontWeight: 700, margin: "0 0 2px", fontFamily: "'DM Sans',sans-serif" }}>Become a Coach</p>
-              <p style={{ color: C.t4, fontSize: 10, margin: "0 0 12px", fontFamily: "'DM Sans',sans-serif", lineHeight: 1.5 }}>
+              <p style={{ color: C.t1, fontSize: 13, fontWeight: 700, margin: "0 0 2px", fontFamily: "var(--font-sans)" }}>Become a Coach</p>
+              <p style={{ color: C.t4, fontSize: 10, margin: "0 0 12px", fontFamily: "var(--font-sans)", lineHeight: 1.5 }}>
                 Turn on coach mode to manage clients, assign programs, and get AI analytics for each person you train.
               </p>
               <button
@@ -1551,7 +1551,7 @@ function CoachSection() {
                   width: "100%", padding: "10px 12px", background: C.amber, color: C.void,
                   border: "none", cursor: upgradeMutation.isPending ? "wait" : "pointer",
                   fontSize: 12, fontWeight: 700, letterSpacing: 0.6,
-                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  textTransform: "uppercase", fontFamily: "var(--font-sans)",
                   display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6,
                   opacity: upgradeMutation.isPending ? 0.7 : 1,
                 }}
@@ -1818,7 +1818,7 @@ function ChangePathwaySheet({
                               fontSize: 9, fontWeight: 700, letterSpacing: 1.2,
                               textTransform: "uppercase", padding: "2px 6px",
                               color: C.t3, border: `1px solid ${C.seam}`,
-                              fontFamily: "'DM Sans',sans-serif",
+                              fontFamily: "var(--font-sans)",
                             }}
                           >Current</span>
                         )}
@@ -1829,7 +1829,7 @@ function ChangePathwaySheet({
                           textTransform: "uppercase", padding: "2px 6px",
                           color: def.color, border: `1px solid ${def.color}`,
                           background: "transparent",
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                         }}>
                           {def.badge}
                         </span>
@@ -2024,7 +2024,7 @@ function ChangePathwaySheet({
                 color: canProceedToConfirm ? C.void : C.t4,
                 border: "none", cursor: canProceedToConfirm ? "pointer" : "not-allowed",
                 fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >
               Review change
@@ -2050,7 +2050,7 @@ function ChangePathwaySheet({
                   background: C.volt, color: C.void, border: "none",
                   cursor: mutation.isPending ? "wait" : "pointer",
                   fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   opacity: mutation.isPending ? 0.7 : 1,
                 }}
               >
@@ -2066,7 +2066,7 @@ function ChangePathwaySheet({
                   background: "transparent", color: C.t3, border: `1px solid ${C.seam}`,
                   cursor: "pointer",
                   fontSize: 11, fontWeight: 600, letterSpacing: 0.6, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >
                 Back
@@ -2283,7 +2283,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                 style={{
                   background: tint(PATHWAYS[profile.pathway].color, 12), color: PATHWAYS[profile.pathway].color,
                   padding: "3px 8px", fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >{PATHWAYS[profile.pathway].label}</span>
             )}
@@ -2303,7 +2303,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                 fontWeight: 700,
                 letterSpacing: 1.2,
                 textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 cursor: "pointer",
               }}
             >
@@ -2314,7 +2314,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
               style={{
                 background: tint(C.volt, 12), color: C.volt,
                 padding: "3px 8px", fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >{meta.label}</span>
             <button
@@ -2330,25 +2330,25 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
         {/* Key stats row */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, background: C.seam, border: `1px solid ${C.seam}`, marginBottom: 12 }}>
           <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
-            <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Current</div>
-            <div data-testid="text-goal-current-weight" style={{ color: C.t1, fontSize: 15, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{wConv(currentWeightLb)} {weightUnit}</div>
+            <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--font-sans)", marginBottom: 4 }}>Current</div>
+            <div data-testid="text-goal-current-weight" style={{ color: C.t1, fontSize: 15, fontWeight: 700, fontFamily: "var(--font-sans)", fontVariantNumeric: "tabular-nums" }}>{wConv(currentWeightLb)} {weightUnit}</div>
           </div>
           {targetV != null && (
             <div style={{ background: tint(C.volt, 6), padding: 10, textAlign: "center" }}>
-              <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>Target</div>
-              <div data-testid="text-goal-target" style={{ color: C.volt, fontSize: 15, fontWeight: 700, fontFamily: "'DM Sans',sans-serif", fontVariantNumeric: "tabular-nums" }}>{meta.unit === "lb" ? wConv(targetV) : targetV} {meta.unit === "lb" ? weightUnit : meta.unit}</div>
+              <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--font-sans)", marginBottom: 4 }}>Target</div>
+              <div data-testid="text-goal-target" style={{ color: C.volt, fontSize: 15, fontWeight: 700, fontFamily: "var(--font-sans)", fontVariantNumeric: "tabular-nums" }}>{meta.unit === "lb" ? wConv(targetV) : targetV} {meta.unit === "lb" ? weightUnit : meta.unit}</div>
             </div>
           )}
           <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
-            <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif", marginBottom: 4 }}>ETA</div>
-            <div data-testid="text-goal-eta" style={{ color: C.t2, fontSize: 12, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--font-sans)", marginBottom: 4 }}>ETA</div>
+            <div data-testid="text-goal-eta" style={{ color: C.t2, fontSize: 12, fontWeight: 700, fontFamily: "var(--font-sans)" }}>
               {projection ? `${projection.weeksNeeded}w` : "—"}
             </div>
           </div>
         </div>
 
         {/* Countdown + pace */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: C.t4, fontFamily: "'DM Sans',sans-serif", marginBottom: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: C.t4, fontFamily: "var(--font-sans)", marginBottom: 10 }}>
           {projection?.weeksNeeded != null && (
             <span data-testid="text-goal-countdown" style={{ color: C.t3 }}>
               {projection.weeksNeeded} week{projection.weeksNeeded !== 1 ? "s" : ""} remaining
@@ -2365,7 +2365,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
         {/* Progress bar */}
         {progress !== null && (
           <div style={{ marginBottom: 12 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: C.t4, fontFamily: "'DM Sans',sans-serif", marginBottom: 6 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: C.t4, fontFamily: "var(--font-sans)", marginBottom: 6 }}>
               <span>Start: {wConv(startW)} {weightUnit}</span>
               <span data-testid="text-goal-progress">{progress}% to goal</span>
               {targetV != null && <span>Goal: {meta.unit === "lb" ? wConv(targetV) : targetV} {meta.unit === "lb" ? weightUnit : meta.unit}</span>}
@@ -2401,7 +2401,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                 axisLine={false}
               />
               <Tooltip
-                contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9, fontFamily: "'DM Sans',sans-serif" }}
+                contentStyle={{ background: "var(--ink-2)", border: "1px solid var(--seam)", fontSize: 9, fontFamily: "var(--font-sans)" }}
                 itemStyle={{ color: "var(--t1)" }}
                 labelFormatter={(v) => xTickFmt(v as number)}
               />
@@ -2477,7 +2477,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
 
         {/* Chart legend */}
         {projectionPts.length > 2 && (
-          <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 6, fontSize: 9, color: C.t4, fontFamily: "'DM Sans',sans-serif", flexWrap: "wrap" }} data-testid="legend-projection-chart">
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 6, fontSize: 9, color: C.t4, fontFamily: "var(--font-sans)", flexWrap: "wrap" }} data-testid="legend-projection-chart">
             <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
               <span style={{ width: 10, height: 1.5, background: "var(--sapphire)" }} /> Projected
             </span>
@@ -2502,7 +2502,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
       <Sheet open={editOpen} onOpenChange={setEditOpen}>
         <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }}>
           <SheetHeader>
-            <SheetTitle style={{ color: "var(--t1)", fontFamily: "'Rajdhani',sans-serif", fontSize: 16, letterSpacing: 0.5 }}>Edit Goal</SheetTitle>
+            <SheetTitle style={{ color: "var(--t1)", fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 0.5 }}>Edit Goal</SheetTitle>
           </SheetHeader>
           <div style={{ paddingTop: 16, paddingBottom: 8 }}>
             <GoalSliders
@@ -2528,7 +2528,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                 width: "100%", marginTop: 20, padding: "12px 16px",
                 background: C.volt, color: C.void, border: "none", cursor: "pointer",
                 fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
-                fontFamily: "'DM Sans',sans-serif", opacity: saveMutation.isPending ? 0.7 : 1,
+                fontFamily: "var(--font-sans)", opacity: saveMutation.isPending ? 0.7 : 1,
               }}
             >
                 {saveMutation.isPending ? "Saving..." : "Save Goal"}
@@ -2611,7 +2611,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
     ? PATHWAYS[profile.pathway].color
     : C.volt;
   const heroFirstName = (profile.name || "Athlete").split(" ")[0];
-  const DISP = "'Bebas Neue','Rajdhani',sans-serif";
+  const DISP = "var(--font-display)";
 
   return (
     <div style={{ background: C.ink, minHeight: "100vh" }} data-testid="page-profile">
@@ -2702,7 +2702,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                   border: `1px solid ${C.seam}`, color: C.t2, cursor: "pointer",
                   borderRadius: 10,
                   fontSize: 10, fontWeight: 700, letterSpacing: 1,
-                  textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+                  textTransform: "uppercase", fontFamily: "var(--font-sans)",
                 }}
               >
                 Edit
@@ -2894,9 +2894,9 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           <div>
             <h2
               data-testid="text-profile-name"
-              style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, lineHeight: 1.1 }}
+              style={{ color: C.t1, fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 700, lineHeight: 1.1 }}
             >{profile.name || "User"}</h2>
-            <div style={{ color: C.t4, fontSize: 12, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ color: C.t4, fontSize: 12, marginTop: 2, fontFamily: "var(--font-sans)" }}>
               {profile.age && `${profile.age} yrs`}
               {profile.sex && ` · ${profile.sex === "male" ? "Male" : "Female"}`}
             </div>
@@ -2907,7 +2907,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           {profile.heightInches && (
             <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
               <Ic n="ruler" sz={12} col={C.t4} />
-              <div data-testid="text-profile-height" style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+              <div data-testid="text-profile-height" style={{ color: C.t1, fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
                 {formatHeight(profile.heightInches)}
               </div>
               <div style={{ color: C.t4, fontSize: 9, fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>Height</div>
@@ -2916,7 +2916,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           {profile.currentWeightLb && (
             <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
               <Ic n="scale" sz={12} col={C.t4} />
-              <div data-testid="text-profile-weight" style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+              <div data-testid="text-profile-weight" style={{ color: C.t1, fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
                 {wConv(profile.currentWeightLb)} {weightUnit}
               </div>
               <div style={{ color: C.t4, fontSize: 9, fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>Weight</div>
@@ -2925,7 +2925,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           {profile.bodyFatPercent && (
             <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
               <Ic n="activity" sz={12} col={C.t4} />
-              <div data-testid="text-profile-bodyfat" style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
+              <div data-testid="text-profile-bodyfat" style={{ color: C.t1, fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 700, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
                 {profile.bodyFatPercent}%
               </div>
               <div style={{ color: C.t4, fontSize: 9, fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginTop: 2 }}>Body Fat</div>
@@ -2936,7 +2936,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         {profile.activityLevel && (
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.seam}` }}>
             <VLabel>Activity Level</VLabel>
-            <div data-testid="text-profile-activity" style={{ color: C.t1, fontSize: 13, fontWeight: 600, marginTop: 4, fontFamily: "'DM Sans',sans-serif" }}>
+            <div data-testid="text-profile-activity" style={{ color: C.t1, fontSize: 13, fontWeight: 600, marginTop: 4, fontFamily: "var(--font-sans)" }}>
               {ACTIVITY_LABELS[profile.activityLevel] || profile.activityLevel}
             </div>
           </div>
@@ -2964,25 +2964,25 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
               <div data-testid="text-daily-calories" style={{ fontVariantNumeric: "tabular-nums" }}>
                 <Num size={22} color={C.volt}>{profile.recommendedCalories}</Num>
               </div>
-              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Calories</div>
+              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>Calories</div>
             </div>
             <div style={{ textAlign: "center" }}>
               <div data-testid="text-daily-protein" style={{ fontVariantNumeric: "tabular-nums" }}>
                 <Num size={22} color={C.t1}>{profile.recommendedProteinG}g</Num>
               </div>
-              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Protein</div>
+              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>Protein</div>
             </div>
             <div style={{ textAlign: "center" }}>
               <div data-testid="text-daily-carbs" style={{ fontVariantNumeric: "tabular-nums" }}>
                 <Num size={22} color={C.t1}>{profile.recommendedCarbsG}g</Num>
               </div>
-              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Carbs</div>
+              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>Carbs</div>
             </div>
             <div style={{ textAlign: "center" }}>
               <div data-testid="text-daily-fat" style={{ fontVariantNumeric: "tabular-nums" }}>
                 <Num size={22} color={C.t1}>{profile.recommendedFatG}g</Num>
               </div>
-              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Fat</div>
+              <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>Fat</div>
             </div>
           </div>
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.seam}` }}>
@@ -3001,7 +3001,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 );
               })()}
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: C.t4, marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9, color: C.t4, marginTop: 6, fontFamily: "var(--font-sans)" }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span style={{ width: 8, height: 8, background: C.volt, display: "inline-block" }} /> Protein</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span style={{ width: 8, height: 8, background: C.emerald, display: "inline-block" }} /> Carbs</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span style={{ width: 8, height: 8, background: C.amber, display: "inline-block" }} /> Fat</span>
@@ -3030,8 +3030,8 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
               <Ic n="trophy" sz={18} col={C.volt} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <p style={{ color: C.t1, fontSize: 13, fontWeight: 600, margin: 0, fontFamily: "'DM Sans',sans-serif" }}>{recommendedProgram.name}</p>
-              <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "'DM Sans',sans-serif" }}>{recommendedProgram.daysPerWeek}x/week &middot; {recommendedProgram.totalWeeks} weeks</p>
+              <p style={{ color: C.t1, fontSize: 13, fontWeight: 600, margin: 0, fontFamily: "var(--font-sans)" }}>{recommendedProgram.name}</p>
+              <p style={{ color: C.t4, fontSize: 10, margin: "2px 0 0", fontFamily: "var(--font-sans)" }}>{recommendedProgram.daysPerWeek}x/week &middot; {recommendedProgram.totalWeeks} weeks</p>
             </div>
             <Ic n="chevR" sz={14} col={C.t4} />
           </div>
@@ -3058,7 +3058,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 <div data-testid="text-body-weight" style={{ fontVariantNumeric: "tabular-nums" }}>
                   <Num size={22} color={C.sapphire}>{wConv(latestBody.weight)}</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>{weightUnit}</div>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>{weightUnit}</div>
               </div>
             )}
             {latestBody.bodyFatPercent && (
@@ -3066,7 +3066,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 <div data-testid="text-body-fat" style={{ fontVariantNumeric: "tabular-nums" }}>
                   <Num size={22} color={C.sapphire}>{latestBody.bodyFatPercent}%</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Body Fat</div>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>Body Fat</div>
               </div>
             )}
             {latestBody.weight && latestBody.bodyFatPercent && (
@@ -3074,7 +3074,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 <div data-testid="text-body-lean" style={{ fontVariantNumeric: "tabular-nums" }}>
                   <Num size={22} color={C.sapphire}>{(latestBody.weight * (1 - latestBody.bodyFatPercent / 100)).toFixed(1)}</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Lean Mass</div>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>Lean Mass</div>
               </div>
             )}
           </div>
@@ -3112,7 +3112,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 <div data-testid="text-creatine-muscle" style={{ fontVariantNumeric: "tabular-nums" }}>
                   <Num size={22} color={C.t1}>{Math.round(saturation.current.muscle)}%</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Muscle</div>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>Muscle</div>
               </div>
               <div style={{ textAlign: "center" }}>
                 <div style={{ display: "flex", justifyContent: "center", marginBottom: 6 }}>
@@ -3121,7 +3121,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 <div data-testid="text-creatine-brain" style={{ fontVariantNumeric: "tabular-nums" }}>
                   <Num size={22} color={C.t1}>{Math.round(saturation.current.brain)}%</Num>
                 </div>
-                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "'DM Sans',sans-serif", letterSpacing: 1, textTransform: "uppercase" }}>Brain</div>
+                <div style={{ color: C.t4, fontSize: 9, marginTop: 4, fontFamily: "var(--font-sans)", letterSpacing: 1, textTransform: "uppercase" }}>Brain</div>
               </div>
             </div>
             {saturation.status && (
@@ -3133,7 +3133,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                     background: tint(statusColor, 12), color: statusColor,
                     padding: "4px 8px", fontSize: 10, fontWeight: 700,
                     letterSpacing: 1.5, textTransform: "uppercase",
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}
                 >
                   {saturation.status.label}
@@ -3172,10 +3172,10 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</div>
+                <div style={{ color: C.t1, fontSize: 13, fontWeight: 700, fontFamily: "var(--font-sans)" }}>{item.label}</div>
                 {item.badge}
               </div>
-              <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "'DM Sans',sans-serif" }}>{item.desc}</div>
+              <div style={{ color: C.t4, fontSize: 10, marginTop: 2, fontFamily: "var(--font-sans)" }}>{item.desc}</div>
             </div>
             {item.rightSlot ?? <Ic n="chevR" sz={12} col={C.t4} />}
           </button>
@@ -3206,7 +3206,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
               style={{
                 color: completedAssessments === ASSESSMENT_TOTAL ? C.emerald : C.t2,
                 fontSize: 11, fontWeight: 800,
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
               }}
             >
               {completedAssessments}<span style={{ color: C.t4, fontWeight: 600 }}>/{ASSESSMENT_TOTAL}</span>
@@ -3544,7 +3544,7 @@ function ProfileHeroKpi({
       }}
       data-testid={testId}
     >
-      <div style={{ fontFamily: "'Bebas Neue','Rajdhani',sans-serif", fontSize: 22, color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{val}</div>
+      <div style={{ fontFamily: "var(--font-display)", fontSize: 22, color, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{val}</div>
       <div
         style={{
           fontSize: 9,
@@ -3592,7 +3592,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
               letterSpacing: 1.5,
               textTransform: "uppercase",
               color: C.t4,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               marginBottom: 4,
             }}
           >
@@ -3601,7 +3601,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
           <div
             data-testid="text-pathway-explainer-label"
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 22,
               fontWeight: 700,
               color: headlineColor,
@@ -3621,7 +3621,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
                   fontSize: 9,
                   fontWeight: 700,
                   letterSpacing: 1.2,
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                   verticalAlign: "middle",
                 }}
                 data-testid="badge-pathway-clinical"
@@ -3636,7 +3636,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
               color: C.t2,
               fontSize: 12,
               marginTop: 4,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               lineHeight: 1.4,
             }}
           >
@@ -3658,7 +3658,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
             textTransform: "uppercase",
             padding: "6px 10px",
             cursor: "pointer",
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             flexShrink: 0,
           }}
         >
@@ -3672,7 +3672,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
             <VLabel>How it adapts your training</VLabel>
             <div
               data-testid="text-pathway-description"
-              style={{ color: C.t2, fontSize: 12.5, marginTop: 4, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}
+              style={{ color: C.t2, fontSize: 12.5, marginTop: 4, lineHeight: 1.5, fontFamily: "var(--font-sans)" }}
             >
               {def.description}
             </div>
@@ -3681,7 +3681,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
             <VLabel>Ideal for</VLabel>
             <div
               data-testid="text-pathway-ideal-for"
-              style={{ color: C.t3, fontSize: 12.5, marginTop: 4, lineHeight: 1.5, fontFamily: "'DM Sans',sans-serif" }}
+              style={{ color: C.t3, fontSize: 12.5, marginTop: 4, lineHeight: 1.5, fontFamily: "var(--font-sans)" }}
             >
               {def.idealFor}
             </div>
@@ -3705,14 +3705,14 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
                       fontWeight: 600,
                       padding: "4px 9px",
                       letterSpacing: 0.2,
-                      fontFamily: "'DM Sans',sans-serif",
+                      fontFamily: "var(--font-sans)",
                     }}
                   >
                     {c}
                   </span>
                 ))}
               </div>
-              <div style={{ color: C.t4, fontSize: 10.5, marginTop: 6, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.4 }}>
+              <div style={{ color: C.t4, fontSize: 10.5, marginTop: 6, fontFamily: "var(--font-sans)", lineHeight: 1.4 }}>
                 Movements containing these patterns are flagged across the exercise library and in-workout view.
               </div>
             </div>
@@ -3736,14 +3736,14 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
                       fontWeight: 600,
                       padding: "4px 9px",
                       letterSpacing: 0.2,
-                      fontFamily: "'DM Sans',sans-serif",
+                      fontFamily: "var(--font-sans)",
                     }}
                   >
                     {rf}
                   </span>
                 ))}
               </div>
-              <div style={{ color: C.t4, fontSize: 10.5, marginTop: 6, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.4 }}>
+              <div style={{ color: C.t4, fontSize: 10.5, marginTop: 6, fontFamily: "var(--font-sans)", lineHeight: 1.4 }}>
                 Reporting any of these in your morning check-in switches today's session to active rest and notifies your coach.
               </div>
             </div>

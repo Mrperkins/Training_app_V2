@@ -7,18 +7,18 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useUnits } from "@/hooks/use-units";
 
 const V = {
-  volt: "#CCFF00",
-  bg: "#080808",
-  card: "#111111",
-  border: "#232323",
-  white: "#fff",
-  muted: "#5C5C5C",
+  volt: "var(--volt)",
+  bg: "var(--ink)",
+  card: "var(--ink-3)",
+  border: "var(--seam)",
+  white: "var(--t1)",
+  muted: "var(--t4)",
   green: "#30D158",
   orange: "#FF9F0A",
   red: "#FF453A",
   blue: "#0A84FF",
-  display: "'Bebas Neue','Anton',sans-serif",
-  sans: "'DM Sans','Helvetica Neue',sans-serif",
+  display: "var(--font-display)",
+  sans: "var(--font-sans)",
 };
 
 export type CatalogEntry = {

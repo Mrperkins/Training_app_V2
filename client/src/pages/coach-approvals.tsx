@@ -45,7 +45,7 @@ const ctaPrimary = {
   border: "none",
   borderRadius: 8,
   padding: "12px 16px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase" as const,
@@ -63,7 +63,7 @@ const ctaGhost = {
   color: C.t2,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontWeight: 600,
   fontSize: 12,
   cursor: "pointer",
@@ -211,7 +211,7 @@ export default function CoachApprovals() {
           <Ic n="arrow" sz={18} col={C.t2} sx={{ transform: "rotate(180deg)" }} />
         </button>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 18, lineHeight: 1, color: C.t1, letterSpacing: "0.02em" }}>
+          <div style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18, lineHeight: 1, color: C.t1, letterSpacing: "0.02em" }}>
             PENDING APPROVALS
           </div>
           <Label style={{ marginTop: 4 }}>Aithos AI progression suggestions</Label>
@@ -223,7 +223,7 @@ export default function CoachApprovals() {
           style={{ ...ctaGhost, padding: "8px 12px", opacity: scanProgression.isPending ? 0.6 : 1 }}
         >
           {scanProgression.isPending ? <Dots size={4} /> : <Ic n="refresh" sz={13} col={C.t2} />}
-          <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", fontSize: 12 }}>
+          <span style={{ fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", fontSize: 12 }}>
             {scanProgression.isPending ? "Scanning" : "Scan"}
           </span>
         </button>
@@ -246,7 +246,7 @@ export default function CoachApprovals() {
           <Skeleton className="h-32 rounded-xl" />
         ) : suggestions.length === 0 ? (
           <div style={{ ...cardSurface, padding: 24, textAlign: "center" }}>
-            <div style={{ color: C.t3, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>
+            <div style={{ color: C.t3, fontSize: 13, fontFamily: "var(--font-sans)" }}>
               No pending progression suggestions. Run a scan after your clients log new sessions.
             </div>
           </div>
@@ -267,7 +267,7 @@ export default function CoachApprovals() {
                         fontSize: 13,
                         fontWeight: 700,
                         color: C.t1,
-                        fontFamily: "'DM Sans',sans-serif",
+                        fontFamily: "var(--font-sans)",
                       }}
                       data-testid={`text-client-${s.id}`}
                     >
@@ -278,7 +278,7 @@ export default function CoachApprovals() {
                         fontSize: 12,
                         color: accent,
                         marginTop: 3,
-                        fontFamily: "'DM Sans',sans-serif",
+                        fontFamily: "var(--font-sans)",
                         display: "flex",
                         alignItems: "center",
                         gap: 6,
@@ -427,7 +427,7 @@ export default function CoachApprovals() {
                       })()}
                     </div>
                     {s.reasoning && (
-                      <div style={{ fontSize: 11, color: C.t4, fontStyle: "italic", marginTop: 6, fontFamily: "'DM Sans',sans-serif" }}>
+                      <div style={{ fontSize: 11, color: C.t4, fontStyle: "italic", marginTop: 6, fontFamily: "var(--font-sans)" }}>
                         {s.reasoning}
                       </div>
                     )}
@@ -538,7 +538,7 @@ export default function CoachApprovals() {
                       className="hover-elevate active-elevate-2"
                     >
                       <Ic n="pencil" sz={12} col={C.t2} />
-                      <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", fontSize: 12 }}>
+                      <span style={{ fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", fontSize: 12 }}>
                         Edit
                       </span>
                     </button>

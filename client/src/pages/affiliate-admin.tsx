@@ -144,7 +144,7 @@ export default function AffiliateAdminPage() {
   return (
     <div
       className="min-h-screen"
-      style={{ background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+      style={{ background: C.ink, color: C.t1, fontFamily: "var(--font-sans)" }}
       data-testid="page-affiliate-admin"
     >
       <div className="max-w-6xl mx-auto p-4 space-y-6">
@@ -152,7 +152,7 @@ export default function AffiliateAdminPage() {
           <h1
             data-testid="text-page-title"
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 32,
               letterSpacing: -0.5,
@@ -172,7 +172,7 @@ export default function AffiliateAdminPage() {
                 background: C.volt,
                 color: C.ink,
                 border: "none",
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 12,
                 textTransform: "uppercase",
@@ -191,7 +191,7 @@ export default function AffiliateAdminPage() {
                 background: "transparent",
                 color: C.t1,
                 border: `1px solid ${C.seam}`,
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 12,
                 textTransform: "uppercase",
@@ -224,7 +224,7 @@ export default function AffiliateAdminPage() {
         >
           <div
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 11,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -277,7 +277,7 @@ export default function AffiliateAdminPage() {
         >
           <div
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 11,
               letterSpacing: "0.08em",
               textTransform: "uppercase",
@@ -490,7 +490,7 @@ export default function AffiliateAdminPage() {
                 maxWidth: "90vw",
               }}
             >
-              <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 20, marginBottom: 12 }}>
+              <h2 style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 20, marginBottom: 12 }}>
                 Adjust {adjustFor.code}
               </h2>
               <p style={{ color: C.t4, fontSize: 12, marginBottom: 12 }}>
@@ -558,7 +558,7 @@ export default function AffiliateAdminPage() {
                     background: C.volt,
                     color: C.ink,
                     border: "none",
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontWeight: 700,
                     fontSize: 12,
                     textTransform: "uppercase",
@@ -606,7 +606,7 @@ function FunnelStat({
           fontSize: 10,
           letterSpacing: "0.08em",
           textTransform: "uppercase",
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontWeight: 600,
         }}
       >
@@ -616,7 +616,7 @@ function FunnelStat({
         style={{
           marginTop: 4,
           fontSize: 22,
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontWeight: 700,
           color: highlight ? C.volt : C.t1,
           lineHeight: 1.1,

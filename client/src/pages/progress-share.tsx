@@ -219,7 +219,7 @@ function TokenCard({
             color: C.t1,
             fontSize: 14,
             fontWeight: 600,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             flex: 1,
             minWidth: 0,
           }}
@@ -233,7 +233,7 @@ function TokenCard({
               color: C.crimson,
               fontSize: 10,
               fontWeight: 700,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               padding: "2px 6px",
               borderRadius: 4,
               letterSpacing: 0.5,
@@ -283,7 +283,7 @@ function TokenCard({
             color: C.volt,
             fontSize: 11,
             fontWeight: 700,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             cursor: expired ? "default" : "pointer",
             display: "flex",
             alignItems: "center",
@@ -307,13 +307,13 @@ function TokenCard({
       >
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <Eye size={12} color={C.t5} />
-          <span style={{ fontSize: 11, color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>
+          <span style={{ fontSize: 11, color: C.t4, fontFamily: "var(--font-sans)" }}>
             {token.viewCount} views
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <Calendar size={12} color={C.t5} />
-          <span style={{ fontSize: 11, color: C.t4, fontFamily: "'DM Sans',sans-serif" }}>
+          <span style={{ fontSize: 11, color: C.t4, fontFamily: "var(--font-sans)" }}>
             Created {fmtDate(token.createdAt)}
           </span>
         </div>
@@ -324,7 +324,7 @@ function TokenCard({
               style={{
                 fontSize: 11,
                 color: expired ? C.crimson : C.t4,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
             >
               {expired ? "Expired" : "Expires"} {fmtDate(token.expiresAt)}
@@ -342,7 +342,7 @@ function TokenCard({
               style={{
                 fontSize: 9,
                 fontWeight: 700,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 padding: "2px 6px",
                 borderRadius: 3,
                 background: C.ink3,
@@ -368,7 +368,7 @@ function TokenCard({
             color: C.crimson,
             fontSize: 11,
             fontWeight: 600,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             cursor: "pointer",
             display: "flex",
             alignItems: "center",
@@ -436,7 +436,7 @@ function CreateShareDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle style={{ color: C.t1, fontFamily: "'DM Sans',sans-serif" }}>
+          <DialogTitle style={{ color: C.t1, fontFamily: "var(--font-sans)" }}>
             Create Share Link
           </DialogTitle>
           <DialogDescription style={{ color: C.t4, fontSize: 13 }}>
@@ -500,10 +500,10 @@ function CreateShareDialog({
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
                     {f.icon}
                     <div>
-                      <div style={{ color: C.t2, fontSize: 12, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>
+                      <div style={{ color: C.t2, fontSize: 12, fontWeight: 600, fontFamily: "var(--font-sans)" }}>
                         {f.label}
                       </div>
-                      <div style={{ color: C.t5, fontSize: 10, fontFamily: "'DM Sans',sans-serif" }}>
+                      <div style={{ color: C.t5, fontSize: 10, fontFamily: "var(--font-sans)" }}>
                         {f.description}
                       </div>
                     </div>
@@ -545,7 +545,7 @@ function CreateShareDialog({
                     color: expiry === opt.value ? C.volt : C.t4,
                     fontSize: 12,
                     fontWeight: expiry === opt.value ? 700 : 500,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     cursor: "pointer",
                     transition: "all 0.15s",
                   }}
@@ -639,7 +639,7 @@ function CreatedDialog({
               color: C.t1,
               fontSize: 18,
               fontWeight: 700,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               marginBottom: 6,
             }}
           >
@@ -786,7 +786,7 @@ export default function ProgressShare() {
                 color: C.t1,
                 fontSize: 22,
                 fontWeight: 700,
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 letterSpacing: -0.3,
                 lineHeight: 1,
                 margin: 0,
@@ -798,7 +798,7 @@ export default function ProgressShare() {
               style={{
                 color: C.t4,
                 fontSize: 12,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 marginTop: 3,
               }}
             >
@@ -814,7 +814,7 @@ export default function ProgressShare() {
             background: C.volt,
             color: C.void,
             fontWeight: 700,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             display: "flex",
             alignItems: "center",
             gap: 6,
@@ -866,13 +866,13 @@ export default function ProgressShare() {
               color: C.t2,
               fontSize: 15,
               fontWeight: 600,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               marginBottom: 6,
             }}
           >
             No share links yet
           </div>
-          <div style={{ color: C.t4, fontSize: 13, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.6, maxWidth: 300, margin: "0 auto 20px" }}>
+          <div style={{ color: C.t4, fontSize: 13, fontFamily: "var(--font-sans)", lineHeight: 1.6, maxWidth: 300, margin: "0 auto 20px" }}>
             Create a shareable link to let coaches, friends, or family view selected parts of your progress.
           </div>
           <Button
@@ -881,7 +881,7 @@ export default function ProgressShare() {
               background: C.volt,
               color: C.void,
               fontWeight: 700,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             Create your first link
@@ -927,7 +927,7 @@ export default function ProgressShare() {
         }}
       >
         <Lock size={14} color={C.sapphire} style={{ flexShrink: 0, marginTop: 1 }} />
-        <div style={{ color: C.t3, fontSize: 12, fontFamily: "'DM Sans',sans-serif", lineHeight: 1.55 }}>
+        <div style={{ color: C.t3, fontSize: 12, fontFamily: "var(--font-sans)", lineHeight: 1.55 }}>
           Share links are read-only — viewers cannot edit your data. You can delete any link at any
           time to immediately revoke access. Links only show the metrics you explicitly enable.
         </div>
@@ -1010,13 +1010,13 @@ export function ProgressSharePublicView() {
             color: C.t1,
             fontSize: 18,
             fontWeight: 700,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
             marginBottom: 8,
           }}
         >
           Link unavailable
         </div>
-        <div style={{ color: C.t4, fontSize: 13, fontFamily: "'DM Sans',sans-serif", maxWidth: 300 }}>
+        <div style={{ color: C.t4, fontSize: 13, fontFamily: "var(--font-sans)", maxWidth: 300 }}>
           This share link may have expired or been deleted by the athlete.
         </div>
       </div>
@@ -1041,7 +1041,7 @@ export function ProgressSharePublicView() {
     color: C.t2,
     fontSize: 13,
     fontWeight: 700,
-    fontFamily: "'DM Sans',sans-serif",
+    fontFamily: "var(--font-sans)",
     marginBottom: 12,
   } as const;
 
@@ -1079,14 +1079,14 @@ export function ProgressSharePublicView() {
                 color: C.t1,
                 fontSize: 22,
                 fontWeight: 700,
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 letterSpacing: -0.3,
                 lineHeight: 1,
               }}
             >
               {athlete.firstName} {athlete.lastInitial}.
             </div>
-            <div style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif", marginTop: 3 }}>
+            <div style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)", marginTop: 3 }}>
               Athlete progress — read only view
             </div>
           </div>
@@ -1104,7 +1104,7 @@ export function ProgressSharePublicView() {
               padding: "4px 10px",
               fontSize: 11,
               color: C.amber,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               fontWeight: 600,
             }}
           >
@@ -1143,7 +1143,7 @@ export function ProgressSharePublicView() {
                     color: C.t1,
                     fontSize: 28,
                     fontWeight: 700,
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                   }}
                 >
                   {data.weight.current}
@@ -1171,7 +1171,7 @@ export function ProgressSharePublicView() {
                     color: C.t1,
                     fontSize: 28,
                     fontWeight: 700,
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                   }}
                 >
                   {data.bodyComposition.bodyFatPercent.toFixed(1)}
@@ -1197,7 +1197,7 @@ export function ProgressSharePublicView() {
                     color: C.t1,
                     fontSize: 28,
                     fontWeight: 700,
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                   }}
                 >
                   {data.bodyComposition.leanMassLb.toFixed(1)}
@@ -1233,7 +1233,7 @@ export function ProgressSharePublicView() {
                 color: C.volt,
                 fontSize: 28,
                 fontWeight: 700,
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
               }}
             >
               {data.workoutHistory.totalSessions}
@@ -1258,14 +1258,14 @@ export function ProgressSharePublicView() {
                   }}
                 >
                   <div>
-                    <div style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>
+                    <div style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "var(--font-sans)" }}>
                       {s.name}
                     </div>
-                    <div style={{ color: C.t5, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>
+                    <div style={{ color: C.t5, fontSize: 11, fontFamily: "var(--font-sans)" }}>
                       {fmtDate(s.date)}
                     </div>
                   </div>
-                  <div style={{ color: C.t4, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>
+                  <div style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)" }}>
                     {s.duration} min
                   </div>
                 </div>
@@ -1296,10 +1296,10 @@ export function ProgressSharePublicView() {
                 }}
               >
                 <div>
-                  <div style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>
+                  <div style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "var(--font-sans)" }}>
                     {pr.exercise}
                   </div>
-                  <div style={{ color: C.t5, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>
+                  <div style={{ color: C.t5, fontSize: 11, fontFamily: "var(--font-sans)" }}>
                     {fmtDate(pr.date)}
                   </div>
                 </div>
@@ -1308,7 +1308,7 @@ export function ProgressSharePublicView() {
                     color: C.orange,
                     fontSize: 18,
                     fontWeight: 700,
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                   }}
                 >
                   {pr.weight}
@@ -1340,10 +1340,10 @@ export function ProgressSharePublicView() {
                     marginBottom: 6,
                   }}
                 >
-                  <div style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>
+                  <div style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "var(--font-sans)" }}>
                     {g.name}
                   </div>
-                  <div style={{ color: C.t4, fontSize: 11, fontFamily: "'DM Sans',sans-serif" }}>
+                  <div style={{ color: C.t4, fontSize: 11, fontFamily: "var(--font-sans)" }}>
                     {g.currentValue} / {g.targetValue} {g.unit}
                   </div>
                 </div>
@@ -1369,7 +1369,7 @@ export function ProgressSharePublicView() {
                   style={{
                     color: g.percent >= 100 ? C.emerald : C.t5,
                     fontSize: 10,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                     marginTop: 4,
                     textAlign: "right",
                   }}
@@ -1389,7 +1389,7 @@ export function ProgressSharePublicView() {
             <Camera size={15} color={C.amber} />
             Progress Photos
           </div>
-          <div style={{ color: C.t4, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>
+          <div style={{ color: C.t4, fontSize: 13, fontFamily: "var(--font-sans)" }}>
             Progress photo sharing is available in the VOLT mobile app.
           </div>
         </div>
@@ -1425,7 +1425,7 @@ export function ProgressSharePublicView() {
           style={{
             color: C.t5,
             fontSize: 12,
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >
           Tracked with{" "}

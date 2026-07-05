@@ -65,7 +65,7 @@ const INPUT_STYLE: React.CSSProperties = {
   fontSize: 13,
   color: C.t1,
   outline: "none",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
 };
 
 const PRIMARY_BTN: React.CSSProperties = {
@@ -73,7 +73,7 @@ const PRIMARY_BTN: React.CSSProperties = {
   color: C.ink,
   borderRadius: 8,
   padding: "11px 18px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
@@ -92,7 +92,7 @@ const GHOST_BTN: React.CSSProperties = {
   color: C.t3,
   borderRadius: 8,
   padding: "9px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontSize: 12,
   cursor: "pointer",
 };
@@ -103,7 +103,7 @@ const DANGER_BTN: React.CSSProperties = {
   color: C.crimson,
   borderRadius: 8,
   padding: "7px 12px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontSize: 12,
   cursor: "pointer",
   display: "flex",
@@ -151,7 +151,7 @@ function NewGroupDialog({
         style={{ background: "var(--ink-2)", border: `1px solid ${C.seam}`, color: C.t1 }}
       >
         <DialogHeader>
-          <DialogTitle style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, letterSpacing: "0.06em", color: C.volt }}>
+          <DialogTitle style={{ fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 700, letterSpacing: "0.06em", color: C.volt }}>
             NEW GROUP
           </DialogTitle>
         </DialogHeader>
@@ -241,7 +241,7 @@ function AssignProgramDialog({
         style={{ background: "var(--ink-2)", border: `1px solid ${C.seam}`, color: C.t1 }}
       >
         <DialogHeader>
-          <DialogTitle style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 20, fontWeight: 700, letterSpacing: "0.06em", color: C.volt }}>
+          <DialogTitle style={{ fontFamily: "var(--font-display)", fontSize: 20, fontWeight: 700, letterSpacing: "0.06em", color: C.volt }}>
             ASSIGN PROGRAM
           </DialogTitle>
         </DialogHeader>
@@ -270,7 +270,7 @@ function AssignProgramDialog({
                       border: `1px solid ${active ? C.volt : C.seam}`,
                       background: active ? tint(C.volt, 10) : "var(--ink-3)",
                       color: active ? C.volt : C.t1,
-                      fontFamily: "'DM Sans',sans-serif",
+                      fontFamily: "var(--font-sans)",
                       fontSize: 13,
                       cursor: "pointer",
                       display: "flex",
@@ -427,7 +427,7 @@ function GroupDetail({
             <Label>Group</Label>
             <h2
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 26,
                 letterSpacing: "0.05em",
@@ -519,7 +519,7 @@ function GroupDetail({
                     display: "flex",
                     alignItems: "center",
                     gap: 8,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}
                   data-testid={`roster-option-${c.clientUserId}`}
                 >
@@ -723,7 +723,7 @@ function GroupCard({
             <div>
               <div
                 style={{
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 16,
                   letterSpacing: "0.04em",
@@ -766,7 +766,7 @@ function GroupCard({
               borderRadius: 8,
               padding: "6px 10px",
               fontSize: 11,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
               cursor: "pointer",
               display: "flex",
               alignItems: "center",
@@ -866,7 +866,7 @@ export default function CoachGroups() {
             <Label>Programming</Label>
             <h1
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 30,
                 letterSpacing: "0.05em",
@@ -963,7 +963,7 @@ export default function CoachGroups() {
             </div>
             <div
               style={{
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontWeight: 700,
                 fontSize: 18,
                 letterSpacing: "0.06em",

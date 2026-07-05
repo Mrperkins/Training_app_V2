@@ -83,12 +83,12 @@ export default function CoachAiUsage() {
   if (forbidden) {
     return (
       <div style={{ background: C.ink, minHeight: "100vh" }} className="p-6 max-w-lg mx-auto text-center pt-20">
-        <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, color: C.t1 }} className="text-2xl mb-2 uppercase tracking-wide">Coach or Admin Only</h2>
+        <h2 style={{ fontFamily: "var(--font-display)", fontWeight: 700, color: C.t1 }} className="text-2xl mb-2 uppercase tracking-wide">Coach or Admin Only</h2>
         <p style={{ color: C.t3 }} className="text-sm mb-4">This dashboard is available to coaches and platform admins.</p>
         <button
           onClick={() => setLocation("/")}
           data-testid="button-back-home"
-          style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "12px 16px", fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}
+          style={{ background: C.volt, color: C.ink, borderRadius: 8, padding: "12px 16px", fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}
         >
           Back
         </button>
@@ -110,7 +110,7 @@ export default function CoachAiUsage() {
           <h1
             data-testid="text-ai-usage-title"
             className="truncate"
-            style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 24, color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase" }}
+            style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 24, color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase" }}
           >
             AI Usage & Cost
           </h1>
@@ -152,7 +152,7 @@ export default function CoachAiUsage() {
           </div>
           <div
             data-testid="text-total-usage"
-            style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, color: C.t1, lineHeight: 1 }}
+            style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 28, color: C.t1, lineHeight: 1 }}
           >
             {data?.totalUsage ?? 0}
           </div>
@@ -169,7 +169,7 @@ export default function CoachAiUsage() {
           </div>
           <div
             data-testid="text-total-cost"
-            style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, color: C.t1, lineHeight: 1 }}
+            style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 28, color: C.t1, lineHeight: 1 }}
           >
             {formatCents(data?.totalEstimatedCostCents ?? 0)}
           </div>
@@ -225,7 +225,7 @@ export default function CoachAiUsage() {
                   fontWeight: 600,
                   letterSpacing: 2.5,
                   textTransform: "uppercase",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >
                 {labels[key]}
@@ -246,7 +246,7 @@ export default function CoachAiUsage() {
             fontWeight: 600,
             letterSpacing: 2.5,
             textTransform: "uppercase",
-            fontFamily: "'DM Sans',sans-serif",
+            fontFamily: "var(--font-sans)",
           }}
         >
           {hideZero ? "Show All" : "Hide Zero"}
@@ -313,7 +313,7 @@ export default function CoachAiUsage() {
                   <div className="text-right">
                     <div
                       data-testid={`text-checks-${client.clientUserId}`}
-                      style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 20, color: C.t1, lineHeight: 1 }}
+                      style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 20, color: C.t1, lineHeight: 1 }}
                     >
                       {client.last7Days}
                     </div>

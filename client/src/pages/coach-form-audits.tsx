@@ -80,7 +80,7 @@ function StatusPill({ status, testId }: { status: string; testId?: string }) {
         color: sb.color,
         background: tint(sb.color, 13),
         border: `1px solid ${tint(sb.color, 30)}`,
-        fontFamily: "'DM Sans',sans-serif",
+        fontFamily: "var(--font-sans)",
         whiteSpace: "nowrap",
       }}
     >
@@ -133,7 +133,7 @@ function FormAuditList() {
         <h1
           data-testid="text-page-title"
           style={{
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontWeight: 700,
             fontSize: 28,
             color: C.t1,
@@ -355,7 +355,7 @@ function FormAuditDetail({ id }: { id: number }) {
         <h1
           data-testid="text-page-title"
           style={{
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontWeight: 700,
             fontSize: 28,
             color: C.t1,
@@ -620,7 +620,7 @@ function FormAuditDetail({ id }: { id: number }) {
                   color: C.t2,
                   borderRadius: 8,
                   padding: "12px 14px",
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   letterSpacing: "0.05em",
                   textTransform: "uppercase",
@@ -646,7 +646,7 @@ function FormAuditDetail({ id }: { id: number }) {
                   border: "none",
                   borderRadius: 8,
                   padding: "12px 16px",
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   letterSpacing: "0.05em",
                   textTransform: "uppercase",
@@ -681,7 +681,7 @@ function FormAuditDetail({ id }: { id: number }) {
                   color: C.t2,
                   borderRadius: 8,
                   padding: "12px 14px",
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   letterSpacing: "0.05em",
                   textTransform: "uppercase",
@@ -703,7 +703,7 @@ function FormAuditDetail({ id }: { id: number }) {
                   border: "none",
                   borderRadius: 8,
                   padding: "12px 16px",
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   letterSpacing: "0.05em",
                   textTransform: "uppercase",

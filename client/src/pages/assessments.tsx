@@ -207,7 +207,7 @@ function Eyebrow({ children, color = C.t4, style }: { children: ReactNode; color
   return (
     <div style={{
       color, fontSize: 9, fontWeight: 700, letterSpacing: 2.5,
-      textTransform: "uppercase", fontFamily: "'DM Sans',sans-serif",
+      textTransform: "uppercase", fontFamily: "var(--font-sans)",
       lineHeight: 1, ...style,
     }}>{children}</div>
   );
@@ -501,7 +501,7 @@ function AssessmentHero({
           </div>
           <div style={{
             color: C.t1, fontSize: 30, fontWeight: 800,
-            fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             letterSpacing: 0.8, lineHeight: 0.98,
           }}>
             {meta.label.replace(/^.*?·\s*/, "").toUpperCase()}
@@ -872,7 +872,7 @@ function HistoryPanel({
               <span
                 style={{
                   color: r.isCurrent ? color : C.t1,
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontSize: 16,
                   fontWeight: 800,
                 }}
@@ -991,7 +991,7 @@ function PathwayModal({
       >
         <Eyebrow color={def.color}>Pathway recommendation</Eyebrow>
         <h2 data-testid="text-pathway-rec-title" style={{
-          color: C.t1, fontSize: 22, fontWeight: 800, fontFamily: "'DM Sans',sans-serif",
+          color: C.t1, fontSize: 22, fontWeight: 800, fontFamily: "var(--font-sans)",
           margin: "10px 0 6px",
         }}>
           Switch to {def.label}?
@@ -1363,7 +1363,7 @@ function AiVisionScan({
               position: "absolute", inset: 0, background: "rgba(0,0,0,0.6)",
               display: "flex", alignItems: "center", justifyContent: "center",
               color: color, fontSize: 96, fontWeight: 900,
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}
           >
             {countdown}
@@ -1587,7 +1587,7 @@ function PARQScreen({ existing, current, onSaved, onBack }: {
                 }}>PAR-Q+ Result</div>
                 <div data-testid="text-parq-banner-headline" style={{
                   color: verdict === "cleared" ? C.emerald : C.crimson,
-                  fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontSize: 22, lineHeight: 1, letterSpacing: 1, marginBottom: 8,
                 }}>
                   {verdict === "cleared" ? "You're Cleared to Train" : "Medical Clearance Recommended"}
@@ -1832,7 +1832,7 @@ function NASMScreen({ existing, current, onSaved, onBack }: {
                     </div>
                   </div>
                   <div style={{
-                    fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontSize: 56, color: verdict.color, lineHeight: 0.85,
                   }}>
                     {detected}<span style={{ color: C.t4, fontSize: 22 }}> / {NASM_CHECKS.length}</span>
@@ -1967,7 +1967,7 @@ function ModeChooser({ meta, onChoose, recommended }: { meta: AssessmentMeta; on
           </div>
           <div style={{
             background: C.sapphire, borderRadius: 10, padding: "10px 0",
-            fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             fontSize: 15, letterSpacing: 1.5, color: "#fff", textAlign: "center",
           }}>USE AI CAMERA →</div>
         </button>
@@ -2358,7 +2358,7 @@ function FMSScreen({ existing, current, onSaved, onBack }: {
                 </div>
               </div>
               <div data-testid="text-fms-total" style={{
-                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontSize: 56, color: totalRisk.color, lineHeight: 0.85,
               }}>
                 {total}<span style={{ color: C.t4, fontSize: 22 }}> / 21</span>
@@ -2793,7 +2793,7 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
               style={{
                 width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
                 borderRadius: 12,
-                padding: 12, fontSize: 14, fontFamily: "'Rajdhani',sans-serif",
+                padding: 12, fontSize: 14, fontFamily: "var(--font-display)",
               }}
             />
             {(() => {
@@ -2880,7 +2880,7 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
               style={{
                 width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
                 borderRadius: 12,
-                padding: 12, fontSize: 14, fontFamily: "'Rajdhani',sans-serif",
+                padding: 12, fontSize: 14, fontFamily: "var(--font-display)",
               }}
             />
           </div>
@@ -2907,7 +2907,7 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
                     <Eyebrow color={meta.color}>{side === "left" ? "L Limb" : "R Limb"}</Eyebrow>
                     <div data-testid={`text-yb-composite-${side}`} style={{
-                      fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                      fontFamily: "var(--font-display)",
                       fontSize: 32, color: compColor, lineHeight: 0.9,
                     }}>
                       {comp ?? "—"}<span style={{ fontSize: 10, color: C.t4, marginLeft: 4, letterSpacing: 1 }}>COMP</span>
@@ -2935,7 +2935,7 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
                                 width: 64, background: C.ink3, border: `1px solid ${C.seam}`, color: C.t1,
                                 borderRadius: 8,
                                 padding: "6px 8px", fontSize: 13, textAlign: "right",
-                                fontFamily: "'Rajdhani',sans-serif",
+                                fontFamily: "var(--font-display)",
                               }}
                             />
                           </div>
@@ -2986,7 +2986,7 @@ function YBalanceScreen({ existing, current, onSaved, onBack }: {
               </div>
               <div style={{
                 color: asymmetry > 4 ? C.crimson : C.emerald,
-                fontFamily: "'Bebas Neue','Rajdhani',sans-serif", fontSize: 32, lineHeight: 1,
+                fontFamily: "var(--font-display)", fontSize: 32, lineHeight: 1,
               }}>{asymmetry.toFixed(1)}<span style={{ fontSize: 11, color: C.t4, marginLeft: 4 }}>CM</span></div>
             </div>
           )}
@@ -3174,7 +3174,7 @@ function ROMScreen({ existing, current, onSaved, onBack }: {
                         width: "100%", background: C.ink2, border: `1px solid ${C.seam}`, color: C.t1,
                         borderRadius: 8,
                         padding: "8px 10px", fontSize: 18, textAlign: "right", fontWeight: 800,
-                        fontFamily: "'Rajdhani',sans-serif",
+                        fontFamily: "var(--font-display)",
                       }}
                     />
                     <div data-testid={`bar-rom-band-${j.id}`} style={{
@@ -3362,7 +3362,7 @@ function CompletionRing({ done, total, size = 96 }: { done: number; total: numbe
         position: "absolute", inset: 0, display: "flex",
         flexDirection: "column", alignItems: "center", justifyContent: "center",
       }}>
-        <div style={{ color: C.t1, fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 800, lineHeight: 1 }}>
+        <div style={{ color: C.t1, fontFamily: "var(--font-display)", fontSize: 28, fontWeight: 800, lineHeight: 1 }}>
           {done}<span style={{ color: C.t4, fontSize: 14 }}>/{total}</span>
         </div>
         <div style={{ color: C.t4, fontSize: 8, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", marginTop: 2 }}>
@@ -3417,17 +3417,17 @@ function HubView({
                 letterSpacing: 1.8, textTransform: "uppercase", marginBottom: 6,
               }}>Clinical Screening</div>
               <div style={{
-                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: 0.88,
               }}>ASSESS</div>
               <div style={{
-                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: 0.88,
               }}>YOURSELF</div>
             </div>
             <div style={{ marginTop: 8, textAlign: "right" }} data-testid="text-completion-counter">
               <div style={{
-                fontFamily: "'Bebas Neue','Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
                 fontSize: 40, color: C.volt, lineHeight: 1,
               }}>{completedCount}/{ASSESSMENTS.length}</div>
               <div style={{ fontSize: 10, fontWeight: 800, color: C.t4, textTransform: "uppercase", letterSpacing: 1 }}>
@@ -3543,7 +3543,7 @@ function HubView({
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
-                      <div style={{ color: C.t1, fontSize: 15, fontWeight: 800, fontFamily: "'DM Sans',sans-serif" }}>
+                      <div style={{ color: C.t1, fontSize: 15, fontWeight: 800, fontFamily: "var(--font-sans)" }}>
                         {a.short}
                       </div>
                       <StatusBadge status={status} />

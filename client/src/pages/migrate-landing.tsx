@@ -32,7 +32,7 @@ const voltCta: React.CSSProperties = {
   border: "none",
   borderRadius: 8,
   padding: "14px 22px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
@@ -85,10 +85,10 @@ export default function MigrateLanding() {
 
   if (error || !data) {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
         <div style={{ width: "100%", maxWidth: 360, background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12, padding: 32, textAlign: "center" }}>
           <AlertCircle style={{ width: 48, height: 48, color: C.crimson, margin: "0 auto 16px", strokeWidth: 1.6 }} />
-          <h2 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 20, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Link not valid</h2>
+          <h2 style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 20, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Link not valid</h2>
           <p style={{ fontSize: 14, color: C.t3, marginBottom: 16 }} data-testid="text-magic-error">
             {(error as Error)?.message || "This activation link is invalid, used, or expired."}
           </p>
@@ -102,7 +102,7 @@ export default function MigrateLanding() {
   const greeting = data.firstName ? `Hi ${data.firstName}!` : "Welcome!";
 
   return (
-    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
       <div style={{ width: "100%", maxWidth: 360, display: "flex", flexDirection: "column", gap: 16 }}>
         <div style={{ textAlign: "center" }}>
           <div style={{
@@ -119,7 +119,7 @@ export default function MigrateLanding() {
           </div>
           <Label color={C.volt} style={{ marginBottom: 8 }}>Activation</Label>
           <h1 style={{
-            fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+            fontFamily: "var(--font-display)", fontWeight: 700,
             fontSize: 26, letterSpacing: "-0.01em", color: C.t1,
             textTransform: "uppercase",
           }} data-testid="text-magic-greeting">{greeting}</h1>

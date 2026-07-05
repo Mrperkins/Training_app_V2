@@ -78,7 +78,7 @@ function TopInsightCard() {
   const accent =
     top.severity === "high" ? "#FF453A"
     : top.severity === "medium" ? "#FF9F0A"
-    : "#C8FF00";
+    : "var(--volt)";
   const href = top.deepLink || "/inbox";
   const handleOpen = (e: MouseEvent) => {
     e.preventDefault();
@@ -94,7 +94,7 @@ function TopInsightCard() {
         display: "flex",
         margin: "12px 16px 0",
         padding: "12px 14px",
-        background: "linear-gradient(135deg, #131316 0%, #0a0a0c 100%)",
+        background: "linear-gradient(135deg, var(--ink-3) 0%, var(--ink) 100%)",
         border: `1px solid ${accent}44`,
         borderLeft: `3px solid ${accent}`,
         color: "#fff",
@@ -192,7 +192,7 @@ function DailySynthesisCard() {
       onClick={() => setOpen(o => !o)}
       style={{
         margin: "12px 16px 0", padding: "13px 15px", cursor: "pointer",
-        background: "linear-gradient(135deg, #16160b 0%, #0a0a0c 100%)",
+        background: "linear-gradient(135deg, color-mix(in srgb, var(--volt) 6%, var(--ink)) 0%, var(--ink) 100%)",
         border: `1px solid ${accent}55`, borderLeft: `3px solid ${accent}`,
         borderRadius: 10, color: V.white,
       }}
@@ -282,7 +282,7 @@ function ClosestGoalCard() {
         display: "block",
         margin: "12px 16px 0",
         padding: "12px 14px",
-        background: "linear-gradient(135deg, #131316 0%, #0a0a0c 100%)",
+        background: "linear-gradient(135deg, var(--ink-3) 0%, var(--ink) 100%)",
         border: `1px solid ${accent}44`,
         borderLeft: `3px solid ${accent}`,
         color: V.white,
@@ -314,7 +314,7 @@ function ClosestGoalCard() {
           Open →
         </span>
       </div>
-      <div style={{ marginTop: 8, height: 6, background: "#1a1a1a", borderRadius: 3, overflow: "hidden" }}>
+      <div style={{ marginTop: 8, height: 6, background: "var(--ink-5)", borderRadius: 3, overflow: "hidden" }}>
         <div style={{ width: `${pctInt}%`, height: "100%", background: accent, transition: "width .3s" }} />
       </div>
     </Link>
@@ -336,7 +336,7 @@ function ProposedUpdatesBanner() {
         display: "flex",
         margin: "12px 16px 0",
         padding: "12px 14px",
-        background: "linear-gradient(135deg, #14180a 0%, #0d1006 100%)",
+        background: "linear-gradient(135deg, color-mix(in srgb, var(--volt) 8%, var(--ink)) 0%, color-mix(in srgb, var(--volt) 4%, var(--ink)) 100%)",
         border: "1px solid #C8FF0044",
         borderLeft: "3px solid #C8FF00",
         color: "#fff",
@@ -347,7 +347,7 @@ function ProposedUpdatesBanner() {
     >
       <div style={{
         width: 32, height: 32, borderRadius: "50%",
-        background: "rgba(200,255,0,.15)", flexShrink: 0,
+        background: "color-mix(in srgb, var(--volt) 15%, transparent)", flexShrink: 0,
         display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16,
       }}>✦</div>
       <div style={{ flex: 1, minWidth: 0 }}>
@@ -366,19 +366,19 @@ function ProposedUpdatesBanner() {
 }
 
 const V = {
-  volt: "#C8FF00",
-  bg: "#090909",
-  card: "#111",
-  border: "#1e1e1e",
-  white: "#fff",
-  muted: "#666",
-  dim: "#333",
+  volt: "var(--volt)",
+  bg: "var(--ink)",
+  card: "var(--ink-3)",
+  border: "var(--seam)",
+  white: "var(--t1)",
+  muted: "var(--t4)",
+  dim: "var(--t5)",
   red: "#FF453A",
   orange: "#FF9F0A",
   blue: "#0A84FF",
   green: "#30D158",
-  display: "'Bebas Neue','Anton',sans-serif",
-  sans: "'DM Sans','Helvetica Neue',sans-serif",
+  display: "var(--font-display)",
+  sans: "var(--font-sans)",
 };
 
 type DashboardResp = {
@@ -491,7 +491,7 @@ function Skeleton({
         width: w ?? "100%",
         marginBottom: mb,
         borderRadius: 12,
-        background: `linear-gradient(90deg, ${V.card} 0%, #1a1a1a 50%, ${V.card} 100%)`,
+        background: `linear-gradient(90deg, ${V.card} 0%, var(--ink-5) 50%, ${V.card} 100%)`,
         backgroundSize: "200% 100%",
         animation: "voltShimmer 1.4s ease-in-out infinite",
       }}
@@ -518,7 +518,7 @@ function SleepLastNightWidget() {
       style={{
         display: "flex", alignItems: "center", gap: 12,
         margin: "12px 16px 0", padding: "12px 14px",
-        background: "linear-gradient(135deg, #0a1426 0%, #050a14 100%)",
+        background: "linear-gradient(135deg, color-mix(in srgb, #0A84FF 12%, var(--ink)) 0%, var(--ink) 100%)",
         border: "1px solid rgba(56,139,253,.25)",
         borderLeft: "3px solid #388bfd",
         textDecoration: "none", color: V.white,
@@ -532,7 +532,7 @@ function SleepLastNightWidget() {
         flexShrink: 0,
       }}>
         <span data-testid="text-widget-sleep-score" style={{
-          fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+          fontFamily: "var(--font-display)", fontWeight: 700,
           fontSize: 16, color, lineHeight: 1,
         }}>{latest.score ?? "—"}</span>
       </div>
@@ -542,7 +542,7 @@ function SleepLastNightWidget() {
           textTransform: "uppercase", color: "#388bfd",
         }}>Last night</div>
         <div data-testid="text-widget-sleep-duration" style={{
-          fontFamily: "'Rajdhani',sans-serif", fontWeight: 700,
+          fontFamily: "var(--font-display)", fontWeight: 700,
           fontSize: 18, marginTop: 2, color: V.white,
         }}>
           {latest.durationHours != null ? `${latest.durationHours.toFixed(1)}h sleep` : "Sleep logged"}
@@ -1155,7 +1155,7 @@ export default function Dashboard() {
         .volt-home *{box-sizing:border-box;}
         .volt-home .hscroll{display:flex;gap:12px;overflow-x:auto;padding:0 20px 2px;-ms-overflow-style:none;scrollbar-width:none;}
         .volt-home .hscroll::-webkit-scrollbar{display:none;}
-        @keyframes pulseGlow{0%,100%{box-shadow:0 4px 24px ${V.volt}35;}50%{box-shadow:0 4px 32px ${V.volt}65;}}
+        @keyframes pulseGlow{0%,100%{box-shadow:0 4px 24px color-mix(in srgb, ${V.volt} 21%, transparent);}50%{box-shadow:0 4px 32px color-mix(in srgb, ${V.volt} 40%, transparent);}}
         @keyframes blink{0%,100%{opacity:1;}50%{opacity:.3;}}
         @keyframes voltShimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}
       `}</style>
@@ -1184,7 +1184,7 @@ export default function Dashboard() {
               display: "block",
               margin: "12px 16px 0",
               padding: "12px 14px",
-              background: "linear-gradient(135deg, #2a0a0a 0%, #1a0707 100%)",
+              background: "linear-gradient(135deg, color-mix(in srgb, #FF453A 16%, var(--ink)) 0%, color-mix(in srgb, #FF453A 7%, var(--ink)) 100%)",
               border: `1px solid #dc2626`,
               borderLeft: `3px solid #f59e0b`,
               color: V.white,
@@ -1220,7 +1220,7 @@ export default function Dashboard() {
               display: "flex",
               margin: "12px 16px 0",
               padding: "12px 14px",
-              background: "linear-gradient(135deg, #0a1422 0%, #060d18 100%)",
+              background: "linear-gradient(135deg, color-mix(in srgb, #0A84FF 10%, var(--ink)) 0%, var(--ink) 100%)",
               border: "1px solid #1e3a5f",
               borderLeft: "3px solid #3b82f6",
               color: V.white,
@@ -1252,7 +1252,7 @@ export default function Dashboard() {
               display: "flex",
               margin: "12px 16px 0",
               padding: "12px 14px",
-              background: "linear-gradient(135deg, #062f1f 0%, #04211a 100%)",
+              background: "linear-gradient(135deg, color-mix(in srgb, #30D158 16%, var(--ink)) 0%, color-mix(in srgb, #30D158 9%, var(--ink)) 100%)",
               border: `1px solid #16a34a`,
               borderLeft: `3px solid #22c55e`,
               color: V.white,
@@ -1314,9 +1314,9 @@ export default function Dashboard() {
           <div style={{
             position: "absolute", inset: 0,
             background: `
-              radial-gradient(ellipse at 25% 0%, #1a2200 0%, transparent 55%),
-              radial-gradient(ellipse at 80% 60%, #0d1500 0%, transparent 50%),
-              linear-gradient(160deg, #111800 0%, #090909 100%)`,
+              radial-gradient(ellipse at 25% 0%, color-mix(in srgb, ${V.volt} 10%, ${V.bg}) 0%, transparent 55%),
+              radial-gradient(ellipse at 80% 60%, color-mix(in srgb, ${V.volt} 5%, ${V.bg}) 0%, transparent 50%),
+              linear-gradient(160deg, color-mix(in srgb, ${V.volt} 7%, ${V.bg}) 0%, ${V.bg} 100%)`,
           }} />
           {/* diagonal rule lines */}
           <svg style={{ position: "absolute", inset: 0, opacity: 0.04 }} width="100%" height="100%" viewBox="0 0 430 420" preserveAspectRatio="none">
@@ -1403,7 +1403,7 @@ export default function Dashboard() {
               <>
                 <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
                   <span data-testid="badge-phase" style={{
-                    background: `${V.volt}18`, border: `1px solid ${V.volt}35`, borderRadius: 20,
+                    background: `color-mix(in srgb, ${V.volt} 9%, transparent)`, border: `1px solid color-mix(in srgb, ${V.volt} 21%, transparent)`, borderRadius: 20,
                     padding: "3px 12px", fontSize: 10, fontWeight: 700, color: V.volt,
                     letterSpacing: 1.2, textTransform: "uppercase",
                   }}>{phaseTag}</span>
@@ -1462,7 +1462,7 @@ export default function Dashboard() {
               <div data-testid="empty-no-program">
                 <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
                   <span style={{
-                    background: `${V.volt}18`, border: `1px solid ${V.volt}35`, borderRadius: 20,
+                    background: `color-mix(in srgb, ${V.volt} 9%, transparent)`, border: `1px solid color-mix(in srgb, ${V.volt} 21%, transparent)`, borderRadius: 20,
                     padding: "3px 12px", fontSize: 10, fontWeight: 700, color: V.volt,
                     letterSpacing: 1.2, textTransform: "uppercase",
                   }}>Get started</span>
@@ -1597,7 +1597,7 @@ export default function Dashboard() {
                       data-testid="text-pathway-band-adapted"
                       style={{
                         marginLeft: "auto",
-                        background: `${V.volt}18`, color: V.volt, borderRadius: 4,
+                        background: `color-mix(in srgb, ${V.volt} 9%, transparent)`, color: V.volt, borderRadius: 4,
                         padding: "2px 6px", fontSize: 9, fontWeight: 800,
                         letterSpacing: 1, textTransform: "uppercase",
                       }}
@@ -2067,7 +2067,7 @@ export default function Dashboard() {
                             top: 48, right: 10,
                             background: "rgba(0,0,0,.55)",
                             backdropFilter: "blur(8px)",
-                            border: `1px solid ${V.volt}40`,
+                            border: `1px solid color-mix(in srgb, ${V.volt} 25%, transparent)`,
                             borderRadius: 14,
                             padding: "2px 8px",
                             fontSize: 9,
@@ -2867,14 +2867,14 @@ function AchievementDashWidget() {
       style={{
         display: "flex", alignItems: "center", gap: 14,
         margin: "12px 20px 0", padding: "14px 18px",
-        background: V.card, border: `1px solid ${V.volt}22`,
+        background: V.card, border: `1px solid color-mix(in srgb, ${V.volt} 13%, transparent)`,
         borderLeft: `3px solid ${V.volt}`,
         cursor: "pointer", width: "calc(100% - 40px)", textAlign: "left",
         font: "inherit", color: "inherit",
       }}
     >
       <div style={{
-        width: 40, height: 40, background: `${V.volt}12`, border: `1px solid ${V.volt}30`,
+        width: 40, height: 40, background: `color-mix(in srgb, ${V.volt} 7%, transparent)`, border: `1px solid color-mix(in srgb, ${V.volt} 19%, transparent)`,
         display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
         fontSize: 20,
       }}>🏆</div>

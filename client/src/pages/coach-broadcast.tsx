@@ -47,7 +47,7 @@ const PRIMARY_CTA: React.CSSProperties = {
   color: C.ink,
   borderRadius: 8,
   padding: "12px 16px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase",
@@ -66,7 +66,7 @@ const GHOST_BTN: React.CSSProperties = {
   color: C.t2,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   cursor: "pointer",
 };
 
@@ -186,7 +186,7 @@ export default function CoachBroadcast() {
         </button>
         <Label>Community</Label>
         <h1 style={{
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           fontWeight: 700,
           fontSize: 30,
           letterSpacing: "0.05em",
@@ -218,7 +218,7 @@ export default function CoachBroadcast() {
                 background: active ? tint(C.orchid, 13) : C.ink2,
                 color: active ? C.orchid : C.t3,
                 cursor: "pointer",
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
               }}
               data-testid={`tab-broadcast-${t}`}
             >{t}</button>
@@ -251,7 +251,7 @@ export default function CoachBroadcast() {
                         textTransform: "uppercase",
                         letterSpacing: "0.08em",
                         cursor: "pointer",
-                        fontFamily: "'DM Sans',sans-serif",
+                        fontFamily: "var(--font-sans)",
                       }}
                       data-testid={`audience-${a.id}`}
                     >
@@ -282,7 +282,7 @@ export default function CoachBroadcast() {
                           fontWeight: 600,
                           textAlign: "left",
                           cursor: "pointer",
-                          fontFamily: "'DM Sans',sans-serif",
+                          fontFamily: "var(--font-sans)",
                         }}
                         data-testid={`pathway-${k}`}
                       >
@@ -344,7 +344,7 @@ export default function CoachBroadcast() {
                   color: C.t1,
                   marginBottom: 12,
                   outline: "none",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
                 data-testid="input-broadcast-topic"
               />
@@ -367,7 +367,7 @@ export default function CoachBroadcast() {
                     gap: 6,
                     cursor: "pointer",
                     opacity: draftMutation.isPending ? 0.6 : 1,
-                    fontFamily: "'DM Sans',sans-serif",
+                    fontFamily: "var(--font-sans)",
                   }}
                   data-testid="button-ai-draft"
                 >
@@ -415,7 +415,7 @@ export default function CoachBroadcast() {
               </div>
             </div>
             <div style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 24,
               fontWeight: 700,
               letterSpacing: "0.1em",

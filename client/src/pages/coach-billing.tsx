@@ -73,7 +73,7 @@ const voltCta = {
   color: C.ink,
   borderRadius: 8,
   padding: "12px 16px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   letterSpacing: "0.05em",
   textTransform: "uppercase" as const,
@@ -86,7 +86,7 @@ const ghostBtn = {
   color: C.t2,
   borderRadius: 8,
   padding: "10px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontWeight: 600,
 };
 
@@ -160,7 +160,7 @@ export default function CoachBillingPage() {
   return (
     <div
       className="min-h-screen"
-      style={{ background: C.ink, color: C.t1, fontFamily: "'DM Sans',sans-serif" }}
+      style={{ background: C.ink, color: C.t1, fontFamily: "var(--font-sans)" }}
       data-testid="page-coach-billing"
     >
       <div className="max-w-5xl mx-auto p-4 space-y-6">
@@ -168,7 +168,7 @@ export default function CoachBillingPage() {
           <h1
             data-testid="text-page-title"
             style={{
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 32,
               letterSpacing: -0.5,
@@ -344,7 +344,7 @@ export default function CoachBillingPage() {
                   data-testid="text-period-end"
                   style={{
                     marginTop: 8,
-                    fontFamily: "'Rajdhani',sans-serif",
+                    fontFamily: "var(--font-display)",
                     fontWeight: 700,
                     fontSize: 18,
                     color: C.t2,
@@ -425,7 +425,7 @@ export default function CoachBillingPage() {
                   background: active ? C.volt : "transparent",
                   color: active ? C.ink : C.t3,
                   border: "none",
-                  fontFamily: "'Rajdhani',sans-serif",
+                  fontFamily: "var(--font-display)",
                   fontWeight: 700,
                   fontSize: 12,
                   textTransform: "uppercase",
@@ -494,7 +494,7 @@ export default function CoachBillingPage() {
               background: C.volt,
               color: C.ink,
               border: "none",
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 12,
               textTransform: "uppercase",

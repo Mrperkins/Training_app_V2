@@ -87,10 +87,10 @@ function ProgressBar({ step }: { step: number }) {
 function StepHeader({ step, title, sub }: { step: number; title: string; sub: string }) {
   return (
     <div style={{ padding: "0 0 20px" }}>
-      <div style={{ color: C.t4, fontSize: 11, fontWeight: 600, letterSpacing: 2.5, textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", marginBottom: 6 }}>
+      <div style={{ color: C.t4, fontSize: 11, fontWeight: 600, letterSpacing: 2.5, textTransform: "uppercase", fontFamily: "var(--font-display)", marginBottom: 6 }}>
         Step {step} of {TOTAL_STEPS}
       </div>
-      <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 28, fontWeight: 700, color: C.t1, letterSpacing: 1.5, margin: "0 0 6px" }}>
+      <h1 style={{ fontFamily: "var(--font-display)", fontSize: 28, fontWeight: 700, color: C.t1, letterSpacing: 1.5, margin: "0 0 6px" }}>
         {title}
       </h1>
       <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.5, margin: 0 }}>{sub}</p>
@@ -151,7 +151,7 @@ function NavRow({
               padding: "10px 22px",
               fontSize: 13,
               fontWeight: 700,
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               letterSpacing: 1.5,
               textTransform: "uppercase",
               cursor: nextDisabled ? "default" : "pointer",
@@ -172,7 +172,7 @@ function FeatureChip({ icon, label }: { icon: ReactNode; label: string }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 8, border: `1px solid ${C.seam}`, background: C.ink3 }}>
       {icon}
-      <span style={{ color: C.t2, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>{label}</span>
+      <span style={{ color: C.t2, fontSize: 13, fontFamily: "var(--font-sans)" }}>{label}</span>
     </div>
   );
 }
@@ -184,7 +184,7 @@ function Step1Welcome({ onNext }: { onNext: () => void }) {
         <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 64, height: 64, borderRadius: 16, background: C.volt, marginBottom: 20 }}>
           <Ic n="bolt" sz={32} col="#000" />
         </div>
-        <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 32, fontWeight: 700, letterSpacing: 2, color: C.t1, margin: "0 0 8px" }}>
+        <h1 style={{ fontFamily: "var(--font-display)", fontSize: 32, fontWeight: 700, letterSpacing: 2, color: C.t1, margin: "0 0 8px" }}>
           WELCOME TO Aithos.Fit COACH
         </h1>
         <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.6, maxWidth: 340, margin: "0 auto" }}>
@@ -212,7 +212,7 @@ function Step1Welcome({ onNext }: { onNext: () => void }) {
           padding: "14px",
           fontSize: 15,
           fontWeight: 700,
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           letterSpacing: 2,
           textTransform: "uppercase",
           cursor: "pointer",
@@ -318,13 +318,13 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
     color: C.t1,
     fontSize: 14,
     padding: "10px 12px",
-    fontFamily: "'DM Sans',sans-serif",
+    fontFamily: "var(--font-sans)",
     width: "100%",
     outline: "none",
   };
   const labelStyle: CSSProperties = {
     color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2,
-    textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif",
+    textTransform: "uppercase", fontFamily: "var(--font-display)",
     display: "block", marginBottom: 6,
   };
 
@@ -497,7 +497,7 @@ function Step3PhotoAccent({ onBack, onNext }: { onBack: () => void; onNext: () =
 
   const labelStyle: CSSProperties = {
     color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2,
-    textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif",
+    textTransform: "uppercase", fontFamily: "var(--font-display)",
     display: "block", marginBottom: 8,
   };
 
@@ -530,7 +530,7 @@ function Step3PhotoAccent({ onBack, onNext }: { onBack: () => void; onNext: () =
               {logoUrl ? (
                 <img src={logoUrl} alt="Coach photo preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               ) : (
-                <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 28, color: previewAccent }}>
+                <span style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 28, color: previewAccent }}>
                   {initial}
                 </span>
               )}
@@ -544,7 +544,7 @@ function Step3PhotoAccent({ onBack, onNext }: { onBack: () => void; onNext: () =
                   background: C.ink3, border: `1px solid ${C.seam}`, color: C.t2,
                   borderRadius: 8, padding: "10px 14px", cursor: "pointer",
                   display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8,
-                  fontSize: 13, fontWeight: 600, fontFamily: "'DM Sans',sans-serif",
+                  fontSize: 13, fontWeight: 600, fontFamily: "var(--font-sans)",
                 }}
               >
                 {logoUrl ? <ImageIcon size={14} /> : <Upload size={14} />}
@@ -619,7 +619,7 @@ function Step3PhotoAccent({ onBack, onNext }: { onBack: () => void; onNext: () =
             </label>
           </div>
           {accent && (
-            <p style={{ color: C.t4, fontSize: 11, margin: "10px 0 0", fontFamily: "'DM Sans',sans-serif" }}>
+            <p style={{ color: C.t4, fontSize: 11, margin: "10px 0 0", fontFamily: "var(--font-sans)" }}>
               Selected: <span style={{ color: accent, fontWeight: 600 }}>{accent.toUpperCase()}</span>
             </p>
           )}
@@ -732,7 +732,7 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
               background: interval === i ? C.volt : C.ink3,
               color: interval === i ? "#000" : C.t3,
               border: `1px solid ${interval === i ? C.volt : C.seam}`,
-              fontSize: 12, fontWeight: 700, fontFamily: "'Rajdhani',sans-serif",
+              fontSize: 12, fontWeight: 700, fontFamily: "var(--font-display)",
               letterSpacing: 1.5, textTransform: "uppercase", cursor: "pointer",
             }}
           >
@@ -769,14 +769,14 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
               }}
             >
               {isPopular && (
-                <span style={{ position: "absolute", top: -1, right: 14, background: C.volt, color: "#000", fontSize: 9, fontWeight: 800, letterSpacing: 1.8, textTransform: "uppercase", padding: "2px 8px", borderRadius: "0 0 4px 4px", fontFamily: "'Rajdhani',sans-serif" }}>
+                <span style={{ position: "absolute", top: -1, right: 14, background: C.volt, color: "#000", fontSize: 9, fontWeight: 800, letterSpacing: 1.8, textTransform: "uppercase", padding: "2px 8px", borderRadius: "0 0 4px 4px", fontFamily: "var(--font-display)" }}>
                   Popular
                 </span>
               )}
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                    <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, fontWeight: 700, color: C.t1, letterSpacing: 1 }}>
+                    <div style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, color: C.t1, letterSpacing: 1 }}>
                       {t.name}
                     </div>
                     {isSelected && <Check size={14} color={C.volt} />}
@@ -784,7 +784,7 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                   <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5 }}>{t.blurb}</div>
                 </div>
                 <div style={{ textAlign: "right", flexShrink: 0 }}>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 18, fontWeight: 700, color: isSolo ? C.t2 : C.volt }}>
+                  <div style={{ fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700, color: isSolo ? C.t2 : C.volt }}>
                     ${dollars}
                     <span style={{ fontSize: 11, fontWeight: 400, color: C.t4 }}>/{interval === "year" ? "yr" : "mo"}</span>
                   </div>
@@ -813,7 +813,7 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
               padding: "13px",
               fontSize: 14,
               fontWeight: 700,
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               letterSpacing: 1.8,
               textTransform: "uppercase",
               cursor: checkoutMutation.isPending ? "default" : "pointer",
@@ -834,7 +834,7 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
               padding: "13px",
               fontSize: 14,
               fontWeight: 700,
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               letterSpacing: 1.8,
               textTransform: "uppercase",
               cursor: "pointer",
@@ -899,7 +899,7 @@ function Step5Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
             padding: "14px",
             fontSize: 14,
             fontWeight: 700,
-            fontFamily: "'Rajdhani',sans-serif",
+            fontFamily: "var(--font-display)",
             letterSpacing: 1.8,
             textTransform: "uppercase",
             cursor: inviteMutation.isPending ? "default" : "pointer",
@@ -911,7 +911,7 @@ function Step5Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderRadius: 8, border: `1px solid ${C.seam}`, background: C.ink3 }}>
-            <span style={{ flex: 1, color: C.t2, fontSize: 12, fontFamily: "'DM Sans',sans-serif", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-testid="text-invite-url">
+            <span style={{ flex: 1, color: C.t2, fontSize: 12, fontFamily: "var(--font-sans)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-testid="text-invite-url">
               {inviteUrl}
             </span>
             <button
@@ -920,7 +920,7 @@ function Step5Invite({ onBack, onNext }: { onBack: () => void; onNext: () => voi
               style={{ background: "none", border: "none", cursor: "pointer", color: copied ? C.volt : C.t3, display: "flex", alignItems: "center", gap: 4, flexShrink: 0, padding: 0 }}
             >
               {copied ? <Check size={14} /> : <Copy size={14} />}
-              <span style={{ fontSize: 12, fontWeight: 600, fontFamily: "'DM Sans',sans-serif" }}>{copied ? "Copied!" : "Copy"}</span>
+              <span style={{ fontSize: 12, fontWeight: 600, fontFamily: "var(--font-sans)" }}>{copied ? "Copied!" : "Copy"}</span>
             </button>
           </div>
           <p style={{ color: C.t4, fontSize: 12, margin: 0 }}>
@@ -954,7 +954,7 @@ function Step6Live({ onBack, onFinish, finishing }: { onBack: () => void; onFini
         <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 64, height: 64, borderRadius: "50%", border: `2px solid ${C.volt}`, marginBottom: 20 }}>
           <Check size={28} color={C.volt} strokeWidth={2.5} />
         </div>
-        <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 30, fontWeight: 700, letterSpacing: 2, color: C.t1, margin: "0 0 8px" }}>
+        <h1 style={{ fontFamily: "var(--font-display)", fontSize: 30, fontWeight: 700, letterSpacing: 2, color: C.t1, margin: "0 0 8px" }}>
           YOU'RE LIVE
         </h1>
         <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.6, maxWidth: 320, margin: "0 auto" }}>
@@ -964,7 +964,7 @@ function Step6Live({ onBack, onFinish, finishing }: { onBack: () => void; onFini
 
       {publicUrl && (
         <div style={{ marginBottom: 16, padding: "12px 14px", borderRadius: 8, border: `1px solid ${tint(C.volt, 30)}`, background: tint(C.volt, 8) }}>
-          <div style={{ color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", fontFamily: "'Rajdhani',sans-serif", marginBottom: 4 }}>
+          <div style={{ color: C.t3, fontSize: 11, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", fontFamily: "var(--font-display)", marginBottom: 4 }}>
             Your Public Page
           </div>
           <a
@@ -972,7 +972,7 @@ function Step6Live({ onBack, onFinish, finishing }: { onBack: () => void; onFini
             target="_blank"
             rel="noreferrer"
             data-testid="link-public-page"
-            style={{ color: C.volt, fontSize: 13, fontFamily: "'DM Sans',sans-serif", wordBreak: "break-all", textDecoration: "none" }}
+            style={{ color: C.volt, fontSize: 13, fontFamily: "var(--font-sans)", wordBreak: "break-all", textDecoration: "none" }}
           >
             {publicUrl}
           </a>
@@ -992,7 +992,7 @@ function Step6Live({ onBack, onFinish, finishing }: { onBack: () => void; onFini
             style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 8, border: `1px solid ${C.seam}`, background: C.ink3, textDecoration: "none" }}
           >
             {item.icon}
-            <span style={{ flex: 1, color: C.t2, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>{item.label}</span>
+            <span style={{ flex: 1, color: C.t2, fontSize: 13, fontFamily: "var(--font-sans)" }}>{item.label}</span>
             <ExternalLink size={12} color={C.t4} />
           </a>
         ))}
@@ -1011,7 +1011,7 @@ function Step6Live({ onBack, onFinish, finishing }: { onBack: () => void; onFini
           padding: "14px",
           fontSize: 15,
           fontWeight: 700,
-          fontFamily: "'Rajdhani',sans-serif",
+          fontFamily: "var(--font-display)",
           letterSpacing: 2,
           textTransform: "uppercase",
           cursor: finishing ? "default" : "pointer",

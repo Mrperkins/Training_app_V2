@@ -32,7 +32,7 @@ const ghostBtn: React.CSSProperties = {
   color: C.t2,
   borderRadius: 8,
   padding: "8px 14px",
-  fontFamily: "'DM Sans',sans-serif",
+  fontFamily: "var(--font-sans)",
   fontSize: 12,
   cursor: "pointer",
   display: "inline-flex",
@@ -47,7 +47,7 @@ const accentBtn: React.CSSProperties = {
   border: "none",
   borderRadius: 8,
   padding: "8px 14px",
-  fontFamily: "'Rajdhani',sans-serif",
+  fontFamily: "var(--font-display)",
   fontWeight: 700,
   fontSize: 12,
   letterSpacing: "0.05em",
@@ -263,7 +263,7 @@ function RatesSection() {
               <RowCard key={r.id}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 14, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }} data-testid={`text-rate-title-${r.id}`}>
+                    <p style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 14, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }} data-testid={`text-rate-title-${r.id}`}>
                       {r.title}
                     </p>
                     <p style={{ fontSize: 12, color: C.volt, marginTop: 2 }} data-testid={`text-rate-price-${r.id}`}>
@@ -480,7 +480,7 @@ function PromoSection() {
               <RowCard key={p.id}>
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 13, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }} data-testid={`text-promo-headline-${p.id}`}>
+                    <p style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 13, color: C.t1, textTransform: "uppercase", letterSpacing: "0.04em" }} data-testid={`text-promo-headline-${p.id}`}>
                       {p.headline}
                     </p>
                     {p.description && <p style={{ fontSize: 12, color: C.t3, marginTop: 4 }}>{p.description}</p>}
@@ -716,7 +716,7 @@ function DiscountCodesSection() {
               <RowCard key={c.id}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 14, color: C.t1, letterSpacing: "0.06em", textTransform: "uppercase" }} data-testid={`text-code-${c.id}`}>
+                    <p style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 14, color: C.t1, letterSpacing: "0.06em", textTransform: "uppercase" }} data-testid={`text-code-${c.id}`}>
                       {c.code}
                     </p>
                     <p style={{ fontSize: 11, color: C.t4, marginTop: 2 }}>

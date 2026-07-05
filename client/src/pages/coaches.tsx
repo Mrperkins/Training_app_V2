@@ -135,7 +135,7 @@ function CoachCardComponent({
         <div style={{ flex: 1, minWidth: 0 }}>
           <p
             style={{
-              fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 15,
+              fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 15,
               color: C.t1, letterSpacing: "-0.2px", textTransform: "uppercase",
               whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
             }}
@@ -190,7 +190,7 @@ function CoachCardComponent({
             <span
               style={{
                 padding: "2px 8px", borderRadius: 20, fontSize: 10, fontWeight: 600,
-                fontFamily: "'DM Sans',sans-serif",
+                fontFamily: "var(--font-sans)",
                 background: tint(accent, 12), color: accent,
               }}
               data-testid={`badge-style-${coach.coachUserId}`}
@@ -235,7 +235,7 @@ function CoachCardComponent({
           onClick={(e) => { e.stopPropagation(); if (coach.slug) setLocation(`/c/${coach.slug}`); }}
           style={{
             flex: 1, padding: "7px 0", borderRadius: 8, border: "none",
-            fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 12,
+            fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 12,
             letterSpacing: "0.06em", textTransform: "uppercase",
             background: C.ink3, color: C.t2,
             cursor: coach.slug ? "pointer" : "default",
@@ -254,7 +254,7 @@ function CoachCardComponent({
               border: `1px solid ${hasActiveSession ? C.amber : C.seam}`,
               background: hasActiveSession ? tint(C.amber, 10) : tint(C.volt, 10),
               color: hasActiveSession ? C.amber : C.volt,
-              fontFamily: "'Rajdhani',sans-serif",
+              fontFamily: "var(--font-display)",
               fontWeight: 700,
               fontSize: 12,
               letterSpacing: "0.06em",
@@ -404,7 +404,7 @@ export default function CoachesPage() {
 
         {/* Header */}
         <div style={{ marginBottom: 16 }}>
-          <h1 style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 26, letterSpacing: "-0.5px", color: C.t1, textTransform: "uppercase" }}>
+          <h1 style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 26, letterSpacing: "-0.5px", color: C.t1, textTransform: "uppercase" }}>
             Find a Coach
           </h1>
           <p style={{ color: C.t4, fontSize: 12, marginTop: 2 }}>
@@ -421,7 +421,7 @@ export default function CoachesPage() {
               onClick={() => setTab(t)}
               style={{
                 flex: 1, padding: "8px 0", borderRadius: 8,
-                fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 13,
+                fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 13,
                 letterSpacing: "0.06em", textTransform: "uppercase",
                 border: "none", cursor: "pointer",
                 background: tab === t ? C.volt : "transparent",
@@ -462,7 +462,7 @@ export default function CoachesPage() {
                   onClick={() => setStyleFilter(styleFilter === id ? "" : id)}
                   style={{
                     padding: "5px 12px", borderRadius: 20, border: "none", cursor: "pointer",
-                    fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 500,
+                    fontFamily: "var(--font-sans)", fontSize: 11, fontWeight: 500,
                     background: styleFilter === id ? C.volt : C.ink2,
                     color: styleFilter === id ? C.ink : C.t3,
                     outline: styleFilter === id ? "none" : `1px solid ${C.seam}`,
@@ -480,7 +480,7 @@ export default function CoachesPage() {
                   onClick={() => setShowSpecialties(!showSpecialties)}
                   style={{
                     padding: "5px 12px", borderRadius: 20, border: "none", cursor: "pointer",
-                    fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 500,
+                    fontFamily: "var(--font-sans)", fontSize: 11, fontWeight: 500,
                     background: specialtyFilters.length > 0 ? C.volt : C.ink2,
                     color: specialtyFilters.length > 0 ? C.ink : C.t3,
                     outline: specialtyFilters.length > 0 ? "none" : `1px solid ${C.seam}`,
@@ -513,7 +513,7 @@ export default function CoachesPage() {
                           }}
                           style={{
                             padding: "3px 10px", borderRadius: 20, border: "none", cursor: "pointer",
-                            fontFamily: "'DM Sans',sans-serif", fontSize: 11,
+                            fontFamily: "var(--font-sans)", fontSize: 11,
                             background: active ? C.volt : C.ink3,
                             color: active ? C.ink : C.t3,
                             outline: active ? "none" : `1px solid ${C.seam}`,
@@ -534,7 +534,7 @@ export default function CoachesPage() {
                 onChange={(e) => setPronounsFilter(e.target.value)}
                 style={{
                   padding: "5px 12px", borderRadius: 20,
-                  fontFamily: "'DM Sans',sans-serif", fontSize: 11,
+                  fontFamily: "var(--font-sans)", fontSize: 11,
                   background: pronounsFilter ? C.volt : C.ink2,
                   color: pronounsFilter ? C.ink : C.t3,
                   border: pronounsFilter ? "none" : `1px solid ${C.seam}`,
@@ -560,7 +560,7 @@ export default function CoachesPage() {
                   }}
                   style={{
                     padding: "5px 10px", borderRadius: 20, border: "none", cursor: "pointer",
-                    fontFamily: "'DM Sans',sans-serif", fontSize: 11,
+                    fontFamily: "var(--font-sans)", fontSize: 11,
                     background: C.ink3, color: C.t4,
                     outline: `1px solid ${C.seam}`,
                   }}
@@ -589,7 +589,7 @@ export default function CoachesPage() {
             data-testid="div-empty-coaches"
           >
             <Dumbbell style={{ width: 40, height: 40, color: C.t5, strokeWidth: 1.4 }} />
-            <p style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, fontSize: 16, color: C.t3, textTransform: "uppercase" }}>
+            <p style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 16, color: C.t3, textTransform: "uppercase" }}>
               {tab === "saved" ? "No saved coaches yet" : "No coaches found"}
             </p>
             <p style={{ fontSize: 12, color: C.t5, maxWidth: 240 }}>

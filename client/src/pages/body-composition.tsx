@@ -186,7 +186,7 @@ function TrendChart({
             <span style={{
               fontSize: 10, fontWeight: 700,
               color: deltaColor(stepDelta, invert),
-              fontFamily: "'DM Sans',sans-serif",
+              fontFamily: "var(--font-sans)",
             }}>{fmtSign(stepDelta)} {unit}</span>
           )}
         </div>
@@ -230,7 +230,7 @@ function TrendChart({
         {/* y labels */}
         {[0, 1].map(p => (
           <text key={p} x={4} y={padT + innerH * (1 - p) + 3}
-            fill={C.t5} fontSize={8} fontFamily="'DM Sans',sans-serif">
+            fill={C.t5} fontSize={8} fontFamily="var(--font-sans)">
             {fmt(yMin + (yMax - yMin) * p)}
           </text>
         ))}
@@ -240,7 +240,7 @@ function TrendChart({
             <line x1={padL} x2={W - padR} y1={sy(goal)} y2={sy(goal)}
               stroke={C.emerald} strokeWidth={1} strokeDasharray="3 3" opacity={0.7} />
             <text x={W - padR - 2} y={sy(goal) - 3} fill={C.emerald} fontSize={8}
-              textAnchor="end" fontFamily="'DM Sans',sans-serif">
+              textAnchor="end" fontFamily="var(--font-sans)">
               GOAL {fmt(goal)}
             </text>
           </g>
@@ -266,7 +266,7 @@ function TrendChart({
         {[0, Math.floor(valid.length / 2), valid.length - 1].map((i, k) => (
           <text key={k} x={sx(valid[i].x)} y={H - 4}
             textAnchor={k === 0 ? "start" : k === 2 ? "end" : "middle"}
-            fill={C.t5} fontSize={8} fontFamily="'DM Sans',sans-serif">
+            fill={C.t5} fontSize={8} fontFamily="var(--font-sans)">
             {valid[i].label}
           </text>
         ))}
@@ -315,7 +315,7 @@ function MeasField({
           data-testid={`input-meas-${id}`}
           style={{
             flex: 1, background: "transparent", border: "none", outline: "none",
-            color: C.t1, fontFamily: "'Rajdhani',sans-serif",
+            color: C.t1, fontFamily: "var(--font-display)",
             fontSize: 22, fontWeight: 700, padding: 0, minWidth: 0,
           }}
         />
@@ -659,11 +659,11 @@ export default function BodyCompositionPage() {
               : `${phase}`}
           </div>
           <div style={{
-            fontFamily: "'Bebas Neue','Anton',sans-serif",
+            fontFamily: "var(--font-display)",
             fontSize: 52, color: C.t1, lineHeight: 0.88, letterSpacing: 1.5, fontWeight: 700,
           }} data-testid="text-display-title-line1">BODY</div>
           <div style={{
-            fontFamily: "'Bebas Neue','Anton',sans-serif",
+            fontFamily: "var(--font-display)",
             fontSize: 52, color: C.volt, lineHeight: 0.88, letterSpacing: 1.5, fontWeight: 700,
           }} data-testid="text-display-title-line2">COMPOSITION</div>
 
@@ -723,7 +723,7 @@ export default function BodyCompositionPage() {
                 borderRight: i < arr.length - 1 ? `1px solid ${C.seam}` : "none",
               }} data-testid={`kpi-${s.sub.toLowerCase().replace(/[^a-z]/g, "-")}`}>
                 <div style={{
-                  fontFamily: "'Rajdhani',sans-serif", fontSize: 19, color: s.color, lineHeight: 1,
+                  fontFamily: "var(--font-display)", fontSize: 19, color: s.color, lineHeight: 1,
                 }}>{s.val}<span style={{ fontSize: 9, color: C.t4, marginLeft: 2 }}>{s.unit}</span></div>
                 <div style={{
                   fontSize: 8, fontWeight: 700, color: C.t4,
@@ -757,7 +757,7 @@ export default function BodyCompositionPage() {
                   color: active ? C.ink : C.t3,
                   fontSize: 10, fontWeight: 700, letterSpacing: 1.2,
                   textTransform: "uppercase", cursor: "pointer",
-                  fontFamily: "'DM Sans',sans-serif",
+                  fontFamily: "var(--font-sans)",
                 }}
               >{t.label}</button>
             );
@@ -933,7 +933,7 @@ function OverviewTab({
           </Arc>
           <div style={{ flex: 1 }}>
             <div style={{
-              fontFamily: "'Bebas Neue','Anton',sans-serif",
+              fontFamily: "var(--font-display)",
               fontSize: 24, color: scoreColor, letterSpacing: 1, lineHeight: 1,
             }} data-testid="text-score-label">{scoreLabel.toUpperCase()}</div>
             <div style={{ fontSize: 11, color: C.t3, marginTop: 4, lineHeight: 1.4 }}>
@@ -960,7 +960,7 @@ function OverviewTab({
             }} data-testid={`chip-mini-delta-${c.id}`}>
               <div style={{ fontSize: 8, color: C.t4, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>{c.label}</div>
               <div style={{
-                marginTop: 3, fontFamily: "'Rajdhani',sans-serif", fontSize: 16,
+                marginTop: 3, fontFamily: "var(--font-display)", fontSize: 16,
                 color: c.delta == null ? C.t4 : deltaColor(c.delta, c.invert),
               }}>{c.delta != null ? `${fmtSign(c.delta)} ${c.unit}` : "—"}</div>
             </div>
@@ -1002,7 +1002,7 @@ function OverviewTab({
                   </div>
                   <div style={{
                     display: "flex", justifyContent: "space-between",
-                    fontFamily: "'Rajdhani',sans-serif", fontSize: 14, color: C.t3, marginBottom: 6,
+                    fontFamily: "var(--font-display)", fontSize: 14, color: C.t3, marginBottom: 6,
                   }}>
                     <span>{fmt(g.current)} {g.unit}</span>
                     <span>→</span>
@@ -1029,7 +1029,7 @@ function OverviewTab({
             }} data-testid={`tile-snapshot-${s.label.toLowerCase().replace(/\s/g, "-")}`}>
               <Label color={C.t4}>{s.label}</Label>
               <div style={{
-                marginTop: 6, fontFamily: "'Rajdhani',sans-serif", fontSize: 22,
+                marginTop: 6, fontFamily: "var(--font-display)", fontSize: 22,
                 color: s.val == null ? C.t4 : deltaColor(s.val, s.invert),
               }}>{s.val != null ? fmtSign(s.val) : "—"}<span style={{ fontSize: 11, color: C.t4, marginLeft: 4 }}>{s.unit}</span></div>
               <div style={{ fontSize: 9, color: C.t5, marginTop: 2 }}>last 6 weeks</div>
@@ -1067,7 +1067,7 @@ function OverviewTab({
                 <div style={{
                   display: "flex", alignItems: "center", gap: 4, minWidth: 56, justifyContent: "flex-end",
                 }}>
-                  <span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, color: C.t1 }}>
+                  <span style={{ fontFamily: "var(--font-display)", fontSize: 16, color: C.t1 }}>
                     {last != null ? `${last}/5` : "—"}
                   </span>
                   {delta != null && (
@@ -1097,7 +1097,7 @@ function OverviewTab({
         >
           <div>
             <div style={{
-              fontFamily: "'Bebas Neue','Anton',sans-serif", fontSize: 22,
+              fontFamily: "var(--font-display)", fontSize: 22,
               letterSpacing: 1, lineHeight: 1,
             }}>WEEK {currentWeek ?? "—"} CHECK-IN</div>
             <div style={{ fontSize: 11, fontWeight: 700, marginTop: 4 }}>Due Today · 4 quick steps</div>
@@ -1166,7 +1166,7 @@ function CheckinFlow(props: {
               fontSize: 9, fontWeight: 700, letterSpacing: 0.8,
               textTransform: "uppercase", cursor: "pointer",
             }}>
-            <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 13 }}>0{i + 1}</div>
+            <div style={{ fontFamily: "var(--font-display)", fontSize: 13 }}>0{i + 1}</div>
             <div>{s}</div>
           </button>
         ))}
@@ -1181,7 +1181,7 @@ function CheckinFlow(props: {
               placeholder="000.0" data-testid="input-weight"
               style={{
                 flex: 1, background: "transparent", border: "none", outline: "none",
-                fontFamily: "'Rajdhani',sans-serif", fontSize: 56, fontWeight: 700,
+                fontFamily: "var(--font-display)", fontSize: 56, fontWeight: 700,
                 color: C.volt, letterSpacing: -1, padding: 0, minWidth: 0,
               }}
             />
@@ -1201,7 +1201,7 @@ function CheckinFlow(props: {
               background: C.ink3, border: `1px solid ${C.seam}`, borderRadius: 10, padding: "10px 11px",
             }}>
               <Label color={C.t4}>Last week</Label>
-              <div style={{ marginTop: 6, fontFamily: "'Rajdhani',sans-serif", fontSize: 20, color: C.t2 }}>
+              <div style={{ marginTop: 6, fontFamily: "var(--font-display)", fontSize: 20, color: C.t2 }}>
                 {prev?.weight != null ? `${fmt(wConv(prev.weight))} ${weightUnit}` : "—"}
               </div>
             </div>
@@ -1210,7 +1210,7 @@ function CheckinFlow(props: {
             }}>
               <Label color={C.t4}>6-Week Change</Label>
               <div style={{
-                marginTop: 6, fontFamily: "'Rajdhani',sans-serif", fontSize: 20,
+                marginTop: 6, fontFamily: "var(--font-display)", fontSize: 20,
                 color: sixDelta == null ? C.t4 : deltaColor(sixDelta, false),
               }}>{sixDelta != null ? `${fmtSign(wConv(sixDelta))} ${weightUnit}` : "—"}</div>
             </div>
@@ -1310,7 +1310,7 @@ function CheckinFlow(props: {
               width: "100%", minHeight: 70, background: C.ink3,
               border: `1px solid ${C.seam}`, borderRadius: 10,
               padding: "8px 10px", color: C.t1, fontSize: 11, resize: "vertical",
-              outline: "none", fontFamily: "'DM Sans',sans-serif",
+              outline: "none", fontFamily: "var(--font-sans)",
             }}
           />
         </Section>
@@ -1400,7 +1400,7 @@ function CheckinFlow(props: {
               width: "100%", padding: "14px 16px", borderRadius: 12, border: "none",
               background: canSubmit ? C.volt : C.ink4,
               color: canSubmit ? C.ink : C.t4,
-              fontFamily: "'Bebas Neue','Anton',sans-serif", fontSize: 22,
+              fontFamily: "var(--font-display)", fontSize: 22,
               letterSpacing: 1.5, cursor: canSubmit ? "pointer" : "not-allowed",
               boxShadow: canSubmit ? `0 6px 20px ${tint(C.volt, 25)}` : "none",
             }}>{submitting ? "SAVING…" : "SUBMIT CHECK-IN"}</button>
@@ -1436,7 +1436,7 @@ function CheckinFlow(props: {
             style={{
               flex: 2, padding: "12px", borderRadius: 12, border: "none",
               background: C.volt, color: C.ink,
-              fontFamily: "'Bebas Neue','Anton',sans-serif", fontSize: 18,
+              fontFamily: "var(--font-display)", fontSize: 18,
               letterSpacing: 1.5, cursor: "pointer",
             }}>Next →</button>
         </div>
@@ -1510,7 +1510,7 @@ function CheckinSubmitted({
           <Ic n="check" sz={28} col={C.volt} />
         </div>
         <div style={{
-          fontFamily: "'Bebas Neue','Anton',sans-serif", fontSize: 30,
+          fontFamily: "var(--font-display)", fontSize: 30,
           color: C.t1, letterSpacing: 1.2, lineHeight: 1,
         }} data-testid="text-success-title">WEEK {currentWeek ?? "—"} LOGGED</div>
         <div style={{
@@ -1547,7 +1547,7 @@ function CheckinSubmitted({
           style={{
             flex: 2, padding: "12px", borderRadius: 12, border: "none",
             background: C.volt, color: C.ink,
-            fontFamily: "'Bebas Neue','Anton',sans-serif", fontSize: 18,
+            fontFamily: "var(--font-display)", fontSize: 18,
             letterSpacing: 1.5, cursor: "pointer",
           }}>VIEW TRENDS →</button>
       </div>
@@ -1696,7 +1696,7 @@ function PhotosTab({
           style={{
             width: "100%", padding: "12px", borderRadius: 12, border: "none",
             background: C.volt, color: C.ink,
-            fontFamily: "'Bebas Neue','Anton',sans-serif", fontSize: 18,
+            fontFamily: "var(--font-display)", fontSize: 18,
             letterSpacing: 1.5, cursor: "pointer",
           }}>ADD PHOTOS →</button>
       </Section>
@@ -1760,7 +1760,7 @@ function PhotosTab({
               </div>
               <div style={{
                 marginTop: 6, fontSize: 10, color: C.t3, textAlign: "center",
-                fontFamily: "'Rajdhani',sans-serif",
+                fontFamily: "var(--font-display)",
               }}>
                 {e.weight != null ? `${fmt(wConv(e.weight))} ${weightUnit}` : "—"}
               </div>
@@ -1794,7 +1794,7 @@ function PhotosTab({
             }} data-testid={`text-glance-${m.label.toLowerCase()}`}>
               <Label color={C.t4}>{m.label}</Label>
               <div style={{
-                marginTop: 4, fontFamily: "'Rajdhani',sans-serif", fontSize: 18,
+                marginTop: 4, fontFamily: "var(--font-display)", fontSize: 18,
                 color: m.v == null ? C.t4 : m.v.color,
               }}>{m.v == null ? "—" : `${fmtSign(m.v.d)} ${m.unit}`}</div>
             </div>
@@ -1806,7 +1806,7 @@ function PhotosTab({
         style={{
           width: "100%", padding: "14px", borderRadius: 12, border: "none",
           background: C.volt, color: C.ink,
-          fontFamily: "'Bebas Neue','Anton',sans-serif", fontSize: 20,
+          fontFamily: "var(--font-display)", fontSize: 20,
           letterSpacing: 1.5, cursor: "pointer",
         }}>ADD WEEK {currentWeek ?? totalEntries + 1} PHOTOS →</button>
     </>
@@ -1884,7 +1884,7 @@ function LogTab({
                   </div>
                 </div>
                 <div style={{ textAlign: "right", marginRight: 8 }}>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: 16, color: C.t1 }}>
+                  <div style={{ fontFamily: "var(--font-display)", fontSize: 16, color: C.t1 }}>
                     {e.weight != null ? `${fmt(wConv(e.weight))}` : "—"}
                   </div>
                   {wDelta != null && (
@@ -1916,7 +1916,7 @@ function LogTab({
                       }}>
                         <div style={{ fontSize: 8, color: C.t5, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase" }}>{m.label}</div>
                         <div style={{
-                          fontFamily: "'Rajdhani',sans-serif", fontSize: 14,
+                          fontFamily: "var(--font-display)", fontSize: 14,
                           color: m.v == null ? C.t4 : C.t1,
                         }}>{m.v != null ? `${fmt(m.v)}"` : "—"}</div>
                       </div>
@@ -1934,7 +1934,7 @@ function LogTab({
                       }}>
                         <div style={{ fontSize: 8, color: C.t5, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase" }}>{m.label}</div>
                         <div style={{
-                          fontFamily: "'Rajdhani',sans-serif", fontSize: 14,
+                          fontFamily: "var(--font-display)", fontSize: 14,
                           color: m.v == null ? C.t4 : C.t1,
                         }}>{m.v != null ? `${m.v}${m.suffix || ""}` : "—"}</div>
                       </div>
