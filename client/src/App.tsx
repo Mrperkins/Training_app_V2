@@ -167,7 +167,10 @@ function Router() {
       <Route path="/rehab-intake" component={RehabIntake} />
       <Route path="/pain-report" component={PainReport} />
       <Route path="/recovery-coach" component={RecoveryCoach} />
-      <Route path="/coach" component={CoachAgent} />
+      {/* Athlete-facing conversational "VOLT Coach". Lives on its own path so
+          it no longer shadows the coach dashboard registered at /coach below —
+          in a wouter <Switch> the first matching <Route> wins. */}
+      <Route path="/volt-coach" component={CoachAgent} />
       <Route path="/pricing" component={Pricing} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
