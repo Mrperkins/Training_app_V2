@@ -262,15 +262,22 @@ function CMicroBar({ T, value, max, label, unit }) {
 }
 
 function CHeader({ T, kicker, eyebrow, title, sub }) {
+  const [, navigate] = useLocation();
   return (
     <div style={{ padding: '12px 24px 24px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
-        <button style={{ width: 36, height: 36, borderRadius: 18, background: 'transparent', border: `1px solid ${T.line}`,
+        <button
+          onClick={() => window.dispatchEvent(new Event("volt:open-menu"))}
+          aria-label="Open menu"
+          style={{ width: 36, height: 36, borderRadius: 18, background: 'transparent', border: `1px solid ${T.line}`, cursor: 'pointer',
           color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="menu" size={16} color={T.t2}/>
         </button>
         <AithosWordmark family={clinicFont.display} size={20} weight={400} color={T.t1} tracking={-0.005} subtle/>
-        <button style={{ width: 36, height: 36, borderRadius: 18, background: 'transparent', border: `1px solid ${T.line}`,
+        <button
+          onClick={() => navigate("/profile")}
+          aria-label="Profile"
+          style={{ width: 36, height: 36, borderRadius: 18, background: 'transparent', border: `1px solid ${T.line}`, cursor: 'pointer',
           color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="user" size={16} color={T.t2}/>
         </button>
@@ -395,6 +402,26 @@ function ClinicHome({ mode='dark', d=1 }) {
             <Icon name="arrow" size={14} color={T.t2}/>
           </div>
         </CPanel>
+
+        {/* AI Coach + Pathway quick access */}
+        <div style={{ display: 'flex', gap: 12 }}>
+          <CPanel T={T} d={d} pad={18} style={{ flex: 1 }}>
+            <div onClick={() => navigate("/volt-coach")} style={{ cursor: 'pointer' }}>
+              <CLabel T={T} color={T.camel}>AI Coach</CLabel>
+              <CSerif T={T} size={20} italic weight={400} style={{ marginTop: 8 }}>Ask anything</CSerif>
+              <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t3, marginTop: 8, letterSpacing: '0.12em', textTransform: 'uppercase' }}>Training · form · recovery</div>
+            </div>
+          </CPanel>
+          <CPanel T={T} d={d} pad={18} style={{ flex: 1 }}>
+            <div onClick={() => navigate("/profile?pathway=change")} style={{ cursor: 'pointer' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <CLabel T={T}>Pathway</CLabel>
+                <CLabel T={T} color={T.camel}>Change</CLabel>
+              </div>
+              <CSerif T={T} size={22} italic weight={400} style={{ marginTop: 8 }}>{D.pathwayLabel}</CSerif>
+            </div>
+          </CPanel>
+        </div>
 
         {/* Quick stats — index style */}
         <CPanel T={T} d={d} pad={20}>

@@ -2104,6 +2104,16 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
     }
   }, []);
 
+  // Deep-link from the slide menu's "Change Pathway" entry (/profile?pathway=change):
+  // open the pathway selection sheet on mount so pathway switching is one tap
+  // from anywhere in the redesigned UI.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("pathway") === "change") {
+      setPendingDraft(null);
+      setPathwaySheetOpen(true);
+    }
+  }, []);
+
   const { toast } = useToast();
 
   const currentWeightLb = latestBody?.weight || profile.currentWeightLb || 175;

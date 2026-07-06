@@ -270,15 +270,22 @@ function EMicroRing({ T, value, max, label, unit, color }) {
 }
 
 function EHeader({ T, kicker, title, sub, italic=true }) {
+  const [, navigate] = useLocation();
   return (
     <div style={{ padding: '14px 24px 22px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <button style={{ width: 36, height: 36, borderRadius: 18, background: T.surface, border: `1px solid ${T.line}`,
+        <button
+          onClick={() => window.dispatchEvent(new Event("volt:open-menu"))}
+          aria-label="Open menu"
+          style={{ width: 36, height: 36, borderRadius: 18, background: T.surface, border: `1px solid ${T.line}`, cursor: 'pointer',
           color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="menu" size={16} color={T.t2}/>
         </button>
         <AithosWordmark family={emberFont.body} size={14} weight={600} color={T.t2} tracking={0.18} subtle/>
-        <button style={{ width: 36, height: 36, borderRadius: 18, background: T.surface, border: `1px solid ${T.line}`,
+        <button
+          onClick={() => navigate("/inbox")}
+          aria-label="Inbox"
+          style={{ width: 36, height: 36, borderRadius: 18, background: T.surface, border: `1px solid ${T.line}`, cursor: 'pointer',
           color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="bell" size={16} color={T.t2}/>
         </button>
@@ -410,6 +417,26 @@ function EmberHome({ mode='dark', d=1 }) {
             — Coach AI · informed by Whoop, sleep, plan
           </div>
         </EPanel>
+
+        {/* AI Coach + Pathway quick access */}
+        <div style={{ display: 'flex', gap: 10 }}>
+          <EPanel T={T} d={d} pad={16} style={{ flex: 1 }}>
+            <div onClick={() => navigate("/volt-coach")} style={{ cursor: 'pointer' }}>
+              <Icon name="sparkle" size={16} color={T.accent}/>
+              <div style={{ fontFamily: emberFont.display, fontSize: 18, color: T.t1, marginTop: 8, fontStyle: 'italic' }}>AI Coach</div>
+              <div style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t2, marginTop: 4, lineHeight: 1.4 }}>Ask about training, form &amp; recovery</div>
+            </div>
+          </EPanel>
+          <EPanel T={T} d={d} pad={16} style={{ flex: 1 }}>
+            <div onClick={() => navigate("/profile?pathway=change")} style={{ cursor: 'pointer' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <ELabel T={T}>Pathway</ELabel>
+                <span style={{ fontFamily: emberFont.body, fontSize: 10, color: T.accent, letterSpacing: '0.16em', textTransform: 'uppercase', fontWeight: 600 }}>Change</span>
+              </div>
+              <div style={{ fontFamily: emberFont.display, fontSize: 20, color: T.t1, marginTop: 8, letterSpacing: '-0.01em' }}>{D.pathwayLabel}</div>
+            </div>
+          </EPanel>
+        </div>
 
         {/* Trio */}
         <div style={{ display: 'flex', gap: 10 }}>

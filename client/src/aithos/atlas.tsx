@@ -292,7 +292,10 @@ function AHeader({ T, title, sub, kicker }) {
             color: T.t1, margin: 0, letterSpacing: '-0.02em' }}>{title}</h1>
           {sub && <div style={{ fontFamily: atlasFont.body, fontSize: 13, color: T.t2, marginTop: 4 }}>{sub}</div>}
         </div>
-        <button style={{ width: 36, height: 36, borderRadius: 18, border: `1px solid ${T.line}`,
+        <button
+          onClick={() => window.dispatchEvent(new Event("volt:open-menu"))}
+          aria-label="Open menu"
+          style={{ width: 36, height: 36, borderRadius: 18, border: `1px solid ${T.line}`, cursor: 'pointer',
           background: 'transparent', color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="user" size={16} color={T.t2}/>
         </button>
@@ -405,6 +408,30 @@ function AtlasHome({ mode='dark', d=1 }) {
             </div>
           </div>
         </APanel>
+
+        {/* AI Coach + Pathway quick access */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <APanel T={T} d={d} pad={16}>
+            <div onClick={() => navigate("/volt-coach")} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ width: 28, height: 28, borderRadius: 8, background: T.chip, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="sparkle" size={14} color={T.accent}/>
+              </div>
+              <div>
+                <div style={{ fontFamily: atlasFont.body, fontSize: 14, color: T.t1, fontWeight: 500 }}>AI Coach</div>
+                <div style={{ fontFamily: atlasFont.body, fontSize: 12, color: T.t2, marginTop: 2, lineHeight: 1.4 }}>Ask about training, form &amp; recovery</div>
+              </div>
+            </div>
+          </APanel>
+          <APanel T={T} d={d} pad={16}>
+            <div onClick={() => navigate("/profile?pathway=change")} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10, height: '100%' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <ALabel T={T}>Pathway</ALabel>
+                <span style={{ fontFamily: atlasFont.mono, fontSize: 10, color: T.accent, letterSpacing: '0.16em', textTransform: 'uppercase' }}>Change</span>
+              </div>
+              <div style={{ fontFamily: atlasFont.body, fontSize: 15, color: T.t1, fontWeight: 500, marginTop: 'auto' }}>{D.pathwayLabel}</div>
+            </div>
+          </APanel>
+        </div>
 
         {/* Weekly load */}
         <APanel T={T} d={d} pad={18}>
