@@ -1673,12 +1673,21 @@ export async function registerRoutes(
   if (process.env.NODE_ENV === "development") {
     assertDevOnly("dev-test-user seed block");
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
+    // Default role for the shared dev account is "athlete" so the dev app opens
+    // on the athlete experience. The coach profile is still seeded below (with
+    // demo clients) so the DevRoleSwitcher can flip to the coach side intact.
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
-    if (!existingProfile) {
-      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "coach" });
-    } else if (!existingProfile.role) {
-      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "coach" });
+    const devRoleMigrated = await storage.hasRanMigration("dev_user_athlete_default_v1");
+    if (!existingProfile || !existingProfile.role) {
+      // Fresh dev DB — start as an athlete.
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "athlete" });
+    } else if (existingProfile.role === "coach" && !devRoleMigrated) {
+      // Existing dev DB seeded under the old "coach" default — flip it to
+      // athlete exactly once. After this the DevRoleSwitcher owns the role and
+      // this branch never fires again, so toggling back to coach still sticks.
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "athlete" });
     }
+    if (!devRoleMigrated) await storage.markMigrationRan("dev_user_athlete_default_v1");
     const existingCoach = await storage.getCoachProfile(DEV_USER_ID);
     if (!existingCoach) {
       await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "Aithos.Fit Demo Coaching", bio: "Dev test coach account", onboardingComplete: true });
@@ -17086,6 +17095,37 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         profile = await storage.upsertUserProfile({ userId, role: "athlete" });
       }
       res.json({ role: profile.role || "athlete" });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Switch the signed-in account between the athlete and coach portals. Flips
+  // the stored role and returns the correct landing path: the target side's
+  // dashboard when it's already set up, otherwise that side's onboarding.
+  // Backs the "Enter Coach Portal" / "Enter Athlete Portal" buttons in the
+  // athlete and coach slide menus. One account (email) can hold both an athlete
+  // profile and a coach profile; the role just selects which portal renders.
+  app.post("/api/me/portal", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const target = req.body?.target;
+      if (target !== "coach" && target !== "athlete") {
+        return res.status(400).json({ message: "target must be 'coach' or 'athlete'" });
+      }
+
+      await storage.upsertUserProfile({ userId, role: target });
+
+      let redirect: string;
+      if (target === "coach") {
+        const coach = await storage.getCoachProfile(userId);
+        redirect = coach?.onboardingComplete ? "/coach" : "/coach/onboarding";
+      } else {
+        const profile = await storage.getUserProfile(userId);
+        redirect = profile?.onboardingCompleted ? "/" : "/profile";
+      }
+
+      res.json({ role: target, redirect });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

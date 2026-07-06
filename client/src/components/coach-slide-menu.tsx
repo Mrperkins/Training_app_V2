@@ -2,9 +2,39 @@ import { useEffect, useMemo, useRef } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { C, Ic, Label, tint, type IconName } from "@/lib/volt";
+import { switchPortal } from "@/lib/portal";
 
 type Item = { label: string; href: string; icon: IconName; color?: string };
 type Group = { title: string; items: Item[] };
+
+// "Enter Athlete Portal" — flips the account to the athlete side. The server
+// routes to the athlete dashboard if onboarding is done, otherwise to athlete
+// onboarding. Shared by the mobile slide menu and the desktop sidebar.
+function EnterAthletePortalButton() {
+  return (
+    <button
+      data-testid="button-enter-athlete-portal"
+      onClick={() => { switchPortal("athlete").catch(() => {}); }}
+      style={{
+        display: "flex", alignItems: "center", gap: 10, width: "100%",
+        padding: "11px 10px", borderRadius: 8, marginBottom: 8,
+        background: tint(C.volt, 10), border: `1px solid ${tint(C.volt, 28)}`,
+        cursor: "pointer",
+      }}
+    >
+      <div style={{
+        width: 26, height: 26, borderRadius: 6,
+        background: tint(C.volt, 14), border: `1px solid ${tint(C.volt, 30)}`,
+        display: "flex", alignItems: "center", justifyContent: "center",
+      }}>
+        <Ic n="arrow" sz={13} col={C.volt} />
+      </div>
+      <span style={{ color: C.volt, fontSize: 13, fontWeight: 700, fontFamily: "var(--font-sans)" }}>
+        Enter Athlete Portal
+      </span>
+    </button>
+  );
+}
 
 const COACH_GROUPS: Group[] = [
   {
@@ -140,6 +170,7 @@ export function CoachDesktopSidebar() {
       </div>
 
       <div style={{ padding: "12px 16px", borderTop: `1px solid ${C.seam}` }}>
+        <EnterAthletePortalButton />
         <a href="/api/logout" data-testid="coach-sidebar-link-logout" style={{
           display: "flex", alignItems: "center", gap: 10,
           padding: "9px 8px", borderRadius: 6, textDecoration: "none",
@@ -249,6 +280,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
         </div>
 
         <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.seam}` }}>
+          <EnterAthletePortalButton />
           <a href="/api/logout" data-testid="coach-menu-link-logout" style={{
             display: "flex", alignItems: "center", gap: 10,
             padding: "10px 8px", borderRadius: 6, textDecoration: "none",
