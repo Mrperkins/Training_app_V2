@@ -12,6 +12,7 @@ import {
   UPCOMING, ADHERENCE_30, SLEEP_STAGES, HR_LIVE, LIFT_SERIES, BODY_COMP,
   HYDRATION_DAY, MICRO, STRENGTH_TRAJECTORY, VOLUME_BY_MUSCLE,
 } from "./runtime";
+import { PATHWAYS } from "@shared/pathways";
 
 const EX_IMG: Record<string, string> = {
   "back squat": "back-squat", "squat": "back-squat", "barbell squat": "back-squat",
@@ -210,9 +211,14 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
       };
     });
 
+  const pathwayKey = profile?.pathway ?? null;
+  const pathwayLabel = pathwayKey ? (PATHWAYS[pathwayKey]?.label ?? pathwayKey) : "Not set";
+
   const value = {
     // header
     firstName, greeting, kicker, kickerShort,
+    // pathway
+    pathwayKey, pathwayLabel,
     // recovery
     readiness, readinessPct: readiness ?? 0, readinessLabel,
     hrv: hrvNow != null ? String(Math.round(hrvNow)) : "—",

@@ -30,6 +30,13 @@ export const AFFILIATE_NAV_GROUPS: NavGroup[] = [
 
 export const ATHLETE_NAV_GROUPS: NavGroup[] = [
   {
+    title: "Coach & AI",
+    items: [
+      { label: "AI Coach", href: "/volt-coach", icon: "cpu", color: C.volt },
+      { label: "Recovery Coach", href: "/recovery-coach", icon: "heart" },
+    ],
+  },
+  {
     title: "Train",
     items: [
       { label: "Today's Workout", href: "/workout", icon: "bolt", color: C.volt },
@@ -55,6 +62,8 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
       { label: "Volume", href: "/volume", icon: "bar" },
       { label: "Personal Records", href: "/records", icon: "trophy" },
       { label: "Nutrition", href: "/nutrition", icon: "drop" },
+      { label: "Goals", href: "/goals", icon: "check" },
+      { label: "Lab Uploads", href: "/lab-uploads", icon: "plus" },
       { label: "Recomp Quest", href: "/recomp", icon: "trend" },
       { label: "Challenges", href: "/challenges", icon: "trophy" },
       { label: "Report Card", href: "/report-card", icon: "check" },
@@ -70,6 +79,8 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Daily Check-in", href: "/recovery", icon: "heart" },
       { label: "Recovery Score", href: "/recovery-score", icon: "activity" },
+      { label: "Sleep", href: "/sleep", icon: "activity" },
+      { label: "Healthspan", href: "/healthspan", icon: "heart" },
       { label: "Cardio", href: "/cardio", icon: "activity" },
       { label: "Creatine", href: "/creatine", icon: "drop" },
       { label: "Pelvic Floor Health", href: "/pelvic-floor", icon: "heart" },
@@ -90,8 +101,10 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Account",
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
+      { label: "Change Pathway", href: "/profile?pathway=change", icon: "refresh", color: C.volt },
       { label: "Connections", href: "/connections", icon: "refresh" },
       { label: "Progress Share", href: "/progress-share", icon: "refresh" },
+      { label: "Settings", href: "/settings", icon: "pencil" },
       { label: "Pricing", href: "/pricing", icon: "bolt" },
     ],
   },
