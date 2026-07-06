@@ -14,7 +14,7 @@
 
 substitutions:
   _REGION: us-central1
-  _SERVICE: volt-app
+  _SERVICE: strength-metrics
   _AR_REPO: volt-images
   _CLOUD_SQL_INSTANCE: "volt-fitness-ai:us-central1:strength-metrics-db"
   _RUN_SERVICE_ACCOUNT: ""

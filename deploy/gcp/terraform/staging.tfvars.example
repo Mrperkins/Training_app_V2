@@ -3,7 +3,7 @@
 project_id           = "volt-staging-XXXXXX"
 region               = "us-central1"
 name_prefix          = "volt-staging"
-service_name         = "volt-app-staging"
+service_name         = "strength-metrics-staging"
 ar_repo_name         = "volt-images-staging"
 uploads_bucket_name  = "volt-staging-uploads-XXXXXX"  # must be globally unique
 
