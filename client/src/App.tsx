@@ -691,6 +691,7 @@ function ClientAppShell({
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
           groups={affiliateOnly ? AFFILIATE_NAV_GROUPS : undefined}
+          affiliateOnly={affiliateOnly}
         />
         <PWAInstallPrompt />
       </div>

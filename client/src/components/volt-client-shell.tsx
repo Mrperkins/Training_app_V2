@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { C, Ic, Label, tint } from "@/lib/volt";
+import { switchPortal } from "@/lib/portal";
 
 export type NavItem = { label: string; href: string; icon: string; color?: string };
 export type NavGroup = { title: string; items: NavItem[] };
@@ -100,10 +101,12 @@ export function VoltSlideMenu({
   open,
   onClose,
   groups = ATHLETE_NAV_GROUPS,
+  affiliateOnly = false,
 }: {
   open: boolean;
   onClose: () => void;
   groups?: NavGroup[];
+  affiliateOnly?: boolean;
 }) {
   const [location, setLocation] = useLocation();
   useEffect(() => {
@@ -243,6 +246,31 @@ export function VoltSlideMenu({
           ))}
         </div>
         <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.seam}` }}>
+          {!affiliateOnly && (
+            <button
+              data-testid="button-enter-coach-portal"
+              onClick={() => { switchPortal("coach").catch(() => {}); }}
+              style={{
+                display: "flex", alignItems: "center", gap: 10, width: "100%",
+                padding: "11px 10px", borderRadius: 8, marginBottom: 8,
+                background: tint(C.volt, 10), border: `1px solid ${tint(C.volt, 28)}`,
+                cursor: "pointer",
+              }}
+            >
+              <div
+                style={{
+                  width: 26, height: 26, borderRadius: 6,
+                  background: tint(C.volt, 14), border: `1px solid ${tint(C.volt, 30)}`,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}
+              >
+                <Ic n="arrow" sz={13} col={C.volt} />
+              </div>
+              <span style={{ color: C.volt, fontSize: 13, fontWeight: 700, fontFamily: "var(--font-sans)" }}>
+                Enter Coach Portal
+              </span>
+            </button>
+          )}
           <a
             href="/api/logout"
             data-testid="menu-link-logout"

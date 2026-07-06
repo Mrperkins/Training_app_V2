@@ -17100,6 +17100,37 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  // Switch the signed-in account between the athlete and coach portals. Flips
+  // the stored role and returns the correct landing path: the target side's
+  // dashboard when it's already set up, otherwise that side's onboarding.
+  // Backs the "Enter Coach Portal" / "Enter Athlete Portal" buttons in the
+  // athlete and coach slide menus. One account (email) can hold both an athlete
+  // profile and a coach profile; the role just selects which portal renders.
+  app.post("/api/me/portal", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const target = req.body?.target;
+      if (target !== "coach" && target !== "athlete") {
+        return res.status(400).json({ message: "target must be 'coach' or 'athlete'" });
+      }
+
+      await storage.upsertUserProfile({ userId, role: target });
+
+      let redirect: string;
+      if (target === "coach") {
+        const coach = await storage.getCoachProfile(userId);
+        redirect = coach?.onboardingComplete ? "/coach" : "/coach/onboarding";
+      } else {
+        const profile = await storage.getUserProfile(userId);
+        redirect = profile?.onboardingCompleted ? "/" : "/profile";
+      }
+
+      res.json({ role: target, redirect });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   // Post-login redirect handler: assigns role for new users based on login intent
   // then redirects to the appropriate app experience
   app.get("/api/post-login", isAuthenticated, async (req, res) => {
