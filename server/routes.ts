@@ -1673,12 +1673,21 @@ export async function registerRoutes(
   if (process.env.NODE_ENV === "development") {
     assertDevOnly("dev-test-user seed block");
     await authStorage.upsertUser({ id: DEV_USER_ID, email: DEV_USER.email, firstName: DEV_USER.firstName, lastName: DEV_USER.lastName, profileImageUrl: null });
+    // Default role for the shared dev account is "athlete" so the dev app opens
+    // on the athlete experience. The coach profile is still seeded below (with
+    // demo clients) so the DevRoleSwitcher can flip to the coach side intact.
     const existingProfile = await storage.getUserProfile(DEV_USER_ID);
-    if (!existingProfile) {
-      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "coach" });
-    } else if (!existingProfile.role) {
-      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "coach" });
+    const devRoleMigrated = await storage.hasRanMigration("dev_user_athlete_default_v1");
+    if (!existingProfile || !existingProfile.role) {
+      // Fresh dev DB — start as an athlete.
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "athlete" });
+    } else if (existingProfile.role === "coach" && !devRoleMigrated) {
+      // Existing dev DB seeded under the old "coach" default — flip it to
+      // athlete exactly once. After this the DevRoleSwitcher owns the role and
+      // this branch never fires again, so toggling back to coach still sticks.
+      await storage.upsertUserProfile({ userId: DEV_USER_ID, role: "athlete" });
     }
+    if (!devRoleMigrated) await storage.markMigrationRan("dev_user_athlete_default_v1");
     const existingCoach = await storage.getCoachProfile(DEV_USER_ID);
     if (!existingCoach) {
       await storage.upsertCoachProfile({ coachUserId: DEV_USER_ID, businessName: "Aithos.Fit Demo Coaching", bio: "Dev test coach account", onboardingComplete: true });
