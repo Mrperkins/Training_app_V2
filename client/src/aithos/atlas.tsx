@@ -384,7 +384,7 @@ function AtlasHome({ mode='dark', d=1 }) {
             </div>
           </div>
           <div style={{ display: 'flex', borderTop: `1px solid ${T.line}` }}>
-            <button style={{ flex: 1, padding: '14px 0', background: 'transparent', border: 'none', color: T.t2,
+            <button onClick={() => navigate("/train")} style={{ flex: 1, padding: '14px 0', background: 'transparent', border: 'none', color: T.t2, cursor: 'pointer',
               fontFamily: atlasFont.body, fontSize: 13, fontWeight: 500, borderRight: `1px solid ${T.line}` }}>Preview</button>
             <button onClick={() => navigate("/workout")} style={{ flex: 2, padding: '14px 0', background: T.t1, color: T.bg,
               fontFamily: atlasFont.body, fontSize: 13, fontWeight: 500, border: 'none', display: 'flex',
@@ -454,11 +454,11 @@ function AtlasHome({ mode='dark', d=1 }) {
         <APanel T={T} d={d} pad={18}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <ALabel T={T}>Inbox · 1 new</ALabel>
-            <span style={{ fontFamily: atlasFont.mono, fontSize: 10, color: T.accent, letterSpacing: '0.16em', textTransform: 'uppercase' }}>Open</span>
+            <span onClick={() => navigate("/inbox")} className="a-tappable" style={{ fontFamily: atlasFont.mono, fontSize: 10, color: T.accent, letterSpacing: '0.16em', textTransform: 'uppercase' }}>Open</span>
           </div>
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column' }}>
             {D.coachMessages.slice(0,2).map((m, i, arr) => (
-              <div key={i} style={{ display: 'flex', gap: 12, padding: '12px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none', alignItems: 'flex-start' }}>
+              <div key={i} onClick={() => navigate("/inbox")} className="a-tappable" style={{ display: 'flex', gap: 12, padding: '12px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none', alignItems: 'flex-start' }}>
                 <div style={{ width: 30, height: 30, borderRadius: 15, background: T.chip, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 30px' }}>
                   <Icon name={i === 0 ? 'user' : 'sparkle'} size={13} color={i === 0 ? T.t1 : T.accent}/>
                 </div>
@@ -507,7 +507,7 @@ function AtlasHome({ mode='dark', d=1 }) {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {D.upcoming.map((u, i, arr) => (
-              <div key={u.date} className="a-tappable" style={{ display: 'flex', alignItems: 'center', gap: 14,
+              <div key={u.date} onClick={() => navigate("/schedule")} className="a-tappable" style={{ display: 'flex', alignItems: 'center', gap: 14,
                 padding: '12px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                 <div style={{ width: 36, textAlign: 'center', flex: '0 0 36px' }}>
                   <div style={{ fontFamily: atlasFont.mono, fontSize: 9, color: T.t3, letterSpacing: '0.12em', textTransform: 'uppercase' }}>{u.d}</div>
@@ -646,10 +646,11 @@ function AtlasRecovery({ mode='dark', d=1 }) {
 function AtlasWorkout({ mode='dark', d=1 }) {
   const D = useAithosData();
   const T = atlasTokens(mode);
+  const [, navigate] = useLocation();
   return (
     <AScreen T={T} active="workout">
       <div style={{ padding: '0 22px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <button style={{ width: 34, height: 34, borderRadius: 17, border: `1px solid ${T.line}`,
+        <button onClick={() => navigate("/")} aria-label="Back to home" style={{ width: 34, height: 34, borderRadius: 17, border: `1px solid ${T.line}`, cursor: 'pointer',
           background: 'transparent', color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="arrowLeft" size={14} color={T.t2}/>
         </button>
@@ -699,7 +700,7 @@ function AtlasWorkout({ mode='dark', d=1 }) {
                 </div>
               ))}
             </div>
-            <button style={{ width: '100%', marginTop: 16, padding: '14px 0', background: T.t1, color: T.bg, border: 'none',
+            <button onClick={() => navigate("/workout")} style={{ width: '100%', marginTop: 16, padding: '14px 0', background: T.t1, color: T.bg, border: 'none', cursor: 'pointer',
               borderRadius: 10, fontFamily: atlasFont.body, fontSize: 14, fontWeight: 500, letterSpacing: '0.02em' }}>
               Log set 3 → start rest
             </button>
@@ -792,15 +793,16 @@ function AtlasWorkout({ mode='dark', d=1 }) {
 function AtlasProgress({ mode='dark', d=1 }) {
   const D = useAithosData();
   const T = atlasTokens(mode);
+  const [period, setPeriod] = useState('90d');
   return (
     <AScreen T={T} active="progress">
       <AHeader T={T} kicker="Progress · Last 90 days" title="Strength up 8.4%." sub="Volume holding. Three lift PRs this block."/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 12 * d }}>
         {/* Period selector */}
         <div style={{ display: 'flex', gap: 6, padding: 4, background: T.surface, borderRadius: 10, border: `1px solid ${T.line}` }}>
-          {['7d','30d','90d','1y'].map((p, i) => (
-            <button key={p} style={{ flex: 1, padding: '8px 0', borderRadius: 7, border: 'none',
-              background: i === 2 ? T.t1 : 'transparent', color: i === 2 ? T.bg : T.t2,
+          {['7d','30d','90d','1y'].map((p) => (
+            <button key={p} onClick={() => setPeriod(p)} style={{ flex: 1, padding: '8px 0', borderRadius: 7, border: 'none', cursor: 'pointer',
+              background: p === period ? T.t1 : 'transparent', color: p === period ? T.bg : T.t2,
               fontFamily: atlasFont.mono, fontSize: 11, fontWeight: 500, letterSpacing: '0.06em' }}>{p.toUpperCase()}</button>
           ))}
         </div>
@@ -930,6 +932,7 @@ function AtlasProgress({ mode='dark', d=1 }) {
 function AtlasNutrition({ mode='dark', d=1 }) {
   const D = useAithosData();
   const T = atlasTokens(mode);
+  const [, navigate] = useLocation();
   const macros = [
     { name: 'Protein', val: D.macros.p.v, goal: D.macros.p.t, unit: 'g' },
     { name: 'Carbs', val: D.macros.c.v, goal: D.macros.c.t, unit: 'g' },
@@ -977,8 +980,8 @@ function AtlasNutrition({ mode='dark', d=1 }) {
               </div>
             ))}
           </div>
-          <button style={{ width: '100%', marginTop: 14, padding: '12px 0', background: 'transparent', border: `1px solid ${T.line}`,
-            borderRadius: 10, fontFamily: atlasFont.body, fontSize: 13, color: T.t1, fontWeight: 500,
+          <button onClick={() => navigate("/nutrition-classic")} style={{ width: '100%', marginTop: 14, padding: '12px 0', background: 'transparent', border: `1px solid ${T.line}`,
+            borderRadius: 10, fontFamily: atlasFont.body, fontSize: 13, color: T.t1, fontWeight: 500, cursor: 'pointer',
             display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
             <Icon name="plus" size={14} color={T.t1}/> Log a meal
           </button>
@@ -987,15 +990,16 @@ function AtlasNutrition({ mode='dark', d=1 }) {
         {/* Supplements row */}
         <APanel T={T} d={d} pad={20}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <ALabel T={T}>Supplements · 2 of 4</ALabel>
-            <span style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>Edit stack</span>
+            <ALabel T={T}>Supplements · {D.supplements.filter(s => s.taken).length} of {D.supplements.length}</ALabel>
+            <span onClick={() => navigate("/nutrition-classic?tab=supplements")} className="a-tappable" style={{ fontFamily: atlasFont.mono, fontSize: 11, color: T.t2 }}>Edit stack</span>
           </div>
           <div style={{ marginTop: 12 }}>
             {D.supplements.map((s, i) => (
               <div key={s.name} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 padding: '10px 0', borderBottom: i < D.supplements.length - 1 ? `1px solid ${T.line}` : 'none' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ width: 22, height: 22, borderRadius: 11,
+                  <div onClick={() => !s.taken && D.logSupplement(s.id)} role="checkbox" aria-checked={s.taken}
+                    style={{ width: 22, height: 22, borderRadius: 11, cursor: s.taken ? 'default' : 'pointer',
                     background: s.taken ? T.accent : 'transparent', border: `1px solid ${s.taken ? T.accent : T.line}`,
                     display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     {s.taken && <Icon name="check" size={12} color={T.bg} stroke={2.2}/>}

@@ -200,7 +200,7 @@ export default function TodayPage() {
               </div>
             </APanel>
           </Link>
-          <Link href="/nutrition?tab=supplements">
+          <Link href="/nutrition-classic?tab=supplements">
             <APanel pad={16} style={{ cursor: "pointer", height: "100%" }} testId="panel-supplements">
               <ALabel>Supplements</ALabel>
               <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 8 }}>

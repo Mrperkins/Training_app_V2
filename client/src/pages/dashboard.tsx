@@ -2668,11 +2668,11 @@ export default function Dashboard() {
                 <div
                   role="link"
                   tabIndex={0}
-                  onClick={() => navigate("/nutrition?tab=supplements")}
+                  onClick={() => navigate("/nutrition-classic?tab=supplements")}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      navigate("/nutrition?tab=supplements");
+                      navigate("/nutrition-classic?tab=supplements");
                     }
                   }}
                   data-testid={`card-supplement-${featuredSupp.id}`}
