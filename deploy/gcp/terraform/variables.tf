@@ -18,7 +18,7 @@ variable "name_prefix" {
 variable "service_name" {
   description = "Cloud Run service name."
   type        = string
-  default     = "volt-app"
+  default     = "strength-metrics"
 }
 
 variable "ar_repo_name" {
