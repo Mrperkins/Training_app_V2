@@ -395,7 +395,7 @@ function ClinicHome({ mode='dark', d=1 }) {
             {D.aiRead ?? `"Your nervous system woke up confident. The squat programming wants you today. Eat the extra 250 kcal at dinner."`}
           </CSerif>
           <CRule T={T} mt={14} mb={10}/>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div onClick={() => navigate("/volt-coach")} className="a-tappable" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t3, letterSpacing: '0.16em', textTransform: 'uppercase' }}>
               — synthesized from Whoop · sleep · plan
             </div>
@@ -438,11 +438,11 @@ function ClinicHome({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <CLabel T={T}>Inbox · 1 new</CLabel>
-            <CLabel T={T} color={T.camel}>Open</CLabel>
+            <div onClick={() => navigate("/inbox")} className="a-tappable"><CLabel T={T} color={T.camel}>Open</CLabel></div>
           </div>
           <div style={{ marginTop: 12 }}>
             {(D.coachMessages ?? []).slice(0,2).map((m, i, arr) => (
-              <div key={i} style={{ display: 'flex', gap: 14, padding: '14px 0',
+              <div key={i} onClick={() => navigate("/inbox")} className="a-tappable" style={{ display: 'flex', gap: 14, padding: '14px 0',
                 borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                 <div style={{ width: 34, height: 34, background: T.surface2, border: `1px solid ${T.line}`,
                   display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 34px' }}>
@@ -488,7 +488,7 @@ function ClinicHome({ mode='dark', d=1 }) {
           <CLabel T={T}>The week ahead</CLabel>
           <div style={{ marginTop: 10 }}>
             {(D.upcoming ?? []).map((u, i, arr) => (
-              <div key={u.date} className="a-tappable" style={{ display: 'flex', alignItems: 'baseline', gap: 14,
+              <div key={u.date} onClick={() => navigate("/schedule")} className="a-tappable" style={{ display: 'flex', alignItems: 'baseline', gap: 14,
                 padding: '14px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
                 <div style={{ fontFamily: clinicFont.mono, fontSize: 11, color: T.t3, letterSpacing: '0.12em', width: 60, flex: '0 0 60px' }}>{u.d.toUpperCase()} {u.date.split(' ')[1]}</div>
                 <div style={{ flex: 1 }}>
@@ -612,11 +612,12 @@ function ClinicRecovery({ mode='dark', d=1 }) {
 function ClinicWorkout({ mode='dark', d=1 }) {
   const T = clinicTokens(mode);
   const D = useAithosData();
+  const [, navigate] = useLocation();
   return (
     <CScreen T={T} active="workout">
       <div style={{ padding: '14px 22px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <button style={{ width: 34, height: 34, borderRadius: 17, background: 'transparent', border: `1px solid ${T.line}`,
-          color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <button onClick={() => navigate("/")} aria-label="Back to home" style={{ width: 34, height: 34, borderRadius: 17, background: 'transparent', border: `1px solid ${T.line}`,
+          color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
           <Icon name="arrowLeft" size={15} color={T.t2}/>
         </button>
         <div style={{ textAlign: 'center' }}>
@@ -687,7 +688,7 @@ function ClinicWorkout({ mode='dark', d=1 }) {
               ))}
             </div>
 
-            <button style={{ width: '100%', marginTop: 18, padding: '14px 0', background: T.t1, color: T.bg, border: 'none',
+            <button onClick={() => navigate("/workout")} style={{ width: '100%', marginTop: 18, padding: '14px 0', background: T.t1, color: T.bg, border: 'none', cursor: 'pointer',
               fontFamily: clinicFont.body, fontSize: 12, fontWeight: 600, letterSpacing: '0.16em', textTransform: 'uppercase' }}>
               Log set · start 90s rest
             </button>
@@ -763,6 +764,7 @@ function ClinicWorkout({ mode='dark', d=1 }) {
 function ClinicProgress({ mode='dark', d=1 }) {
   const T = clinicTokens(mode);
   const D = useAithosData();
+  const [period, setPeriod] = useState('90d');
   return (
     <CScreen T={T} active="progress">
       <CHeader T={T} kicker="Progress · 90-day report"
@@ -771,11 +773,11 @@ function ClinicProgress({ mode='dark', d=1 }) {
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 14 * d }}>
         {/* Period */}
         <div style={{ display: 'flex', borderBottom: `1px solid ${T.line}` }}>
-          {['7d','30d','90d','1y'].map((p, i) => {
-            const on = i === 2;
+          {['7d','30d','90d','1y'].map((p) => {
+            const on = p === period;
             return (
-              <button key={p} style={{ flex: 1, padding: '12px 0', borderBottom: on ? `2px solid ${T.t1}` : '2px solid transparent',
-                marginBottom: -1, background: 'transparent', border: 'none',
+              <button key={p} onClick={() => setPeriod(p)} style={{ flex: 1, padding: '12px 0', borderBottom: on ? `2px solid ${T.t1}` : '2px solid transparent',
+                marginBottom: -1, background: 'transparent', border: 'none', cursor: 'pointer',
                 color: on ? T.t1 : T.t3,
                 fontFamily: clinicFont.mono, fontSize: 11, fontWeight: 500, letterSpacing: '0.12em', textTransform: 'uppercase' }}>{p}</button>
             );
@@ -895,6 +897,7 @@ function ClinicProgress({ mode='dark', d=1 }) {
 function ClinicNutrition({ mode='dark', d=1 }) {
   const T = clinicTokens(mode);
   const D = useAithosData();
+  const [, navigate] = useLocation();
   const macros = [
     { name: 'Protein', val: D.macros?.p?.v ?? 0, goal: D.macros?.p?.t ?? 0 },
     { name: 'Carbohydrate', val: D.macros?.c?.v ?? 0, goal: D.macros?.c?.t ?? 0 },
@@ -953,9 +956,9 @@ function ClinicNutrition({ mode='dark', d=1 }) {
               </div>
             ))}
           </div>
-          <button style={{ width: '100%', marginTop: 14, padding: '12px 0', background: 'transparent', border: `1px solid ${T.t1}`,
+          <button onClick={() => navigate("/nutrition-classic")} style={{ width: '100%', marginTop: 14, padding: '12px 0', background: 'transparent', border: `1px solid ${T.t1}`,
             fontFamily: clinicFont.body, fontSize: 11, color: T.t1, fontWeight: 600, letterSpacing: '0.16em', textTransform: 'uppercase',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+            cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
             <Icon name="plus" size={13} color={T.t1}/> Log a meal
           </button>
         </CPanel>
@@ -964,13 +967,14 @@ function ClinicNutrition({ mode='dark', d=1 }) {
         <CPanel T={T} d={d} pad={22}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <CLabel T={T}>Supplement stack</CLabel>
-            <CLabel T={T} color={T.camel}>2 of 4 today</CLabel>
+            <CLabel T={T} color={T.camel}>{(D.supplements ?? []).filter(s => s.taken).length} of {(D.supplements ?? []).length} today</CLabel>
           </div>
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column' }}>
             {(D.supplements ?? []).map((s, i, arr) => (
               <div key={s.name} style={{ display: 'flex', alignItems: 'center', gap: 12,
                 padding: '12px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : 'none' }}>
-                <div style={{ width: 22, height: 22, borderRadius: 0,
+                <div onClick={() => !s.taken && D.logSupplement(s.id)} role="checkbox" aria-checked={s.taken}
+                  style={{ width: 22, height: 22, borderRadius: 0, cursor: s.taken ? 'default' : 'pointer',
                   background: s.taken ? T.t1 : 'transparent', border: `1.5px solid ${s.taken ? T.t1 : T.line}`,
                   display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   {s.taken && <Icon name="check" size={12} color={T.bg} stroke={2.5}/>}

@@ -6,7 +6,7 @@
 /* eslint-disable */
 // @ts-nocheck
 import { createContext, useContext, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   HRV_TREND, RECOV_WEEK, TODAY_WORKOUT, MEALS, SUPPLEMENTS, COACH_MESSAGES,
   UPCOMING, ADHERENCE_30, SLEEP_STAGES, HR_LIVE, LIFT_SERIES, BODY_COMP,
@@ -140,8 +140,26 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   };
 
   const supplements = (Array.isArray(supplementsRaw) ? supplementsRaw : []).map((s: any) => ({
-    name: s.name, dose: s.dose ?? "", timing: s.timing ?? s.schedule ?? "", taken: !!s.takenToday,
+    id: s.id, name: s.name, dose: s.dose ?? "", timing: s.timing ?? s.schedule ?? "", taken: !!s.takenToday,
   }));
+
+  // Marks a supplement taken for today via the same endpoint the classic
+  // supplements page uses, then refetches so the checkmark sticks.
+  const queryClient = useQueryClient();
+  const logSupplementMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const r = await fetch(`/api/supplements/${id}/log`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      if (!r.ok) throw new Error("supplement log failed");
+      return r.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/supplements"] }),
+  });
+  const logSupplement = (id: number | undefined) => {
+    if (id != null) logSupplementMutation.mutate(id);
+  };
 
   // ── Progress: estimated-1RM curves, lift series, volume, body comp, PRs ──
   const curves: any = analytics?.strengthCurves ?? {};
@@ -237,7 +255,7 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     upcoming: UPCOMING,
     adherence30: ADHERENCE_30,
     // nutrition
-    meals, kcalConsumed, kcalTarget, macros, supplements,
+    meals, kcalConsumed, kcalTarget, macros, supplements, logSupplement,
     // messages
     coachMessages: COACH_MESSAGES,
     // progress (real when workout history exists, else design seeds)

@@ -220,7 +220,9 @@ function Router() {
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/supplements/print" component={SupplementsPrintPage} />
       <Route path="/supplements">
-        <Redirect to="/nutrition?tab=supplements" />
+        {/* The tabbed nutrition page (with the supplements tab) lives at
+            /nutrition-classic now that /nutrition renders the Aithos screen. */}
+        <Redirect to="/nutrition-classic?tab=supplements" />
       </Route>
       <Route path="/profile" component={ProfilePage} />
       <Route path="/affiliate" component={AffiliatePage} />

@@ -457,11 +457,11 @@ function EmberHome({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={20}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <ELabel T={T}>Inbox · 1 new</ELabel>
-            <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.accent, fontWeight: 600 }}>Open</span>
+            <span onClick={() => navigate("/inbox")} className="a-tappable" style={{ fontFamily: emberFont.body, fontSize: 11, color: T.accent, fontWeight: 600 }}>Open</span>
           </div>
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column' }}>
             {D.coachMessages.slice(0,2).map((m, i, arr) => (
-              <div key={i} style={{ display: 'flex', gap: 12, padding: '14px 0',
+              <div key={i} onClick={() => navigate("/inbox")} className="a-tappable" style={{ display: 'flex', gap: 12, padding: '14px 0',
                 borderBottom: i < arr.length - 1 ? `1px solid ${T.line}` : 'none', alignItems: 'flex-start' }}>
                 <div style={{ width: 34, height: 34, borderRadius: 17, background: i === 0 ? T.accent : T.chip,
                   display: 'flex', alignItems: 'center', justifyContent: 'center', flex: '0 0 34px' }}>
@@ -508,11 +508,11 @@ function EmberHome({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={20}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 14 }}>
             <ELabel T={T}>The week ahead</ELabel>
-            <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t2, fontWeight: 600 }}>Schedule</span>
+            <span onClick={() => navigate("/schedule")} className="a-tappable" style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t2, fontWeight: 600 }}>Schedule</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {D.upcoming.map((u, i, arr) => (
-              <div key={u.date} className="a-tappable" style={{ display: 'flex', alignItems: 'center', gap: 14,
+              <div key={u.date} onClick={() => navigate("/schedule")} className="a-tappable" style={{ display: 'flex', alignItems: 'center', gap: 14,
                 padding: '14px 0', borderBottom: i < arr.length - 1 ? `1px solid ${T.line}` : 'none' }}>
                 <div style={{ width: 42, textAlign: 'center', flex: '0 0 42px' }}>
                   <div style={{ fontFamily: emberFont.body, fontSize: 10, color: T.t3, letterSpacing: '0.16em', textTransform: 'uppercase', fontWeight: 500 }}>{u.d}</div>
@@ -642,11 +642,12 @@ function EmberRecovery({ mode='dark', d=1 }) {
 function EmberWorkout({ mode='dark', d=1 }) {
   const T = emberTokens(mode);
   const D = useAithosData();
+  const [, navigate] = useLocation();
   return (
     <EScreen T={T} active="workout">
       <div style={{ padding: '14px 22px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <button style={{ width: 36, height: 36, borderRadius: 18, background: T.surface, border: `1px solid ${T.line}`,
-          color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <button onClick={() => navigate("/")} aria-label="Back to home" style={{ width: 36, height: 36, borderRadius: 18, background: T.surface, border: `1px solid ${T.line}`,
+          color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
           <Icon name="arrowLeft" size={16} color={T.t2}/>
         </button>
         <div style={{ textAlign: 'center' }}>
@@ -717,8 +718,8 @@ function EmberWorkout({ mode='dark', d=1 }) {
               ))}
             </div>
 
-            <button style={{ width: '100%', marginTop: 18, padding: '15px 0', background: T.accent, color: '#fff', border: 'none',
-              borderRadius: 12, fontFamily: emberFont.body, fontSize: 14, fontWeight: 600, letterSpacing: '0.02em',
+            <button onClick={() => navigate("/workout")} style={{ width: '100%', marginTop: 18, padding: '15px 0', background: T.accent, color: '#fff', border: 'none',
+              borderRadius: 12, fontFamily: emberFont.body, fontSize: 14, fontWeight: 600, letterSpacing: '0.02em', cursor: 'pointer',
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
               Complete set · start 90s rest
             </button>
@@ -809,15 +810,16 @@ function EmberWorkout({ mode='dark', d=1 }) {
 function EmberProgress({ mode='dark', d=1 }) {
   const T = emberTokens(mode);
   const D = useAithosData();
+  const [period, setPeriod] = useState('90d');
   return (
     <EScreen T={T} active="progress">
       <EHeader T={T} kicker="Progress · last 90 days" title="Quietly, you got stronger." sub="Volume held. Three lifts broke personal records."/>
       <div style={{ padding: '0 22px', display: 'flex', flexDirection: 'column', gap: 14 * d }}>
         {/* Period */}
         <div style={{ display: 'flex', gap: 6, padding: 4, background: T.surface, borderRadius: 12, border: `1px solid ${T.line}` }}>
-          {['7d','30d','90d','1y'].map((p, i) => (
-            <button key={p} style={{ flex: 1, padding: '8px 0', borderRadius: 9, border: 'none',
-              background: i === 2 ? T.accent : 'transparent', color: i === 2 ? '#fff' : T.t2,
+          {['7d','30d','90d','1y'].map((p) => (
+            <button key={p} onClick={() => setPeriod(p)} style={{ flex: 1, padding: '8px 0', borderRadius: 9, border: 'none', cursor: 'pointer',
+              background: p === period ? T.accent : 'transparent', color: p === period ? '#fff' : T.t2,
               fontFamily: emberFont.body, fontSize: 11, fontWeight: 600, letterSpacing: '0.1em' }}>{p.toUpperCase()}</button>
           ))}
         </div>
@@ -925,6 +927,7 @@ function EmberProgress({ mode='dark', d=1 }) {
 function EmberNutrition({ mode='dark', d=1 }) {
   const T = emberTokens(mode);
   const D = useAithosData();
+  const [, navigate] = useLocation();
   const macros = [
     { name: 'Protein', val: D.macros.p.v, goal: D.macros.p.t, c: T.accent },
     { name: 'Carbs', val: D.macros.c.v, goal: D.macros.c.t, c: T.gold },
@@ -960,7 +963,7 @@ function EmberNutrition({ mode='dark', d=1 }) {
         <EPanel T={T} d={d} pad={22}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <ELabel T={T}>Today's meals</ELabel>
-            <span style={{ fontFamily: emberFont.body, fontSize: 11, color: T.accent, fontWeight: 600 }}>+ Add meal</span>
+            <span onClick={() => navigate("/nutrition-classic")} className="a-tappable" style={{ fontFamily: emberFont.body, fontSize: 11, color: T.accent, fontWeight: 600 }}>+ Add meal</span>
           </div>
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column' }}>
             {D.meals.map((m, i, arr) => (
@@ -988,9 +991,11 @@ function EmberNutrition({ mode='dark', d=1 }) {
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
             {D.supplements.map(s => (
               <div key={s.name} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <button style={{ width: 26, height: 26, borderRadius: 13,
+                <button onClick={() => !s.taken && D.logSupplement(s.id)} role="checkbox" aria-checked={s.taken}
+                  style={{ width: 26, height: 26, borderRadius: 13,
                   background: s.taken ? T.accent : 'transparent',
                   border: `1.5px solid ${s.taken ? T.accent : T.line}`,
+                  cursor: s.taken ? 'default' : 'pointer',
                   display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   {s.taken && <Icon name="check" size={14} color="#fff" stroke={2.5}/>}
                 </button>
