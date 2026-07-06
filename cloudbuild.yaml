@@ -68,12 +68,13 @@ steps:
       - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}
 
   # 3 — Run DB migrations via Cloud SQL Auth Proxy.
-  #     Uses node:20-slim so npm/npx/drizzle-kit are available.
+  #     Uses node:20-slim so npm and the repo's node_modules are available.
   #     Cloud SQL Auth Proxy v2 is a static binary — no gcloud needed.
-  #     The DATABASE_URL secret is socket-form for Cloud Run
-  #     (postgresql://USER:PASS@/DB?host=/cloudsql/INSTANCE). Cloud Build has
-  #     no such socket, so we run the proxy on TCP and rewrite the URL to
-  #     point at it for this step only. drizzle.config.ts reads DATABASE_URL.
+  #     scripts/ci-migrate.mjs applies the committed migrations/*.sql files
+  #     (drizzle migrator, non-interactive — schema changes must ship with a
+  #     `npm run db:generate` migration in the same PR). It accepts the
+  #     DATABASE_URL secret in host or socket form and connects through the
+  #     proxy via PGHOST_OVERRIDE, so the secret's format doesn't matter here.
   - id: migrate
     name: node:20-slim
     waitFor: ["push"]
@@ -98,23 +99,21 @@ steps:
           echo "Cloud Build service account has roles/cloudsql.client on ${_CLOUD_SQL_INSTANCE}."
           exit 1
         fi
-        # DATABASE_URL must be socket-form (postgresql://USER:PASS@/DB?host=/cloudsql/...).
-        # A TCP-form secret would silently parse into a garbage URL below, so fail loud.
-        case "$$DATABASE_URL" in
-          postgresql://*@/*) ;;
-          *) echo "ERROR: DATABASE_URL secret is not socket-form (expected postgresql://USER:PASS@/DB?host=/cloudsql/INSTANCE)"; exit 1 ;;
-        esac
-        # Rewrite socket-form DATABASE_URL to a TCP URL on the local proxy.
-        CREDS="$${DATABASE_URL#postgresql://}"   # USER:PASS@/DB?host=...
-        USERPASS="$${CREDS%%@*}"                 # USER:PASS
-        DBPART="$${CREDS#*@/}"                    # DB?host=...
-        DBNAME="$${DBPART%%\?*}"                  # DB
-        TCP_URL="postgresql://$${USERPASS}@127.0.0.1:5432/$${DBNAME}"
         cd /workspace
         npm install
-        # --force: drizzle-kit prompts interactively on ambiguous diffs; there is
-        # no TTY here, so an un-forced push can hang until the build times out.
-        DATABASE_URL="$$TCP_URL" ./node_modules/.bin/drizzle-kit push --force
+        # Drift guard: if shared/schema.ts changed without a committed
+        # migration, generate produces a new file — fail before deploying,
+        # otherwise the schema change would silently never reach the DB.
+        # (generate never connects; the dummy URL only satisfies the config.)
+        BEFORE=$$(ls migrations/*.sql | wc -l)
+        DATABASE_URL="postgresql://x:x@localhost:5432/x" ./node_modules/.bin/drizzle-kit generate --name ci_drift_check
+        AFTER=$$(ls migrations/*.sql | wc -l)
+        if [ "$$AFTER" != "$$BEFORE" ]; then
+          echo "ERROR: shared/schema.ts changed but no migration is committed."
+          echo "Run 'npm run db:generate' locally and commit the new migrations/ files."
+          exit 1
+        fi
+        PGHOST_OVERRIDE=127.0.0.1 PGPORT_OVERRIDE=5432 node scripts/ci-migrate.mjs
         kill $$PROXY_PID 2>/dev/null || true
 
   # 4 — Deploy new revision with --no-traffic so smoke test runs first.
