@@ -73,7 +73,7 @@ async function getStripe(): Promise<Stripe | null> {
 }
 
 // ── Code generation ───────────────────────────────────────────────────────────
-// Friendly human codes like VOLT-MIKE / VOLT-MIKE2. Falls back to a random
+// Friendly human codes like AITHOS-MIKE / AITHOS-MIKE2. Falls back to a random
 // suffix if the user has no name.
 function slugify(input: string): string {
   return input
@@ -86,12 +86,12 @@ async function generateUniqueCode(seed: string): Promise<string> {
   const base = slugify(seed) || "USER";
   for (let i = 0; i < 10; i++) {
     const suffix = i === 0 ? "" : String(i + 1);
-    const candidate = `VOLT-${base}${suffix}`.slice(0, 24);
+    const candidate = `AITHOS-${base}${suffix}`.slice(0, 24);
     const [existing] = await db.select().from(affiliates).where(eq(affiliates.code, candidate)).limit(1);
     if (!existing) return candidate;
   }
   // Final fallback — random hex suffix.
-  return `VOLT-${base}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
+  return `AITHOS-${base}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
 }
 
 // ── Auto-enroll on first paid subscription ────────────────────────────────────

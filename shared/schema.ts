@@ -2760,7 +2760,7 @@ export const COACH_ACTIVE_CLIENT_WINDOW_DAYS = 14;
 
 // ── Affiliate program ────────────────────────────────────────────────────────
 // Auto-enrolled on first paid subscription. Every paying user gets an
-// affiliate row with a personal code (e.g. VOLT-MIKE) and a referral link.
+// affiliate row with a personal code (e.g. AITHOS-MIKE) and a referral link.
 //
 // Tier auto-promotes by active-referral count:
 //   bronze    0–9     30%
