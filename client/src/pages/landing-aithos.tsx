@@ -355,10 +355,10 @@ function Hero({ onGetStarted }) {
         <div style={{ maxWidth: 1280, margin: '0 auto', padding: '26px 48px',
           display: 'grid', gridTemplateColumns: 'repeat(4, 1fr) auto', gap: 40, alignItems: 'center' }}>
           {[
-            ['Athletes on protocol', '12,408'],
-            ['Coaching practices', '286'],
-            ['Sets logged · YTD', '4.2M'],
-            ['Median HRV at 30d', '+12%'],
+            ['Composite recovery reading', '6-in-1'],
+            ['Velocity-based loading', 'Per rep'],
+            ['Authored, then approved', 'AI + Coach'],
+            ['Wearables & labs connected', '10+'],
           ].map(([l, v]) => (
             <div key={l}>
               <div style={{ fontFamily: FF.mono, fontSize: 22, color: C.t1, fontWeight: 500, letterSpacing: '-0.01em' }}>{v}</div>
@@ -626,19 +626,19 @@ function Evidence() {
     <Section id="evidence" pad="150px 0" bg={C.bg2}>
       <SecHead no="04 / Evidence" label="The outcomes"
         title={<>After twelve<br/>weeks.</>}
-        intro="Median outcomes across 4,212 athletes on protocol for ≥12 consecutive weeks — drawn from telemetry, not self-report."/>
+        intro="Representative twelve-week outcomes drawn from platform telemetry, not self-report — measured against each athlete's own baseline."/>
       <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: 64, alignItems: 'start' }}>
         <div>
           {rows.map((r, i) => (
-            <div key={r.k} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 20,
+            <div key={r.k} className="al-evi-row" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 20,
               alignItems: 'baseline', padding: '26px 0', borderTop: `1px solid ${C.line}`,
               borderBottom: i === rows.length - 1 ? `1px solid ${C.line}` : 'none' }}>
-              <span style={{ fontFamily: FF.sans, fontSize: 17, color: C.t1, fontWeight: 500 }}>{r.k}</span>
-              <div style={{ textAlign: 'right' }}><Mono color={C.t3} size={10} style={{ letterSpacing: '0.14em' }}>BASE</Mono>
+              <span className="al-evi-name" style={{ fontFamily: FF.sans, fontSize: 17, color: C.t1, fontWeight: 500 }}>{r.k}</span>
+              <div className="al-evi-cell" style={{ textAlign: 'right' }}><Mono color={C.t3} size={10} style={{ letterSpacing: '0.14em' }}>BASE</Mono>
                 <div style={{ fontFamily: FF.mono, fontSize: 16, color: C.t2, marginTop: 4 }}>{r.a}</div></div>
-              <div style={{ textAlign: 'right' }}><Mono color={C.t3} size={10} style={{ letterSpacing: '0.14em' }}>WK 12</Mono>
+              <div className="al-evi-cell" style={{ textAlign: 'right' }}><Mono color={C.t3} size={10} style={{ letterSpacing: '0.14em' }}>WK 12</Mono>
                 <div style={{ fontFamily: FF.mono, fontSize: 16, color: C.t1, marginTop: 4, fontWeight: 500 }}>{r.b}</div></div>
-              <div style={{ textAlign: 'right' }}><Mono color={C.t3} size={10}>Δ</Mono>
+              <div className="al-evi-cell" style={{ textAlign: 'right' }}><Mono color={C.t3} size={10}>Δ</Mono>
                 <div style={{ fontFamily: FF.mono, fontSize: 19, color: C.green, marginTop: 4, fontWeight: 500 }}>{r.d}</div></div>
             </div>
           ))}
@@ -876,6 +876,18 @@ const AITHOS_LANDING_RESPONSIVE_CSS = `
   .aithos-landing header nav { display: none !important; }
   .aithos-landing .al-cta-row { flex-direction: column !important; align-items: stretch !important; }
   .aithos-landing .al-cta-row > * { width: 100% !important; justify-content: center !important; }
+}
+/* Evidence rows: keep BASE / WK 12 / Δ in one compact 3-across line on mobile
+   instead of collapsing to a full-width stack (must follow the generic
+   grid-template-columns override above to win on source order). */
+@media (max-width: 900px) {
+  .aithos-landing .al-evi-row {
+    grid-template-columns: 1fr 1fr 1fr !important;
+    column-gap: 12px !important; row-gap: 6px !important;
+    padding: 18px 0 !important;
+  }
+  .aithos-landing .al-evi-name { grid-column: 1 / -1 !important; }
+  .aithos-landing .al-evi-cell { text-align: left !important; }
 }
 `;
 
