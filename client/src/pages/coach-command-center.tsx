@@ -961,7 +961,7 @@ export default function CoachCommandCenter() {
         <AtRiskClientsSection
           snapshots={churnRiskQuery.data ?? []}
           loading={churnRiskQuery.isLoading}
-          onOpenClient={(id) => setLocation(`/coach/clients/${id}`)}
+          onOpenClient={(id) => setLocation(`/coach/client/${id}`)}
           onRescan={() => rescanChurnRisk.mutate()}
           rescanning={rescanChurnRisk.isPending}
         />

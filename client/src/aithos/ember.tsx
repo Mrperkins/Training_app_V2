@@ -421,10 +421,10 @@ function EmberHome({ mode='dark', d=1 }) {
         {/* AI Coach + Pathway quick access */}
         <div style={{ display: 'flex', gap: 10 }}>
           <EPanel T={T} d={d} pad={16} style={{ flex: 1 }}>
-            <div onClick={() => navigate("/volt-coach")} style={{ cursor: 'pointer' }}>
+            <div onClick={() => navigate("/coach-hub")} style={{ cursor: 'pointer' }} data-testid="card-today-coach-team">
               <Icon name="sparkle" size={16} color={T.accent}/>
-              <div style={{ fontFamily: emberFont.display, fontSize: 18, color: T.t1, marginTop: 8, fontStyle: 'italic' }}>AI Coach</div>
-              <div style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t2, marginTop: 4, lineHeight: 1.4 }}>Ask about training, form &amp; recovery</div>
+              <div style={{ fontFamily: emberFont.display, fontSize: 18, color: T.t1, marginTop: 8, fontStyle: 'italic' }}>Your Coaching Team</div>
+              <div style={{ fontFamily: emberFont.body, fontSize: 11, color: T.t2, marginTop: 4, lineHeight: 1.4 }}>Trainer, nutritionist, PT &amp; more — one shared brain</div>
             </div>
           </EPanel>
           <EPanel T={T} d={d} pad={16} style={{ flex: 1 }}>

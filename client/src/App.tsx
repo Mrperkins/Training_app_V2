@@ -62,6 +62,7 @@ import RehabIntake from "@/pages/rehab-intake";
 import PainReport from "@/pages/pain-report";
 import RecoveryCoach from "@/pages/recovery-coach";
 import CoachAgent from "@/pages/coach-agent";
+import CoachHub from "@/pages/coach-hub";
 import Privacy from "@/pages/privacy";
 import Terms from "@/pages/terms";
 import Pricing from "@/pages/pricing";
@@ -171,6 +172,8 @@ function Router() {
           it no longer shadows the coach dashboard registered at /coach below —
           in a wouter <Switch> the first matching <Route> wins. */}
       <Route path="/volt-coach" component={CoachAgent} />
+      <Route path="/coach-hub" component={CoachHub} />
+      <Route path="/team" component={CoachHub} />
       <Route path="/pricing" component={Pricing} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
@@ -641,6 +644,34 @@ function AffiliateBottomNav() {
   );
 }
 
+// Athlete deep pages that render their OWN in-content back/parent link, so the
+// shell should not add a second one. Param routes (program-detail, message
+// threads, coach-feedback/:id) are matched by prefix in ClientAppShell.
+const PAGES_WITH_OWN_BACK = new Set<string>([
+  "/ai-program",
+  "/program-builder",
+  "/customize-plan",
+  "/import-program",
+  "/form-audit",
+  "/goals",
+  "/achievements",
+  "/mental-performance",
+  "/competition-peak",
+  "/sleep",
+  "/healthspan",
+  "/settings",
+  "/pricing",
+  "/privacy",
+  "/terms",
+  "/commitment-contract",
+  "/proposed-updates",
+  "/rehab-intake",
+  "/pain-report",
+  "/recovery-hub-classic",
+  "/messages",
+  "/coach-feedback",
+]);
+
 function ClientAppShell({
   user,
   affiliateOnly = false,
@@ -667,6 +698,21 @@ function ClientAppShell({
   const onDesigned = !affiliateOnly && DESIGNED_ROUTES.includes(location);
   const hideHeader = onDesigned || (!affiliateOnly && location === "/workout");
   const hideNav = onDesigned || (!affiliateOnly && location === "/workout");
+  // Deep (non-tab) pages get a back affordance in place of the hamburger, so a
+  // user is never stranded. A handful of pages already render their own
+  // in-content back/parent link (often pointing to a specific parent, e.g.
+  // program-detail -> programs); we skip the shell back on those to avoid two
+  // back controls. Everything else — the ~30 pages that previously had NO way
+  // back — now gets one from the shell. Keep this list in sync when a page
+  // adds/removes its own back button.
+  const routeHasOwnBack =
+    PAGES_WITH_OWN_BACK.has(location) ||
+    location.startsWith("/programs/") ||
+    location.startsWith("/messages/") ||
+    location.startsWith("/coach-feedback/");
+  // The affiliate dashboard is that account's home, so it keeps the menu.
+  const showBack =
+    !hideHeader && !routeHasOwnBack && !(affiliateOnly && location === "/affiliate");
 
   return (
     <BrandingProvider>
@@ -680,7 +726,7 @@ function ClientAppShell({
               borderBottom: `1px solid ${C.seam}`,
             }}
           >
-            <VoltClientHeader user={user} onMenu={() => setMenuOpen(true)} />
+            <VoltClientHeader user={user} onMenu={() => setMenuOpen(true)} showBack={showBack} />
           </header>
         )}
         <main className={hideNav ? "" : "pb-20"}>

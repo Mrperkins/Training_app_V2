@@ -46,6 +46,18 @@ export interface CoachAgentTurn {
   action: CoachAction | null;
 }
 
+// Optional per-turn "specialist" steer from the in-chat coach-hub chips. The
+// coach stays ONE unified voice (see buildCoachSystemPrompt) — this just asks it
+// to foreground a given area of its expertise for this reply, so tapping
+// "Nutritionist" visibly makes the one brain wear that hat.
+export const COACH_FOCUS_STEER: Record<string, string> = {
+  trainer: "For this reply, foreground your strength & conditioning coaching expertise (training, load, technique).",
+  nutrition: "For this reply, foreground your sports-dietitian expertise (fuelling, macros, food choices).",
+  recovery: "For this reply, foreground your recovery-coach expertise (readiness, sleep, HRV, load management).",
+  pt: "For this reply, foreground your physical-therapist expertise (pain, mobility, rehab), staying within non-clinical coaching bounds.",
+  longevity: "For this reply, foreground your longevity/healthspan expertise (VO₂max, biomarkers, durability).",
+};
+
 /** Instructions seeded into a realtime (live voice) session so the spoken coach
  * stays on-persona and context-aware. Live mode reasons on the realtime audio
  * model, so plan-changing actions are deferred to the text chat (where Claude +
@@ -70,6 +82,7 @@ export async function runCoachAgentTurn(
   userMessage: string,
   image?: string,
   mediaType?: string,
+  focus?: string,
 ): Promise<CoachAgentTurn> {
   // Persist the user's message first (with any attached image).
   await storage.addCoachAgentMessage({
@@ -87,7 +100,9 @@ export async function runCoachAgentTurn(
 
   const profile = await storage.getUserProfile(userId);
   const tone = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
-  const system = buildCoachSystemPrompt(await buildAthleteContext(userId), tone);
+  let system = buildCoachSystemPrompt(await buildAthleteContext(userId), tone);
+  const steer = focus ? COACH_FOCUS_STEER[focus] : undefined;
+  if (steer) system += `\n\n${steer} You remain one unified coach — don't announce a handoff.`;
 
   let reply = "";
   let action: CoachAction | null = null;

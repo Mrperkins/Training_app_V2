@@ -58,6 +58,8 @@ export const PATHS: Record<string, string> = {
   chevR: "M9 18l6-6-6-6",
   refresh: "M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15",
   arrow: "M5 12h14M12 5l7 7-7 7",
+  back: "M19 12H5M12 19l-7-7 7-7",
+  chevL: "M15 18l-6-6 6-6",
   drop: "M12 2.69l5.66 5.66a8 8 0 11-11.31 0L12 2.69z",
   ruler: "M21 6H3M21 12H3M21 18H3",
   person: "M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z",

@@ -11,7 +11,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
@@ -18353,48 +18353,62 @@ Return ONLY valid JSON with this exact structure:
       const input = microGenSchema.parse(req.body);
 
       // Pull user pathway + recent fatigue (sleep/mood from latest 3 check-ins)
-      const profile = await storage.getUserProfile(userId);
-      const pathway = profile?.pathway ?? "general";
-      const [recentCheckIns, latestPeriodStart] = await Promise.all([
-        storage.getDailyCheckIns(userId).then(r => r.slice(0, 3)),
-        profile?.cycleTrackingOptIn ? storage.getLatestMenstrualPeriodStart(userId) : Promise.resolve(null),
-      ]);
-      const sleepAvg = recentCheckIns.length
-        ? recentCheckIns.reduce((s, c) => s + (c.sleepHours ?? 0), 0) / recentCheckIns.length
-        : null;
-      const moodAvg = recentCheckIns.length
-        ? recentCheckIns.reduce((s, c) => s + (c.mood ?? 0), 0) / recentCheckIns.length
-        : null;
-      const fatigueLine = sleepAvg !== null
-        ? `Recent fatigue: avg sleep ${sleepAvg.toFixed(1)}h, avg mood ${moodAvg?.toFixed(1) ?? "?"}/5.${(sleepAvg < 6 || (moodAvg ?? 5) < 3) ? " User is run down — favor lighter loads, more mobility, shorter intervals." : ""}`
-        : "Recent fatigue: unknown — assume average readiness.";
-
+      // + cycle phase + coaching memory. This is *context enrichment only* — a
+      // failure here must never block session generation, so it degrades to
+      // sensible defaults rather than 500ing the whole request.
+      let pathway = "general";
+      let fatigueLine = "Recent fatigue: unknown — assume average readiness.";
       let cycleLine = "";
-      if (latestPeriodStart?.periodStartDate) {
-        const { computeCyclePhase } = await import("@shared/cycle-phase");
-        const phaseResult = computeCyclePhase({
-          periodStartDate: latestPeriodStart.periodStartDate,
-          cycleLengthDays: latestPeriodStart.cycleLengthDays ?? 28,
-          today: new Date(),
-        });
-        if (phaseResult.phase && phaseResult.phase !== "unknown") {
-          cycleLine = `Cycle phase: ${phaseResult.phase} — adjust intensity and volume accordingly.`;
+      let memCtxMicro = "";
+      try {
+        const profile = await storage.getUserProfile(userId);
+        pathway = profile?.pathway ?? "general";
+        const [recentCheckIns, latestPeriodStart] = await Promise.all([
+          storage.getDailyCheckIns(userId).then(r => r.slice(0, 3)),
+          profile?.cycleTrackingOptIn ? storage.getLatestMenstrualPeriodStart(userId) : Promise.resolve(null),
+        ]);
+        const sleepAvg = recentCheckIns.length
+          ? recentCheckIns.reduce((s, c) => s + (c.sleepHours ?? 0), 0) / recentCheckIns.length
+          : null;
+        const moodAvg = recentCheckIns.length
+          ? recentCheckIns.reduce((s, c) => s + (c.mood ?? 0), 0) / recentCheckIns.length
+          : null;
+        if (sleepAvg !== null) {
+          fatigueLine = `Recent fatigue: avg sleep ${sleepAvg.toFixed(1)}h, avg mood ${moodAvg?.toFixed(1) ?? "?"}/5.${(sleepAvg < 6 || (moodAvg ?? 5) < 3) ? " User is run down — favor lighter loads, more mobility, shorter intervals." : ""}`;
         }
+
+        if (latestPeriodStart?.periodStartDate) {
+          const { computeCyclePhase } = await import("@shared/cycle-phase");
+          const phaseResult = computeCyclePhase({
+            periodStartDate: latestPeriodStart.periodStartDate,
+            cycleLengthDays: latestPeriodStart.cycleLengthDays ?? 28,
+            today: new Date(),
+          });
+          if (phaseResult.phase && phaseResult.phase !== "unknown") {
+            cycleLine = `Cycle phase: ${phaseResult.phase} — adjust intensity and volume accordingly.`;
+          }
+        }
+
+        const { buildMemoryContext: buildMemCtxMicro } = await import("./coaching-memory-service");
+        memCtxMicro = await buildMemCtxMicro(userId);
+      } catch (ctxErr) {
+        console.warn("[micro-session] context enrichment failed, using defaults:", ctxErr instanceof Error ? ctxErr.message : ctxErr);
       }
 
-      const { buildMemoryContext: buildMemCtxMicro } = await import("./coaching-memory-service");
-      const memCtxMicro = await buildMemCtxMicro(userId);
       const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are Aithos AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
       const usr = `Build a ${input.durationMinutes}-minute ${input.intent} micro-session.\nEquipment available: ${input.equipment.join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;
       try {
+        // Bound the AI call so a slow/hanging upstream can't leave the client
+        // spinning forever — on timeout the SDK throws and we drop to the
+        // hardcoded fallback plan below.
         const msg = await anthropic.messages.create({
           model: "claude-sonnet-4-5",
           max_tokens: 800,
           system: sys,
           messages: [{ role: "user", content: usr }],
-        });
+        }, { timeout: 12000 });
         const text = extractAnthropicText(msg);
         const start = text.indexOf("{");
         const end = text.lastIndexOf("}");
@@ -18434,18 +18448,27 @@ Return ONLY valid JSON with this exact structure:
         parsedPlan = fallbacks[input.intent];
       }
 
-      const created = await storage.createMicroSession({
-        userId,
-        durationMinutes: input.durationMinutes,
-        intent: input.intent,
-        focus: null,
-        equipment: input.equipment,
-        plan: parsedPlan,
-      });
+      // Persist the session so completion can be logged. If the insert fails
+      // we still return the plan (session: null) so the athlete can run the
+      // workout — completion just won't be saved server-side.
+      let created: MicroSession | null = null;
+      try {
+        created = await storage.createMicroSession({
+          userId,
+          durationMinutes: input.durationMinutes,
+          intent: input.intent,
+          focus: null,
+          equipment: input.equipment,
+          plan: parsedPlan,
+        });
+      } catch (persistErr) {
+        console.error("[micro-session] failed to persist session:", persistErr instanceof Error ? persistErr.message : persistErr);
+      }
       res.json({ session: created, plan: parsedPlan });
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid input", errors: e.errors });
       const msg = e instanceof Error ? e.message : "Generation failed";
+      console.error("[micro-session] generation failed:", msg);
       res.status(500).json({ message: msg });
     }
   });
@@ -22912,11 +22935,12 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         message: z.string().max(2000).optional().default(""),
         image: z.string().optional(),
         mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]).optional(),
+        focus: z.enum(["trainer", "nutrition", "recovery", "pt", "longevity"]).optional(),
       }).refine((d) => (d.message && d.message.trim().length > 0) || !!d.image, {
         message: "Provide a message or an image.",
       }).parse(req.body);
       const { runCoachAgentTurn } = await import("./coach-agent-service");
-      const turn = await runCoachAgentTurn(userId, parsed.message, parsed.image, parsed.mediaType);
+      const turn = await runCoachAgentTurn(userId, parsed.message, parsed.image, parsed.mediaType, parsed.focus);
       res.json(turn);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid message" });
@@ -22936,32 +22960,79 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
   // Mints a short-lived OpenAI Realtime session token seeded with the coach's
   // persona + athlete context, so the browser can open a WebRTC barge-in
   // conversation directly with OpenAI. Degrades gracefully when no key is set.
-  function realtimeKey(): string | undefined {
-    return process.env.OPENAI_API_KEY || process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  // Realtime auth is subtle: the WebRTC handshake needs an OpenAI *realtime*
+  // account. A direct OPENAI_API_KEY talks to api.openai.com; when only the
+  // Replit AI-integrations proxy key is present we must hit that proxy's base
+  // URL instead (the same origin every other OpenAI call in this app uses) —
+  // hitting api.openai.com with a proxy key is what produced the old "button
+  // shows but always 502s" bug.
+  function realtimeConfig(): { key: string; baseUrl: string } | undefined {
+    const directKey = process.env.OPENAI_API_KEY;
+    if (directKey) return { key: directKey, baseUrl: "https://api.openai.com" };
+    const proxyKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+    if (proxyKey) {
+      return {
+        key: proxyKey,
+        baseUrl: (process.env.AI_INTEGRATIONS_OPENAI_BASE_URL || "https://api.openai.com").replace(/\/+$/, ""),
+      };
+    }
+    return undefined;
   }
+  const REALTIME_MODEL = () => process.env.OPENAI_REALTIME_MODEL || "gpt-realtime";
+
+  // Attempt a real (throwaway) session mint. Cached ~5 min so the capability
+  // probe doesn't mint on every poll. This is what makes the Live Voice button
+  // honest: it only appears when a mint actually succeeds end-to-end.
+  let realtimeProbe: { ts: number; ok: boolean } | null = null;
+  async function probeRealtime(): Promise<boolean> {
+    const cfg = realtimeConfig();
+    if (!cfg) return false;
+    if (realtimeProbe && Date.now() - realtimeProbe.ts < 5 * 60 * 1000) return realtimeProbe.ok;
+    let ok = false;
+    try {
+      const r = await fetch(`${cfg.baseUrl}/v1/realtime/sessions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: REALTIME_MODEL(), voice: "alloy" }),
+      });
+      ok = r.ok;
+      if (!r.ok) {
+        const detail = await r.text().catch(() => "");
+        console.warn("[coach-agent] realtime probe failed:", r.status, detail.slice(0, 160));
+      }
+    } catch (e: any) {
+      console.warn("[coach-agent] realtime probe error:", e?.message);
+    }
+    realtimeProbe = { ts: Date.now(), ok };
+    return ok;
+  }
+
   app.get("/api/coach-agent/realtime/capability", isAuthenticated, async (_req, res) => {
-    res.json({ configured: !!realtimeKey() });
+    res.json({ configured: await probeRealtime() });
   });
   app.post("/api/coach-agent/realtime/session", isAuthenticated, async (req, res) => {
     try {
-      const key = realtimeKey();
-      if (!key) return res.status(503).json({ message: "Live voice isn't configured." });
+      const cfg = realtimeConfig();
+      if (!cfg) return res.status(503).json({ message: "Live voice isn't configured on this account." });
       const userId = getUserId(req);
       const { buildRealtimeInstructions } = await import("./coach-agent-service");
       const instructions = await buildRealtimeInstructions(userId);
-      const model = process.env.OPENAI_REALTIME_MODEL || "gpt-realtime";
-      const r = await fetch("https://api.openai.com/v1/realtime/sessions", {
+      const model = REALTIME_MODEL();
+      const r = await fetch(`${cfg.baseUrl}/v1/realtime/sessions`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${cfg.key}`, "Content-Type": "application/json" },
         body: JSON.stringify({ model, voice: "alloy", instructions }),
       });
       if (!r.ok) {
         const detail = await r.text().catch(() => "");
         console.error("[coach-agent] realtime session mint failed:", r.status, detail.slice(0, 200));
-        return res.status(502).json({ message: "Couldn't start live voice." });
+        realtimeProbe = { ts: Date.now(), ok: false }; // reflect reality for the capability gate
+        return res.status(502).json({ message: "Couldn't start live voice. Voice-to-text still works." });
       }
       const session = await r.json();
-      res.json({ session, model });
+      // Hand the browser the same origin the token was minted against so the
+      // WebRTC SDP handshake authenticates where the ephemeral token is valid.
+      res.json({ session, model, baseUrl: cfg.baseUrl });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
