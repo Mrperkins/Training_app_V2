@@ -443,19 +443,19 @@ export default function Landing() {
               <span className="text-white mb-1 md:mb-2 opacity-100">Intelligence</span>
               <a className="hover:text-primary-fixed transition-colors" href="#dashboard">Platform</a>
               <a className="hover:text-primary-fixed transition-colors" href="#methodology">Science</a>
-              <a className="hover:text-primary-fixed transition-colors" href="#">Hardware</a>
+              <a className="hover:text-primary-fixed transition-colors" href="#dashboard">Hardware</a>
             </div>
             <div className="flex flex-col gap-3 md:gap-4">
               <span className="text-white mb-1 md:mb-2 opacity-100">Legal</span>
-              <a className="hover:text-primary-fixed transition-colors" href="#">Privacy</a>
-              <a className="hover:text-primary-fixed transition-colors" href="#">Terms</a>
-              <a className="hover:text-primary-fixed transition-colors" href="#">Compliance</a>
+              <a className="hover:text-primary-fixed transition-colors" href="/privacy">Privacy</a>
+              <a className="hover:text-primary-fixed transition-colors" href="/terms">Terms</a>
+              <a className="hover:text-primary-fixed transition-colors" href="/privacy">Compliance</a>
             </div>
             <div className="flex flex-col gap-3 md:gap-4">
               <span className="text-white mb-1 md:mb-2 opacity-100">Connect</span>
-              <a className="hover:text-primary-fixed transition-colors" href="#">Support</a>
-              <a className="hover:text-primary-fixed transition-colors" href="#">Terminal</a>
-              <a className="hover:text-primary-fixed transition-colors" href="#">Careers</a>
+              <a className="hover:text-primary-fixed transition-colors" href="/coaches">Support</a>
+              <a className="hover:text-primary-fixed transition-colors" href="#dashboard">Terminal</a>
+              <a className="hover:text-primary-fixed transition-colors" href="/coaches">Careers</a>
             </div>
           </div>
         </div>
