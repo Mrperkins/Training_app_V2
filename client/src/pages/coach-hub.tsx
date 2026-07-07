@@ -35,7 +35,7 @@ const TEAM: TeamMember[] = [
     name: "Head Coach",
     specialty: "Strength & conditioning",
     blurb: "Programs your training, adjusts load, and answers anything — the front door to your whole team.",
-    href: "/volt-coach",
+    href: "/aithos-coach",
     icon: Dumbbell,
     accent: "text-primary",
     testid: "card-coach-trainer",
@@ -123,7 +123,7 @@ export default function CoachHubPage() {
       {/* Primary CTA: the unified chat. */}
       <Button
         className="w-full h-12 font-black uppercase tracking-wider"
-        onClick={() => setLocation("/volt-coach")}
+        onClick={() => setLocation("/aithos-coach")}
         data-testid="button-open-chat"
       >
         <MessageCircle className="h-4 w-4 mr-2" />

@@ -168,10 +168,14 @@ function Router() {
       <Route path="/rehab-intake" component={RehabIntake} />
       <Route path="/pain-report" component={PainReport} />
       <Route path="/recovery-coach" component={RecoveryCoach} />
-      {/* Athlete-facing conversational "VOLT Coach". Lives on its own path so
+      {/* Athlete-facing conversational "Aithos Coach". Lives on its own path so
           it no longer shadows the coach dashboard registered at /coach below —
           in a wouter <Switch> the first matching <Route> wins. */}
-      <Route path="/volt-coach" component={CoachAgent} />
+      <Route path="/aithos-coach" component={CoachAgent} />
+      {/* Back-compat: old /volt-coach deep links redirect to the new path. */}
+      <Route path="/volt-coach">
+        <Redirect to="/aithos-coach" />
+      </Route>
       <Route path="/coach-hub" component={CoachHub} />
       <Route path="/team" component={CoachHub} />
       <Route path="/pricing" component={Pricing} />

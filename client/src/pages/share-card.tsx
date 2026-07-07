@@ -264,7 +264,7 @@ function NsvShare({ id }: { id: number }) {
     if (!nsv) return;
     const canvas = drawNsvCanvas(nsv);
     const link = document.createElement("a");
-    link.download = "volt-win.png";
+    link.download = "aithos-win.png";
     link.href = canvas.toDataURL("image/png");
     link.click();
   };
@@ -275,7 +275,7 @@ function NsvShare({ id }: { id: number }) {
     try {
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
       if (blob && navigator.share) {
-        const file = new File([blob], "volt-win.png", { type: "image/png" });
+        const file = new File([blob], "aithos-win.png", { type: "image/png" });
         await navigator.share({ files: [file], title: "Aithos.Fit Win" });
       } else { handleDownload(); }
     } catch { handleDownload(); }
@@ -373,7 +373,7 @@ export default function ShareCard() {
     if (!stats) return;
     const canvas = drawCardToCanvas(stats, dateStr);
     const link = document.createElement("a");
-    link.download = "volt-workout.png";
+    link.download = "aithos-workout.png";
     link.href = canvas.toDataURL("image/png");
     link.click();
   };
@@ -396,7 +396,7 @@ export default function ShareCard() {
       } catch {}
       const text = refUrl ? `Tracked on Aithos.Fit — try it: ${refUrl}` : undefined;
       if (blob && navigator.share) {
-        const file = new File([blob], "volt-workout.png", { type: "image/png" });
+        const file = new File([blob], "aithos-workout.png", { type: "image/png" });
         await navigator.share({ files: [file], title: "Aithos.Fit Workout", text });
       } else {
         handleDownload();

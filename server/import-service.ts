@@ -275,7 +275,7 @@ export function renderSmsTemplate(template: string, vars: { firstName: string; b
     .replace(/\{url\}/g, vars.url);
 }
 export const DEFAULT_SMS_TEMPLATE =
-  "Hi {firstName}! {brandName} has moved your training to VOLT. Tap to activate (link expires in 72h): {url}";
+  "Hi {firstName}! {brandName} has moved your training to Aithos.Fit. Tap to activate (link expires in 72h): {url}";
 export function normalizePhone(input: string): string | null {
   if (!input) return null;
   const digits = input.replace(/[^\d+]/g, "");

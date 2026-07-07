@@ -496,7 +496,7 @@ export default function Creatine() {
               </p>
               {weightBased.loading.warnings.map((w, i) => (
                 <p key={i} className="text-[11px] text-orange-500" data-testid={`text-rec-warning-${i}`}>
-                  ⚠ {w}
+                  {w}
                 </p>
               ))}
             </div>

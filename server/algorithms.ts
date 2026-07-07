@@ -1,5 +1,5 @@
 /**
- * VOLT Science Engine — Algorithm Module (Phase 1 + Phase 2)
+ * Aithos.Fit Science Engine — Algorithm Module (Phase 1 + Phase 2)
  *
  * All functions are pure TypeScript with no side effects and no database calls.
  * Inputs are passed in; the caller is responsible for fetching data and

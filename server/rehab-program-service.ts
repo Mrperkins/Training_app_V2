@@ -155,9 +155,9 @@ export function reviewIntake(intake: RehabIntake): RehabIntakeReview {
 
   let gateMessage = "Rehab plan generated. Progress only when pain stays at or below 3/10 during and 24h after a session.";
   if (redFlagReasons.length > 0) {
-    gateMessage = "One or more red flags were reported. Please consult a licensed Physical Therapist or physician before starting any program. VOLT will not generate a plan until a clinician clears you.";
+    gateMessage = "One or more red flags were reported. Please consult a licensed Physical Therapist or physician before starting any program. Aithos.Fit will not generate a plan until a clinician clears you.";
   } else if (parqFlags.length > 0) {
-    gateMessage = "Your PAR-Q+ flagged a medical condition. Please obtain clearance from your physician (or a licensed Physical Therapist) before VOLT generates a loaded rehab plan.";
+    gateMessage = "Your PAR-Q+ flagged a medical condition. Please obtain clearance from your physician (or a licensed Physical Therapist) before Aithos.Fit generates a loaded rehab plan.";
   }
 
   return { intake, odiScore, avgPain, redFlagReasons, parqFlags, tier, cleared, gateMessage };

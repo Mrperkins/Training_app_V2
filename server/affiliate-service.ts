@@ -316,9 +316,9 @@ async function sendAffiliateEmail(opts:
   let subject = "";
   let text = "";
   if (opts.kind === "welcome") {
-    subject = "[VOLT] You're in — start sharing your affiliate link";
+    subject = "[Aithos.Fit] You're in — start sharing your affiliate link";
     text = [
-      `You're enrolled in the VOLT Affiliate Program.`,
+      `You're enrolled in the Aithos.Fit Affiliate Program.`,
       ``,
       `Your code: ${opts.affiliate.code}`,
       `Your share link: ${shareUrl}`,
@@ -327,9 +327,9 @@ async function sendAffiliateEmail(opts:
       `link, payouts, and tax info: ${dashUrl}`,
     ].join("\n");
   } else if (opts.kind === "first_commission") {
-    subject = "[VOLT] Your first affiliate commission just landed";
+    subject = "[Aithos.Fit] Your first affiliate commission just landed";
     text = [
-      `Nice — you just earned $${(opts.amountCents / 100).toFixed(2)} on your first VOLT referral.`,
+      `Nice — you just earned $${(opts.amountCents / 100).toFixed(2)} on your first Aithos.Fit referral.`,
       ``,
       `Pending balance & history: ${dashUrl}`,
       ``,
@@ -338,9 +338,9 @@ async function sendAffiliateEmail(opts:
     ].join("\n");
   } else {
     const period = opts.periodEnd.toISOString().slice(0, 7);
-    subject = `[VOLT] Affiliate payout sent — ${period}`;
+    subject = `[Aithos.Fit] Affiliate payout sent — ${period}`;
     text = [
-      `We just sent your VOLT affiliate payout for ${period}.`,
+      `We just sent your Aithos.Fit affiliate payout for ${period}.`,
       ``,
       `Amount: $${(opts.amountCents / 100).toFixed(2)}`,
       `Funds arrive in your linked Stripe payout account per Stripe's schedule.`,
@@ -363,7 +363,7 @@ async function sendAffiliateEmail(opts:
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: process.env.RESEND_FROM || "VOLT <affiliates@volt.app>",
+        from: process.env.RESEND_FROM || "Aithos.Fit <affiliates@aithos.fit>",
         to: email,
         subject,
         text,
@@ -568,7 +568,7 @@ export async function getReferredDiscountCouponId(): Promise<string | null> {
       percent_off: AFFILIATE_REFERRED_DISCOUNT_PCT,
       duration: "repeating",
       duration_in_months: AFFILIATE_REFERRED_DURATION_MONTHS,
-      name: `VOLT Affiliate — ${AFFILIATE_REFERRED_DISCOUNT_PCT}% off ${AFFILIATE_REFERRED_DURATION_MONTHS} months`,
+      name: `Aithos.Fit Affiliate — ${AFFILIATE_REFERRED_DISCOUNT_PCT}% off ${AFFILIATE_REFERRED_DURATION_MONTHS} months`,
     });
     cachedCouponId = c.id;
     return c.id;
@@ -1035,7 +1035,7 @@ export async function runMonthlyPayouts(): Promise<PayoutSweepResult> {
         amount: total,
         currency: "usd",
         destination: a.stripeAccountId,
-        description: `VOLT affiliate payout — ${periodStart.toISOString().slice(0, 7)}`,
+        description: `Aithos.Fit affiliate payout — ${periodStart.toISOString().slice(0, 7)}`,
         metadata: { affiliateId: String(a.id), userId: a.userId },
       });
       const [payout] = await db.insert(affiliatePayouts).values({
@@ -1644,8 +1644,8 @@ export interface AffiliateCreative {
 }
 
 // ── Brand kit (single source of truth shared with /api/affiliate/creatives) ──
-// Affiliates get the same dark canvas + volt-green wordmark stack the rest
-// of the product uses, so anything they post still feels native to VOLT.
+// Affiliates get the same dark canvas + lime-green wordmark stack the rest
+// of the product uses, so anything they post still feels native to Aithos.Fit.
 export const VOLT_BRAND_KIT = {
   colors: {
     ink:   "#0a0a0a",
@@ -1658,11 +1658,11 @@ export const VOLT_BRAND_KIT = {
     display: "Rajdhani, sans-serif",
     body:    "DM Sans, sans-serif",
   },
-  // Tiny inline VOLT wordmark glyph — same lockup we use on the splash.
+  // Tiny inline Aithos.Fit wordmark glyph — same lockup we use on the splash.
   // Kept as an SVG string (not data URI) so consumers can re-render at
   // any size without DPI loss.
   wordmarkSvg:
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" width="360" height="80"><text x="180" y="60" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="64" fill="#d6ff3d" letter-spacing="14">VOLT</text><line x1="80" y1="74" x2="280" y2="74" stroke="#d6ff3d" stroke-width="4"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 80" width="360" height="80"><text x="180" y="58" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="38" fill="#d6ff3d" letter-spacing="3">AITHOS.FIT</text><line x1="80" y1="74" x2="280" y2="74" stroke="#d6ff3d" stroke-width="4"/></svg>`,
 } as const;
 
 const safeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -1678,19 +1678,19 @@ function codeRibbon(code: string, x: number, y: number, fontSize: number): strin
 }
 
 function brandedSquareSvg(headline: string, sub: string, code: string = ""): string {
-  // Self-contained SVG: dark canvas, volt-green wordmark, headline,
+  // Self-contained SVG: dark canvas, lime-green wordmark, headline,
   // optional affiliate-code ribbon. Encoded as a data URI so the client
   // just renders <img src=...>.
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080">
   <rect width="1080" height="1080" fill="#0a0a0a"/>
   <rect x="40" y="40" width="1000" height="1000" fill="none" stroke="#1f1f1f" stroke-width="2"/>
-  <text x="540" y="180" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="56" fill="#d6ff3d" letter-spacing="14">VOLT</text>
+  <text x="540" y="180" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="48" fill="#d6ff3d" letter-spacing="6">AITHOS.FIT</text>
   <line x1="380" y1="220" x2="700" y2="220" stroke="#d6ff3d" stroke-width="3"/>
   <text x="540" y="500" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="84" fill="#fafafa">${safeXml(headline)}</text>
   <text x="540" y="600" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="32" fill="#9a9a9a">${safeXml(sub)}</text>
   <rect x="380" y="780" width="320" height="80" fill="#d6ff3d" rx="8"/>
-  <text x="540" y="833" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="32" fill="#0a0a0a" letter-spacing="4">JOIN VOLT</text>
+  <text x="540" y="833" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="24" fill="#0a0a0a" letter-spacing="1">JOIN AITHOS.FIT</text>
   ${codeRibbon(code, 540, 1000, 22)}
 </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -1702,12 +1702,12 @@ function brandedStorySvg(headline: string, sub: string, code: string = ""): stri
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">
   <rect width="1080" height="1920" fill="#0a0a0a"/>
   <rect x="40" y="40" width="1000" height="1840" fill="none" stroke="#1f1f1f" stroke-width="2"/>
-  <text x="540" y="240" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="72" fill="#d6ff3d" letter-spacing="18">VOLT</text>
+  <text x="540" y="240" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="56" fill="#d6ff3d" letter-spacing="6">AITHOS.FIT</text>
   <line x1="360" y1="290" x2="720" y2="290" stroke="#d6ff3d" stroke-width="4"/>
   <text x="540" y="940" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="110" fill="#fafafa">${safeXml(headline)}</text>
   <text x="540" y="1060" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="40" fill="#9a9a9a">${safeXml(sub)}</text>
   <rect x="340" y="1500" width="400" height="100" fill="#d6ff3d" rx="10"/>
-  <text x="540" y="1568" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="42" fill="#0a0a0a" letter-spacing="6">JOIN VOLT</text>
+  <text x="540" y="1568" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="34" fill="#0a0a0a" letter-spacing="2">JOIN AITHOS.FIT</text>
   ${codeRibbon(code, 540, 1820, 28)}
 </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -1719,12 +1719,12 @@ function brandedLandscapeSvg(headline: string, sub: string, code: string = ""): 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 628">
   <rect width="1200" height="628" fill="#0a0a0a"/>
   <rect x="32" y="32" width="1136" height="564" fill="none" stroke="#1f1f1f" stroke-width="2"/>
-  <text x="80" y="120" font-family="Rajdhani, sans-serif" font-weight="700" font-size="44" fill="#d6ff3d" letter-spacing="10">VOLT</text>
+  <text x="80" y="120" font-family="Rajdhani, sans-serif" font-weight="700" font-size="40" fill="#d6ff3d" letter-spacing="4">AITHOS.FIT</text>
   <line x1="80" y1="148" x2="280" y2="148" stroke="#d6ff3d" stroke-width="3"/>
   <text x="80" y="320" font-family="Rajdhani, sans-serif" font-weight="700" font-size="68" fill="#fafafa">${safeXml(headline)}</text>
   <text x="80" y="380" font-family="DM Sans, sans-serif" font-size="26" fill="#9a9a9a">${safeXml(sub)}</text>
   <rect x="80" y="460" width="260" height="68" fill="#d6ff3d" rx="8"/>
-  <text x="210" y="506" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="28" fill="#0a0a0a" letter-spacing="4">JOIN VOLT</text>
+  <text x="210" y="506" text-anchor="middle" font-family="Rajdhani, sans-serif" font-weight="700" font-size="18" fill="#0a0a0a" letter-spacing="1">JOIN AITHOS.FIT</text>
   ${code ? `<text x="1120" y="588" text-anchor="end" font-family="Rajdhani, sans-serif" font-weight="600" font-size="20" fill="#9a9a9a" letter-spacing="3">CODE ${safeXml(code.toUpperCase())}</text>` : ""}
 </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
@@ -1812,11 +1812,11 @@ const AFFILIATE_TEXT_CREATIVES: AffiliateCreative[] = [
     id: "email-launch",
     category: "email",
     title: "Launch Email",
-    description: "First-touch email to your list — explains VOLT in 90 seconds.",
+    description: "First-touch email to your list — explains Aithos.Fit in 90 seconds.",
     copy: [
       "Subject: The training app I won't shut up about",
       "",
-      "Hey — quick one. I've been using VOLT for the last few weeks and it's the first AI training app that actually understands progressive overload.",
+      "Hey — quick one. I've been using Aithos.Fit for the last few weeks and it's the first AI training app that actually understands progressive overload.",
       "",
       "It builds you a program from scratch, adjusts it after every session based on your bar speed and RPE, and the recovery score is freakishly accurate.",
       "",
@@ -1831,7 +1831,7 @@ const AFFILIATE_TEXT_CREATIVES: AffiliateCreative[] = [
     title: "Followup Email",
     description: "Send 3–5 days after the launch email to non-clickers.",
     copy: [
-      "Subject: Did you grab your VOLT discount?",
+      "Subject: Did you grab your Aithos.Fit discount?",
       "",
       "Wanted to bump this in case it got buried. The 20%-off-3-months link is still live: {{shareUrl}}",
       "",
@@ -1848,14 +1848,14 @@ const AFFILIATE_TEXT_CREATIVES: AffiliateCreative[] = [
     category: "social",
     title: "Twitter / X — PR brag",
     description: "Short post for the moment you hit a personal record.",
-    copy: "Hit a 5kg PR today. The auto-deload week from VOLT is doing real work. {{shareUrl}}",
+    copy: "Hit a 5kg PR today. The auto-deload week from Aithos.Fit is doing real work. {{shareUrl}}",
   },
   {
     id: "social-tweet-coach",
     category: "social",
     title: "Twitter / X — Coach pitch",
     description: "Short post aimed at fellow coaches.",
-    copy: "Coaches: VOLT runs my whole roster — programming, billing, form audits, RPE intake. Happy to share my affiliate link if you want to try it: {{shareUrl}}",
+    copy: "Coaches: Aithos.Fit runs my whole roster — programming, billing, form audits, RPE intake. Happy to share my affiliate link if you want to try it: {{shareUrl}}",
   },
   {
     id: "social-tiktok-script",

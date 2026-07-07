@@ -85,7 +85,7 @@ function GoalCard({ p, onDelete }: { p: GoalProgressResp; onDelete: () => void }
               <span data-testid={`badge-goal-completed-${p.goal.id}`} style={{
                 background: `${V.green}26`, color: V.green, borderRadius: 4,
                 padding: "2px 6px", fontSize: 9, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase",
-              }}>Completed 🎉</span>
+              }}>Completed</span>
             )}
           </div>
           <div style={{ fontSize: 11, color: V.muted, marginTop: 3 }}>

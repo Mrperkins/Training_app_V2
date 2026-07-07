@@ -1723,7 +1723,7 @@ export default function Workout() {
         .then(({ granted }) => {
           if (granted?.length > 0) {
             setTimeout(() => {
-              toast({ title: `🏆 Achievement Unlocked!`, description: granted.map((a: { achievementKey: string }) => a.achievementKey.replace(/_/g, " ")).join(", ") });
+              toast({ title: `Achievement Unlocked!`, description: granted.map((a: { achievementKey: string }) => a.achievementKey.replace(/_/g, " ")).join(", ") });
             }, 1500);
           }
         })
@@ -2289,13 +2289,6 @@ export default function Workout() {
             width: "calc(100% - 32px)",
           }}
         >
-          <div style={{
-            width: 32, height: 32, borderRadius: "50%",
-            background: "rgba(245,158,11,.15)", flexShrink: 0,
-            display: "flex", alignItems: "center", justifyContent: "center",
-          }}>
-            <span style={{ fontSize: 16 }}>⚠</span>
-          </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#f59e0b" }}>
               Medical clearance pending
@@ -4850,7 +4843,7 @@ function ComprehensiveWorkoutSummary(props: {
   });
 
   const handleShare = async () => {
-    const prText = (summary?.prExercises?.length ?? 0) > 0 ? ` 🏆 ${summary!.prExercises.length} PR${summary!.prExercises.length > 1 ? "s" : ""}!` : "";
+    const prText = (summary?.prExercises?.length ?? 0) > 0 ? ` ${summary!.prExercises.length} PR${summary!.prExercises.length > 1 ? "s" : ""}!` : "";
     const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${volDisplay(totalVolume)} ${weightUnit} | ${totalReps} reps${prText} #Aithos.Fit`;
     try {
       await navigator.clipboard.writeText(text);
@@ -4930,7 +4923,7 @@ function ComprehensiveWorkoutSummary(props: {
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginTop: 14, position: "relative", zIndex: 1 }}>
             {prCount > 0 && (
               <span style={{ padding: "3px 10px", background: tint(C.volt, 16), border: `1px solid ${tint(C.volt, 35)}`, color: C.volt, fontSize: 11, fontWeight: 700 }} data-testid="badge-prs">
-                🏆 {prCount} PR{prCount > 1 ? "s" : ""} today
+                {prCount} PR{prCount > 1 ? "s" : ""} today
               </span>
             )}
             {volDelta !== null && (

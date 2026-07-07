@@ -37,8 +37,8 @@ async function sendSettlementReceipt(args: {
   const dollars = `$${(args.contract.stakeCents / 100).toFixed(2)}`;
   const adh = Math.round(args.adherencePct);
   const subject = args.outcome === "succeeded"
-    ? `[VOLT] Commitment contract settled — ${dollars} refunded`
-    : `[VOLT] Commitment contract settled — ${dollars} forfeited`;
+    ? `[Aithos.Fit] Commitment contract settled — ${dollars} refunded`
+    : `[Aithos.Fit] Commitment contract settled — ${dollars} forfeited`;
   const body = [
     `Hi ${firstName || "there"},`,
     ``,
@@ -56,7 +56,7 @@ async function sendSettlementReceipt(args: {
       ? `Your refund will appear on the original card in 5–10 business days.`
       : `Thanks for putting your money where your training is — start another block any time.`,
     ``,
-    `— Team VOLT`,
+    `— Team Aithos.Fit`,
   ].filter(l => l !== null).join("\n");
 
   if (!email) {
@@ -73,7 +73,7 @@ async function sendSettlementReceipt(args: {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: process.env.RESEND_FROM || "VOLT <coaches@volt.app>",
+        from: process.env.RESEND_FROM || "Aithos.Fit <coaches@aithos.fit>",
         to: email,
         subject,
         text: body,

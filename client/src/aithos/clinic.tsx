@@ -395,7 +395,7 @@ function ClinicHome({ mode='dark', d=1 }) {
             {D.aiRead ?? `"Your nervous system woke up confident. The squat programming wants you today. Eat the extra 250 kcal at dinner."`}
           </CSerif>
           <CRule T={T} mt={14} mb={10}/>
-          <div onClick={() => navigate("/volt-coach")} className="a-tappable" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div onClick={() => navigate("/aithos-coach")} className="a-tappable" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t3, letterSpacing: '0.16em', textTransform: 'uppercase' }}>
               — synthesized from Whoop · sleep · plan
             </div>

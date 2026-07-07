@@ -383,7 +383,7 @@ function Step2Brand({ onBack, onNext }: { onBack: () => void; onNext: () => void
                 </FormControl>
                 {field.value && field.value.length >= 2 && (
                   <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>
-                    volt.app/c/<span style={{ color: C.t2 }}>{field.value}</span>
+                    aithos.fit/c/<span style={{ color: C.t2 }}>{field.value}</span>
                   </p>
                 )}
                 {slugHint && (

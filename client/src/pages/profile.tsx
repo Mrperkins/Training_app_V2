@@ -939,7 +939,7 @@ function AppModeCard({ profile }: { profile: UserProfile }) {
     <div data-testid="card-app-mode" style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}>
       <VLabel style={{ marginBottom: 4 }}>App Mode</VLabel>
       <div style={{ color: C.t4, fontSize: 11, marginBottom: 12, lineHeight: 1.5 }}>
-        How much of VOLT to show at once. You can change this anytime — nothing is lost, just tidied away.
+        How much of Aithos.Fit to show at once. You can change this anytime — nothing is lost, just tidied away.
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         {opts.map((o) => (
@@ -2368,7 +2368,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
             <span data-testid="text-goal-aggressiveness" style={{ color: aggrColor, fontWeight: 700 }}>{aggrLabel}</span>
           )}
           {projection && !projection.isAchievable && (
-            <span style={{ color: C.amber }}>⚠ Pace mismatch</span>
+            <span style={{ color: C.amber }}>Pace mismatch</span>
           )}
         </div>
 

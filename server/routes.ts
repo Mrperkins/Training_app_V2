@@ -565,7 +565,7 @@ export async function registerRoutes(
     console.error("[migration] user_profiles.acl_protocol ensure FAILED:", msg);
   }
 
-  // Task #382 — VOLT athlete onboarding capture columns. All optional.
+  // Task #382 — Aithos.Fit athlete onboarding capture columns. All optional.
   try {
     await db.execute(sql`
       ALTER TABLE user_profiles
@@ -5118,7 +5118,7 @@ export async function registerRoutes(
         personalRecords,
       };
       res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="volt-export-${fmt(today)}.json"`);
+      res.setHeader("Content-Disposition", `attachment; filename="aithos-export-${fmt(today)}.json"`);
       res.send(JSON.stringify(payload, null, 2));
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -15757,7 +15757,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       });
       if (!ics) return res.status(409).json({ message: "Cannot build calendar event" });
       res.setHeader("Content-Type", "text/calendar; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="volt-session-${session.id}.ics"`);
+      res.setHeader("Content-Disposition", `attachment; filename="aithos-session-${session.id}.ics"`);
       res.setHeader("Cache-Control", "no-store");
       res.send(ics);
     } catch (e: any) {
@@ -15787,7 +15787,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       });
       if (!ics) return res.status(409).json({ message: "Cannot build calendar event" });
       res.setHeader("Content-Type", "text/calendar; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="volt-session-${session.id}.ics"`);
+      res.setHeader("Content-Disposition", `attachment; filename="aithos-session-${session.id}.ics"`);
       res.setHeader("Cache-Control", "no-store");
       res.send(ics);
     } catch (e: any) {
@@ -15860,7 +15860,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         role === "coach" ? "Aithos.Fit Coaching Schedule" : "Aithos.Fit Coaching Sessions",
       );
       res.setHeader("Content-Type", "text/calendar; charset=utf-8");
-      res.setHeader("Content-Disposition", `inline; filename="volt-sessions.ics"`);
+      res.setHeader("Content-Disposition", `inline; filename="aithos-sessions.ics"`);
       // Allow short-lived caching so calendar pollers (every ~hour) don't
       // hammer the DB but still see fresh changes within a poll cycle.
       res.setHeader("Cache-Control", "private, max-age=300");
@@ -18634,7 +18634,7 @@ Return ONLY valid JSON with this exact structure:
       lines.push(`${l.id},${csvEscape(l.email)},${csvEscape(l.source)},${l.capturedAt instanceof Date ? l.capturedAt.toISOString() : l.capturedAt}`);
     }
     res.setHeader("Content-Type", "text/csv");
-    res.setHeader("Content-Disposition", `attachment; filename="volt-leads-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.setHeader("Content-Disposition", `attachment; filename="aithos-leads-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(lines.join("\n"));
   });
 
@@ -22684,9 +22684,9 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         const { Resend } = await import("resend");
         const resend = new Resend(process.env.RESEND_API_KEY);
         await resend.emails.send({
-          from: "VOLT Coach <noreply@getvolt.app>",
+          from: "Aithos Coach <noreply@aithos.fit>",
           to: email,
-          subject: `Your VOLT Morning Briefing — ${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`,
+          subject: `Your Aithos.Fit Morning Briefing — ${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`,
           html: `<pre style="font-family:monospace;white-space:pre-wrap;max-width:600px">${briefing.body}</pre>`,
         });
       } else {

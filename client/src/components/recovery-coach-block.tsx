@@ -58,7 +58,7 @@ export default function RecoveryCoachBlock() {
 
       {showAvoid && (
         <div style={{ fontSize: 11.5, color: C.amber, marginBottom: 8, lineHeight: 1.4 }}>
-          ⚠ Lay off while you recover: {protocol.avoidWhileAcute.join(" · ")}
+          Lay off while you recover: {protocol.avoidWhileAcute.join(" · ")}
         </div>
       )}
 

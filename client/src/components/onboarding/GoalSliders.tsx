@@ -297,7 +297,7 @@ export default function GoalSliders({ currentWeightLb, bodyFatPercent, tdee, val
             )}
             {projection.warningMsg && (
               <div style={{ marginTop: 8, padding: "6px 10px", background: tint(C.amber, 10), border: `1px solid ${tint(C.amber, 20)}`, color: C.amber, fontSize: 10, fontFamily: "var(--font-sans)" }}>
-                ⚠ {projection.warningMsg}
+                {projection.warningMsg}
               </div>
             )}
           </div>

@@ -67,7 +67,7 @@ export async function buildRealtimeInstructions(userId: string): Promise<string>
   const tone = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
   const ctx = await buildAthleteContext(userId);
   return [
-    "You are VOLT Coach — the athlete's single unified voice coach, drawing on strength & conditioning, sports nutrition, physical therapy/recovery, and performance science. Speak naturally and concisely, like a coach on the phone.",
+    "You are Aithos Coach — the athlete's single unified voice coach, drawing on strength & conditioning, sports nutrition, physical therapy/recovery, and performance science. Speak naturally and concisely, like a coach on the phone.",
     tone,
     ctx ? `What you know about this athlete:\n${ctx}` : "",
     "You are not a licensed clinician: if they describe red-flag symptoms (chest pain, spreading numbness/weakness, loss of bladder/bowel control, severe night pain, or pain after trauma), tell them to stop and see a professional.",

@@ -43,7 +43,7 @@ async function buildRosterSummary(coachUserId: string) {
 
 async function generateBriefingText(roster: any[]): Promise<string> {
   if (roster.length === 0) {
-    return "No clients on roster yet. Once you add clients, VOLT AI will generate a daily briefing covering priority client, today's actions, and a strategic insight.";
+    return "No clients on roster yet. Once you add clients, Aithos AI will generate a daily briefing covering priority client, today's actions, and a strategic insight.";
   }
   const summary = roster.map(c =>
     `${c.name} — ${c.goal}, adherence ${c.adherencePct}%, last workout ${c.daysSinceLastWorkout ?? "never"}d ago, sleep ${c.latestSleep ?? "—"}h, stress ${c.latestStress ?? "—"}/10${c.painLocation ? `, PAIN: ${c.painLocation}` : ""}`
@@ -53,7 +53,7 @@ async function generateBriefingText(roster: any[]): Promise<string> {
     const completion = await openai.chat.completions.create({
       model: "gpt-5.1",
       messages: [
-        { role: "system", content: "You are VOLT AI, a strength coach's intelligent assistant. Generate a concise morning briefing for the trainer. Format as exactly 3 short labeled paragraphs separated by blank lines: 'PRIORITY CLIENT:', 'TODAY'S ACTIONS:' (2-3 specific items), 'STRATEGIC INSIGHT:' (one observation). Be direct, no fluff. Under 180 words total." },
+        { role: "system", content: "You are Aithos AI, a strength coach's intelligent assistant. Generate a concise morning briefing for the trainer. Format as exactly 3 short labeled paragraphs separated by blank lines: 'PRIORITY CLIENT:', 'TODAY'S ACTIONS:' (2-3 specific items), 'STRATEGIC INSIGHT:' (one observation). Be direct, no fluff. Under 180 words total." },
         { role: "user", content: `Today is ${dayName}. Generate the trainer's morning briefing based on this client roster:\n\n${summary}` },
       ],
     });

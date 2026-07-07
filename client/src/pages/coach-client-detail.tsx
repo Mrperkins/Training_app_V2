@@ -2332,7 +2332,7 @@ export default function CoachClientDetail() {
                       style={{ color: C.amber }}
                       data-testid={`text-supplement-warning-${s.id}-${i}`}
                     >
-                      ⚠ {w}
+                      {w}
                     </p>
                   ))}
                   {overrideActive && (

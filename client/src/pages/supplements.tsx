@@ -1227,7 +1227,7 @@ function DosingCard({ dosing, accent }: { dosing: DosingResult; accent: string }
                 lineHeight: 1.35,
               }}
             >
-              ⚠ {w}
+              {w}
             </div>
           ))}
         </div>

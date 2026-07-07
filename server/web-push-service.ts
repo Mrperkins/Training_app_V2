@@ -38,7 +38,7 @@ async function loadWebPush(): Promise<any | null> {
     if (!webpush?.sendNotification) return null;
     if (!configuredOnce) {
       webpush.setVapidDetails(
-        process.env.VAPID_SUBJECT || "mailto:support@getvolt.app",
+        process.env.VAPID_SUBJECT || "mailto:support@aithos.fit",
         process.env.VAPID_PUBLIC_KEY!,
         process.env.VAPID_PRIVATE_KEY!,
       );

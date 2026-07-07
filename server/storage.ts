@@ -3467,7 +3467,7 @@ export class DatabaseStorage implements IStorage {
     if (created.userId) {
       import("./web-push-service")
         .then(({ sendPushToUser }) => sendPushToUser(created.userId!, {
-          title: "VOLT",
+          title: "Aithos.Fit",
           body: created.message,
           url: created.link ?? "/",
           tag: created.type ?? undefined,
