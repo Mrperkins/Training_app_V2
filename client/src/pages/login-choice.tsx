@@ -4,14 +4,39 @@
  * Page: Login Choice. Top-level route component rendered by the wouter
  * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
  * pre-launch audit notes covering every page in this directory.
+ *
+ * Visuals mirror the dark cinematic AITHŌS landing (client/src/pages/
+ * landing-aithos.tsx): a self-contained near-black palette + Hanken Grotesk /
+ * IBM Plex Mono typography, kept independent of the app's runtime skin so the
+ * auth flow always matches the marketing surface. Behaviour is unchanged.
  */
 
-import { useState } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Dumbbell, Briefcase, Eye, EyeOff, Loader2 } from "lucide-react";
-import { C, Ic, tint } from "@/lib/volt";
 
 type Mode = "choose" | "login" | "register";
 type Intent = "athlete" | "coach";
+
+// ─── Local dark tokens (mirror of landing-aithos.tsx) ───────────────
+const C = {
+  bg:    "#06060A",
+  surf:  "#101117",
+  surf2: "#16171E",
+  surf3: "#1D1F27",
+  line:  "rgba(255,255,255,0.085)",
+  line2: "rgba(255,255,255,0.045)",
+  hair:  "rgba(255,255,255,0.15)",
+  t1:    "#F4F5F7",
+  t2:    "#9A9EA7",
+  t3:    "#62656E",
+  t4:    "#42454D",
+  green: "#82C79A",
+  red:   "#D06F66",
+};
+const FF = {
+  sans: '"Hanken Grotesk", -apple-system, system-ui, sans-serif',
+  mono: '"IBM Plex Mono", ui-monospace, monospace',
+};
 
 function GoogleIcon() {
   return (
@@ -24,21 +49,44 @@ function GoogleIcon() {
   );
 }
 
-function VoltLogo() {
+// AITHŌS wordmark — matches the landing nav (Hanken 800, letterspaced caps).
+function Wordmark() {
   return (
-    <a href="/" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <div style={{
-        width: 32, height: 32, borderRadius: 8, background: C.volt,
-        display: "flex", alignItems: "center", justifyContent: "center",
-      }}>
-        <Ic n="bolt" sz={16} col={C.ink} />
-      </div>
+    <a href="/" style={{ textDecoration: "none", display: "inline-flex", alignItems: "baseline" }}>
       <span style={{
-        fontFamily: "var(--font-display)", fontWeight: 700,
-        fontSize: 20, letterSpacing: "0.12em", color: C.t1,
-      }}>Aithos.Fit</span>
+        fontFamily: FF.sans, fontWeight: 800, fontSize: 21, color: C.t1,
+        letterSpacing: "0.14em", textTransform: "uppercase",
+      }}>AITHŌS</span>
     </a>
   );
+}
+
+const inputStyle: CSSProperties = {
+  width: "100%", boxSizing: "border-box",
+  background: C.surf, border: `1px solid ${C.line}`,
+  borderRadius: 4, padding: "12px 14px",
+  color: C.t1, fontSize: 14, outline: "none",
+  fontFamily: FF.sans, transition: "border-color 0.15s",
+};
+
+const labelStyle: CSSProperties = {
+  fontFamily: FF.mono, fontSize: 11, fontWeight: 500, color: C.t3,
+  letterSpacing: "0.14em", textTransform: "uppercase",
+  display: "block", marginBottom: 8,
+};
+
+// Primary (solid porcelain) / secondary (ghost) button style, per landing.
+function btnStyle(variant: "solid" | "ghost", extra: CSSProperties = {}): CSSProperties {
+  const base: CSSProperties = {
+    fontFamily: FF.sans, fontSize: 12.5, fontWeight: 600, letterSpacing: "0.16em",
+    textTransform: "uppercase", cursor: "pointer", border: "1px solid",
+    transition: "all .2s ease", display: "flex", alignItems: "center",
+    justifyContent: "center", gap: 10,
+  };
+  const v = variant === "solid"
+    ? { background: C.t1, color: C.bg, borderColor: C.t1 }
+    : { background: "transparent", color: C.t1, borderColor: C.hair };
+  return { ...base, ...v, ...extra };
 }
 
 function PasswordInput({
@@ -65,19 +113,16 @@ function PasswordInput({
         placeholder={placeholder ?? "Password"}
         data-testid={testId}
         autoComplete="current-password"
-        style={{
-          width: "100%", boxSizing: "border-box",
-          background: C.ink2, border: `1px solid ${C.seam}`,
-          borderRadius: 10, padding: "12px 44px 12px 14px",
-          color: C.t1, fontSize: 14, outline: "none",
-        }}
+        style={{ ...inputStyle, padding: "12px 44px 12px 14px" }}
+        onFocus={(e) => (e.currentTarget.style.borderColor = C.hair)}
+        onBlur={(e) => (e.currentTarget.style.borderColor = C.line)}
       />
       <button
         type="button"
         onClick={() => setShow((s) => !s)}
         style={{
           position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)",
-          background: "none", border: "none", cursor: "pointer", color: C.t4, padding: 0,
+          background: "none", border: "none", cursor: "pointer", color: C.t3, padding: 0,
           display: "flex", alignItems: "center",
         }}
         tabIndex={-1}
@@ -89,17 +134,35 @@ function PasswordInput({
   );
 }
 
-const inputStyle: React.CSSProperties = {
-  width: "100%", boxSizing: "border-box",
-  background: C.ink2, border: `1px solid ${C.seam}`,
-  borderRadius: 10, padding: "12px 14px",
-  color: C.t1, fontSize: 14, outline: "none",
-};
+// Shared dark chrome (nav + footer) so every view matches the landing.
+function Shell({ back, children }: { back: ReactNode; children: ReactNode }) {
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.t1, fontFamily: FF.sans, display: "flex", flexDirection: "column" }}>
+      <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "20px 24px", borderBottom: `1px solid ${C.line}` }}>
+        <Wordmark />
+        {back}
+      </nav>
 
-const labelStyle: React.CSSProperties = {
-  fontSize: 12, fontWeight: 600, color: C.t3,
-  letterSpacing: "0.05em", textTransform: "uppercase",
-  display: "block", marginBottom: 6,
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "48px 16px" }}>
+        {children}
+      </div>
+
+      <footer style={{ borderTop: `1px solid ${C.line}`, padding: "22px 16px", textAlign: "center" }}>
+        <p style={{ fontFamily: FF.mono, fontSize: 11, color: C.t4, letterSpacing: "0.04em" }}>
+          &copy; {new Date().getFullYear()} Aithōs Performance Systems Inc.{" "}
+          <a href="/privacy" style={{ color: C.t3, textDecoration: "none" }}>Privacy</a>
+          {" · "}
+          <a href="/terms" style={{ color: C.t3, textDecoration: "none" }}>Terms</a>
+        </p>
+      </footer>
+    </div>
+  );
+}
+
+const backLinkStyle: CSSProperties = {
+  background: "none", border: "none", cursor: "pointer",
+  fontFamily: FF.mono, fontSize: 11, color: C.t3, letterSpacing: "0.16em",
+  textTransform: "uppercase", fontWeight: 500, textDecoration: "none",
 };
 
 function AuthForm({
@@ -165,25 +228,28 @@ function AuthForm({
               {([
                 { value: "athlete" as Intent, icon: Dumbbell, label: "Athlete" },
                 { value: "coach" as Intent, icon: Briefcase, label: "Coach" },
-              ] as const).map(({ value, icon: Icon, label }) => (
-                <button
-                  key={value}
-                  type="button"
-                  data-testid={`button-intent-${value}`}
-                  onClick={() => setIntent(value)}
-                  style={{
-                    flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-                    gap: 8, padding: "10px 16px", borderRadius: 10, cursor: "pointer",
-                    border: `1.5px solid ${intent === value ? C.volt : C.seam}`,
-                    background: intent === value ? tint(C.volt, 10) : C.ink2,
-                    color: intent === value ? C.volt : C.t3,
-                    fontSize: 13, fontWeight: 600, transition: "all 0.15s",
-                  }}
-                >
-                  <Icon size={15} strokeWidth={1.75} />
-                  {label}
-                </button>
-              ))}
+              ] as const).map(({ value, icon: Icon, label }) => {
+                const active = intent === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    data-testid={`button-intent-${value}`}
+                    onClick={() => setIntent(value)}
+                    style={{
+                      flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
+                      gap: 8, padding: "11px 16px", borderRadius: 4, cursor: "pointer",
+                      border: `1px solid ${active ? C.hair : C.line}`,
+                      background: active ? C.surf2 : C.surf,
+                      color: active ? C.t1 : C.t3,
+                      fontFamily: FF.sans, fontSize: 13, fontWeight: 600, transition: "all 0.15s",
+                    }}
+                  >
+                    <Icon size={15} strokeWidth={1.75} />
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -199,6 +265,8 @@ function AuthForm({
                 autoComplete="given-name"
                 data-testid="input-first-name"
                 style={inputStyle}
+                onFocus={(e) => (e.currentTarget.style.borderColor = C.hair)}
+                onBlur={(e) => (e.currentTarget.style.borderColor = C.line)}
               />
             </div>
             <div>
@@ -212,6 +280,8 @@ function AuthForm({
                 autoComplete="family-name"
                 data-testid="input-last-name"
                 style={inputStyle}
+                onFocus={(e) => (e.currentTarget.style.borderColor = C.hair)}
+                onBlur={(e) => (e.currentTarget.style.borderColor = C.line)}
               />
             </div>
           </div>
@@ -230,6 +300,8 @@ function AuthForm({
           required
           data-testid="input-email"
           style={inputStyle}
+          onFocus={(e) => (e.currentTarget.style.borderColor = C.hair)}
+          onBlur={(e) => (e.currentTarget.style.borderColor = C.line)}
         />
       </div>
 
@@ -248,10 +320,10 @@ function AuthForm({
         <div
           data-testid="text-auth-error"
           style={{
-            background: tint("#ef4444", 10),
-            border: `1px solid ${tint("#ef4444", 28)}`,
-            borderRadius: 8, padding: "10px 14px",
-            color: "#f87171", fontSize: 13,
+            background: "rgba(208,111,102,0.10)",
+            border: "1px solid rgba(208,111,102,0.30)",
+            borderRadius: 4, padding: "10px 14px",
+            color: C.red, fontSize: 13, fontFamily: FF.sans,
           }}
         >
           {error}
@@ -262,21 +334,16 @@ function AuthForm({
         type="submit"
         disabled={loading}
         data-testid="button-submit-auth"
-        style={{
-          width: "100%", padding: "13px 0",
-          background: loading ? tint(C.volt, 60) : C.volt,
-          color: "#000", borderRadius: 10, border: "none",
-          fontSize: 14, fontWeight: 700, letterSpacing: "0.06em",
-          textTransform: "uppercase", cursor: loading ? "not-allowed" : "pointer",
-          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-          transition: "background 0.15s",
-        }}
+        style={btnStyle("solid", {
+          width: "100%", padding: "14px 0", borderRadius: 4,
+          opacity: loading ? 0.6 : 1, cursor: loading ? "not-allowed" : "pointer",
+        })}
       >
         {loading && <Loader2 size={16} className="animate-spin" />}
         {isRegister ? "Create account" : "Sign in"}
       </button>
 
-      <div style={{ textAlign: "center", fontSize: 13, color: C.t3 }}>
+      <div style={{ textAlign: "center", fontSize: 13, color: C.t3, fontFamily: FF.sans }}>
         {isRegister ? (
           <>
             Already have an account?{" "}
@@ -284,7 +351,7 @@ function AuthForm({
               type="button"
               onClick={() => onSwitchMode("login")}
               data-testid="link-switch-to-login"
-              style={{ background: "none", border: "none", color: C.volt, cursor: "pointer", fontWeight: 600, fontSize: 13 }}
+              style={{ background: "none", border: "none", color: C.t1, cursor: "pointer", fontWeight: 600, fontSize: 13, fontFamily: FF.sans }}
             >
               Sign in
             </button>
@@ -296,7 +363,7 @@ function AuthForm({
               type="button"
               onClick={() => onSwitchMode("register")}
               data-testid="link-switch-to-register"
-              style={{ background: "none", border: "none", color: C.volt, cursor: "pointer", fontWeight: 600, fontSize: 13 }}
+              style={{ background: "none", border: "none", color: C.t1, cursor: "pointer", fontWeight: 600, fontSize: 13, fontFamily: FF.sans }}
             >
               Sign up
             </button>
@@ -309,11 +376,13 @@ function AuthForm({
         data-testid="link-google-auth"
         style={{
           display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
-          padding: "12px 0", borderRadius: 10,
-          border: `1px solid ${C.seam}`, background: C.ink2,
+          padding: "12px 0", borderRadius: 4,
+          border: `1px solid ${C.line}`, background: C.surf,
           color: C.t2, fontSize: 13, fontWeight: 600, textDecoration: "none",
-          transition: "border-color 0.15s",
+          fontFamily: FF.sans, transition: "border-color 0.15s",
         }}
+        onMouseEnter={(e) => (e.currentTarget.style.borderColor = C.hair)}
+        onMouseLeave={(e) => (e.currentTarget.style.borderColor = C.line)}
       >
         <GoogleIcon />
         Continue with Google
@@ -331,224 +400,169 @@ export default function LoginChoice() {
 
   if (pickRole) {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
-        <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
-          <VoltLogo />
-        </nav>
+      <Shell back={null}>
+        <div style={{ width: "100%", maxWidth: 480 }}>
+          <div style={{ textAlign: "center", marginBottom: 40 }}>
+            <h1 style={{
+              fontFamily: FF.sans, fontWeight: 800,
+              fontSize: 32, letterSpacing: "-0.022em", color: C.t1, margin: "0 0 10px",
+              textTransform: "uppercase", lineHeight: 1.02,
+            }}>
+              How will you use Aithōs?
+            </h1>
+            <p style={{ color: C.t2, fontSize: 15, fontFamily: FF.sans, margin: 0 }}>
+              Choose your role to get the right experience.
+            </p>
+          </div>
 
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "48px 16px" }}>
-          <div style={{ width: "100%", maxWidth: 480 }}>
-            <div style={{ textAlign: "center", marginBottom: 40 }}>
-              <h1 style={{
-                fontFamily: "var(--font-display)", fontWeight: 700,
-                fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
-                textTransform: "uppercase",
-              }}>
-                How will you use Aithos.Fit?
-              </h1>
-              <p style={{ color: C.t3, fontSize: 14 }}>
-                Choose your role to get the right experience.
-              </p>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {[
-                {
-                  href: "/api/auth/pick-role?role=athlete",
-                  testid: "link-pick-athlete",
-                  icon: Dumbbell,
-                  title: "I'm an Athlete",
-                  description: "Track workouts, follow programs, get AI coaching.",
-                  accent: C.volt,
-                },
-                {
-                  href: "/api/auth/pick-role?role=coach",
-                  testid: "link-pick-coach",
-                  icon: Briefcase,
-                  title: "I'm a Coach",
-                  description: "Manage clients, assign programs, view AI reports.",
-                  accent: C.orchid,
-                },
-              ].map((opt) => (
-                <a
-                  key={opt.testid}
-                  href={opt.href}
-                  data-testid={opt.testid}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 16,
-                    background: C.ink2, border: `1px solid ${C.seam}`,
-                    borderLeft: `3px solid ${opt.accent}`,
-                    borderRadius: 14, padding: "20px 22px",
-                    textDecoration: "none", color: C.t1,
-                    transition: "border-color 0.15s",
-                  }}
-                  className="hover-elevate"
-                >
-                  <div style={{
-                    width: 46, height: 46, borderRadius: 12, flexShrink: 0,
-                    background: tint(opt.accent, 12),
-                    border: `1px solid ${tint(opt.accent, 28)}`,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                  }}>
-                    <opt.icon style={{ width: 20, height: 20, strokeWidth: 1.6, color: opt.accent }} />
-                  </div>
-                  <div>
-                    <div style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 18, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</div>
-                    <div style={{ fontSize: 13, color: C.t3, marginTop: 3 }}>{opt.description}</div>
-                  </div>
-                  <div style={{ marginLeft: "auto", color: C.t4 }}>›</div>
-                </a>
-              ))}
-            </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {[
+              {
+                href: "/api/auth/pick-role?role=athlete",
+                testid: "link-pick-athlete",
+                icon: Dumbbell,
+                title: "I'm an Athlete",
+                description: "Track workouts, follow programs, get AI coaching.",
+                accent: C.t1,
+              },
+              {
+                href: "/api/auth/pick-role?role=coach",
+                testid: "link-pick-coach",
+                icon: Briefcase,
+                title: "I'm a Coach",
+                description: "Manage clients, assign programs, view AI reports.",
+                accent: C.green,
+              },
+            ].map((opt) => (
+              <a
+                key={opt.testid}
+                href={opt.href}
+                data-testid={opt.testid}
+                style={{
+                  display: "flex", alignItems: "center", gap: 16,
+                  background: C.surf, border: `1px solid ${C.line}`,
+                  borderLeft: `2px solid ${opt.accent}`,
+                  borderRadius: 4, padding: "20px 22px",
+                  textDecoration: "none", color: C.t1,
+                  transition: "border-color 0.15s, background 0.15s",
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = C.surf2; e.currentTarget.style.borderColor = C.hair; e.currentTarget.style.borderLeftColor = opt.accent; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = C.surf; e.currentTarget.style.borderColor = C.line; e.currentTarget.style.borderLeftColor = opt.accent; }}
+              >
+                <div style={{
+                  width: 46, height: 46, borderRadius: 4, flexShrink: 0,
+                  background: C.surf2, border: `1px solid ${C.line}`,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}>
+                  <opt.icon style={{ width: 20, height: 20, strokeWidth: 1.6, color: opt.accent }} />
+                </div>
+                <div>
+                  <div style={{ fontFamily: FF.sans, fontWeight: 700, fontSize: 17, textTransform: "uppercase", letterSpacing: "0.01em" }}>{opt.title}</div>
+                  <div style={{ fontSize: 13, color: C.t3, marginTop: 3, fontFamily: FF.sans }}>{opt.description}</div>
+                </div>
+                <div style={{ marginLeft: "auto", color: C.t4, fontFamily: FF.mono }}>›</div>
+              </a>
+            ))}
           </div>
         </div>
-
-        <footer style={{ borderTop: `1px solid ${C.seam}`, padding: "20px 16px", textAlign: "center" }}>
-          <p style={{ fontSize: 12, color: C.t5 }}>
-            &copy; {new Date().getFullYear()} Aithos.Fit. All rights reserved.{" "}
-            <a href="/privacy" style={{ color: C.t4 }}>Privacy</a>
-            {" · "}
-            <a href="/terms" style={{ color: C.t4 }}>Terms</a>
-          </p>
-        </footer>
-      </div>
+      </Shell>
     );
   }
 
   if (mode === "login" || mode === "register") {
     return (
-      <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
-        <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
-          <VoltLogo />
+      <Shell
+        back={
           <button
             onClick={() => setMode("choose")}
             data-testid="button-back-to-choose"
-            style={{
-              background: "none", border: "none", cursor: "pointer",
-              fontSize: 12, color: C.t3, letterSpacing: "0.08em",
-              textTransform: "uppercase", fontWeight: 600,
-            }}
+            style={backLinkStyle}
           >
             Back
           </button>
-        </nav>
-
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "48px 16px" }}>
-          <div style={{ width: "100%", maxWidth: 420 }}>
-            <div style={{ textAlign: "center", marginBottom: 32 }}>
-              <h1 style={{
-                fontFamily: "var(--font-display)", fontWeight: 700,
-                fontSize: 28, letterSpacing: "-0.01em", color: C.t1,
-                textTransform: "uppercase", marginBottom: 6,
-              }}>
-                {mode === "login" ? "Welcome back" : "Create your account"}
-              </h1>
-              <p style={{ color: C.t3, fontSize: 14 }}>
-                {mode === "login"
-                  ? "Sign in to continue to Aithos.Fit."
-                  : "Start your training journey today."}
-              </p>
-            </div>
-            <AuthForm mode={mode} onSwitchMode={setMode} />
+        }
+      >
+        <div style={{ width: "100%", maxWidth: 420 }}>
+          <div style={{ textAlign: "center", marginBottom: 32 }}>
+            <h1 style={{
+              fontFamily: FF.sans, fontWeight: 800,
+              fontSize: 28, letterSpacing: "-0.022em", color: C.t1,
+              textTransform: "uppercase", margin: "0 0 8px", lineHeight: 1.03,
+            }}>
+              {mode === "login" ? "Welcome back" : "Create your account"}
+            </h1>
+            <p style={{ color: C.t2, fontSize: 15, fontFamily: FF.sans, margin: 0 }}>
+              {mode === "login"
+                ? "Sign in to continue to Aithōs."
+                : "Start your training journey today."}
+            </p>
           </div>
+          <AuthForm mode={mode} onSwitchMode={setMode} />
         </div>
-
-        <footer style={{ borderTop: `1px solid ${C.seam}`, padding: "20px 16px", textAlign: "center" }}>
-          <p style={{ fontSize: 12, color: C.t5 }}>
-            &copy; {new Date().getFullYear()} Aithos.Fit. All rights reserved.{" "}
-            <a href="/privacy" style={{ color: C.t4 }}>Privacy</a>
-            {" · "}
-            <a href="/terms" style={{ color: C.t4 }}>Terms</a>
-          </p>
-        </footer>
-      </div>
+      </Shell>
     );
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: C.ink, color: C.t1, fontFamily: "var(--font-sans)", display: "flex", flexDirection: "column" }}>
-      <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.seam}` }}>
-        <VoltLogo />
-        <a href="/" style={{ fontSize: 12, color: C.t3, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>
-          Back
-        </a>
-      </nav>
-
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "48px 16px" }}>
-        <div style={{ width: "100%", maxWidth: 520 }}>
-          <div style={{ textAlign: "center", marginBottom: 40 }}>
-            <h1 style={{
-              fontFamily: "var(--font-display)", fontWeight: 700,
-              fontSize: 32, letterSpacing: "-0.01em", color: C.t1, marginBottom: 8,
-              textTransform: "uppercase",
-            }}>
-              Get started with Aithos.Fit
-            </h1>
-            <p style={{ color: C.t3, fontSize: 14 }}>
-              Train smarter with AI-powered coaching.
-            </p>
-          </div>
-
-          <div style={{ display: "flex", gap: 12, marginBottom: 24 }}>
-            <button
-              data-testid="button-mode-register"
-              onClick={() => setMode("register")}
-              style={{
-                flex: 1, padding: "14px 0",
-                background: C.volt, color: "#000",
-                border: "none", borderRadius: 12,
-                fontSize: 14, fontWeight: 700, letterSpacing: "0.06em",
-                textTransform: "uppercase", cursor: "pointer",
-              }}
-            >
-              Create account
-            </button>
-            <button
-              data-testid="button-mode-login"
-              onClick={() => setMode("login")}
-              style={{
-                flex: 1, padding: "14px 0",
-                background: C.ink2, color: C.t1,
-                border: `1px solid ${C.seam}`, borderRadius: 12,
-                fontSize: 14, fontWeight: 700, letterSpacing: "0.06em",
-                textTransform: "uppercase", cursor: "pointer",
-              }}
-            >
-              Sign in
-            </button>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 24 }}>
-            <div style={{ flex: 1, height: 1, background: C.seam }} />
-            <span style={{ fontSize: 11, color: C.t4, textTransform: "uppercase", letterSpacing: "0.08em" }}>or sign in with</span>
-            <div style={{ flex: 1, height: 1, background: C.seam }} />
-          </div>
-
-          <a
-            href="/api/auth/google"
-            data-testid="link-google-auth-choose"
-            style={{
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
-              padding: "13px 0", borderRadius: 12,
-              border: `1px solid ${C.seam}`, background: C.ink2,
-              color: C.t2, fontSize: 13, fontWeight: 600, textDecoration: "none",
-              transition: "border-color 0.15s",
-            }}
-          >
-            <GoogleIcon />
-            Continue with Google
-          </a>
+    <Shell
+      back={
+        <a href="/" style={backLinkStyle}>Back</a>
+      }
+    >
+      <div style={{ width: "100%", maxWidth: 460 }}>
+        <div style={{ textAlign: "center", marginBottom: 40 }}>
+          <h1 style={{
+            fontFamily: FF.sans, fontWeight: 800,
+            fontSize: 34, letterSpacing: "-0.022em", color: C.t1, margin: "0 0 12px",
+            textTransform: "uppercase", lineHeight: 1.0,
+          }}>
+            Get started with Aithōs
+          </h1>
+          <p style={{ color: C.t2, fontSize: 15, fontFamily: FF.sans, margin: 0 }}>
+            Train smarter with AI-powered coaching.
+          </p>
         </div>
-      </div>
 
-      <footer style={{ borderTop: `1px solid ${C.seam}`, padding: "20px 16px", textAlign: "center" }}>
-        <p style={{ fontSize: 12, color: C.t5 }}>
-          &copy; {new Date().getFullYear()} Aithos.Fit. All rights reserved.{" "}
-          <a href="/privacy" style={{ color: C.t4 }}>Privacy</a>
-          {" · "}
-          <a href="/terms" style={{ color: C.t4 }}>Terms</a>
-        </p>
-      </footer>
-    </div>
+        <div style={{ display: "flex", gap: 12, marginBottom: 24 }}>
+          <button
+            data-testid="button-mode-register"
+            onClick={() => setMode("register")}
+            style={btnStyle("solid", { flex: 1, padding: "15px 0", borderRadius: 4 })}
+          >
+            Create account
+          </button>
+          <button
+            data-testid="button-mode-login"
+            onClick={() => setMode("login")}
+            style={btnStyle("ghost", { flex: 1, padding: "15px 0", borderRadius: 4 })}
+          >
+            Sign in
+          </button>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 24 }}>
+          <div style={{ flex: 1, height: 1, background: C.line }} />
+          <span style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3, textTransform: "uppercase", letterSpacing: "0.2em" }}>or sign in with</span>
+          <div style={{ flex: 1, height: 1, background: C.line }} />
+        </div>
+
+        <a
+          href="/api/auth/google"
+          data-testid="link-google-auth-choose"
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
+            padding: "14px 0", borderRadius: 4,
+            border: `1px solid ${C.line}`, background: C.surf,
+            color: C.t2, fontSize: 13, fontWeight: 600, textDecoration: "none",
+            fontFamily: FF.sans, transition: "border-color 0.15s",
+          }}
+          onMouseEnter={(e) => (e.currentTarget.style.borderColor = C.hair)}
+          onMouseLeave={(e) => (e.currentTarget.style.borderColor = C.line)}
+        >
+          <GoogleIcon />
+          Continue with Google
+        </a>
+      </div>
+    </Shell>
   );
 }
