@@ -32,6 +32,7 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
   {
     title: "Coach & AI",
     items: [
+      { label: "Your Coaching Team", href: "/coach-hub", icon: "grip", color: C.volt },
       { label: "AI Coach", href: "/volt-coach", icon: "cpu", color: C.volt },
       { label: "Recovery Coach", href: "/recovery-coach", icon: "heart" },
     ],
@@ -311,12 +312,19 @@ export function VoltClientHeader({
   onMenu,
   appName = "Aithos.Fit",
   logoUrl,
+  showBack = false,
 }: {
   user: { firstName?: string | null; profileImageUrl?: string | null };
   onMenu: () => void;
   appName?: string;
   logoUrl?: string | null;
+  showBack?: boolean;
 }) {
+  const [, navigate] = useLocation();
+  const goBack = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) window.history.back();
+    else navigate("/");
+  };
   return (
     <div
       className="max-w-lg mx-auto"
@@ -326,18 +334,34 @@ export function VoltClientHeader({
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <button
-          data-testid="button-open-menu"
-          onClick={onMenu}
-          style={{
-            background: "none", border: `1px solid ${C.seam}`,
-            borderRadius: "50%", width: 30, height: 30,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            cursor: "pointer",
-          }}
-        >
-          <Ic n="menu" sz={13} col={C.t3} />
-        </button>
+        {showBack ? (
+          <button
+            data-testid="button-back"
+            aria-label="Go back"
+            onClick={goBack}
+            style={{
+              background: "none", border: `1px solid ${C.seam}`,
+              borderRadius: "50%", width: 30, height: 30,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <Ic n="back" sz={14} col={C.t3} />
+          </button>
+        ) : (
+          <button
+            data-testid="button-open-menu"
+            onClick={onMenu}
+            style={{
+              background: "none", border: `1px solid ${C.seam}`,
+              borderRadius: "50%", width: 30, height: 30,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <Ic n="menu" sz={13} col={C.t3} />
+          </button>
+        )}
         <Link href="/">
           <div style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
             {logoUrl ? (

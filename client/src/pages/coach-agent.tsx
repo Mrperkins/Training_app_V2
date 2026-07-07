@@ -52,6 +52,18 @@ const SUGGESTIONS = [
   "Plan my training days around a Mon/Wed/Fri schedule",
 ];
 
+// In-chat specialist chips. Tapping one asks the ONE unified coach to answer
+// through a given lens (server maps these to COACH_FOCUS_STEER). Sticky until
+// tapped again or another is chosen — the emoji makes the "team" tangible.
+type CoachFocus = "trainer" | "nutrition" | "recovery" | "pt" | "longevity";
+const SPECIALISTS: { key: CoachFocus; label: string; emoji: string }[] = [
+  { key: "trainer", label: "Trainer", emoji: "🏋️" },
+  { key: "nutrition", label: "Nutritionist", emoji: "🥗" },
+  { key: "recovery", label: "Recovery", emoji: "🌙" },
+  { key: "pt", label: "Physio", emoji: "🩺" },
+  { key: "longevity", label: "Longevity", emoji: "✨" },
+];
+
 export default function CoachAgentPage() {
   const { toast } = useToast();
   const [, navigate] = useLocation();
@@ -62,6 +74,7 @@ export default function CoachAgentPage() {
   const [attach, setAttach] = useState<Attach | null>(null);
   const [recording, setRecording] = useState(false);
   const [live, setLive] = useState<"idle" | "connecting" | "live">("idle");
+  const [specialist, setSpecialist] = useState<CoachFocus | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const recRef = useRef<MediaRecorder | null>(null);
@@ -97,6 +110,7 @@ export default function CoachAgentPage() {
       const res = await apiRequest("POST", "/api/coach-agent/message", {
         message: t,
         ...(img ? { image: img.base64, mediaType: img.mediaType } : {}),
+        ...(specialist ? { focus: specialist } : {}),
       });
       const turn = await res.json();
       setMsgs((m) => [...m, { role: "assistant", content: turn.reply, action: turn.action }]);
@@ -162,9 +176,10 @@ export default function CoachAgentPage() {
     setLive("connecting");
     try {
       const sessRes = await apiRequest("POST", "/api/coach-agent/realtime/session", {});
-      const { session, model } = await sessRes.json();
+      const { session, model, baseUrl } = await sessRes.json();
       const ephemeral = session?.client_secret?.value;
       if (!ephemeral) throw new Error("No session token");
+      const realtimeOrigin = (baseUrl || "https://api.openai.com").replace(/\/+$/, "");
 
       const pc = new RTCPeerConnection();
       pcRef.current = pc;
@@ -195,7 +210,7 @@ export default function CoachAgentPage() {
 
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      const sdpRes = await fetch(`https://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`, {
+      const sdpRes = await fetch(`${realtimeOrigin}/v1/realtime?model=${encodeURIComponent(model)}`, {
         method: "POST",
         body: offer.sdp,
         headers: { Authorization: `Bearer ${ephemeral}`, "Content-Type": "application/sdp" },
@@ -347,6 +362,35 @@ export default function CoachAgentPage() {
               <X size={13} />
             </button>
           </div>
+        )}
+        {/* Specialist chips — the one coach, wearing different hats. */}
+        <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 8, marginBottom: 2 }} data-testid="row-specialists">
+          {SPECIALISTS.map((s) => {
+            const on = specialist === s.key;
+            return (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => setSpecialist(on ? null : s.key)}
+                data-testid={`chip-specialist-${s.key}`}
+                style={{
+                  flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 5,
+                  padding: "5px 11px", borderRadius: 999, cursor: "pointer", fontSize: 12, fontWeight: 700,
+                  background: on ? D.volt : "transparent",
+                  color: on ? C.ink : D.t2,
+                  border: `1px solid ${on ? D.volt : D.border}`,
+                }}
+              >
+                <span aria-hidden style={{ fontSize: 13 }}>{s.emoji}</span>
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+        {specialist && (
+          <p style={{ fontSize: 11, color: D.t3, margin: "0 0 8px 2px" }} data-testid="text-specialist-hint">
+            Answering as your {SPECIALISTS.find((s) => s.key === specialist)?.label.toLowerCase()} — same coach, same context.
+          </p>
         )}
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} data-testid="input-coach-image" onChange={(e) => { onPickImage(e.target.files?.[0]); e.target.value = ""; }} />

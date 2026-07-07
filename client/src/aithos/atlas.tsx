@@ -412,13 +412,13 @@ function AtlasHome({ mode='dark', d=1 }) {
         {/* AI Coach + Pathway quick access */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <APanel T={T} d={d} pad={16}>
-            <div onClick={() => navigate("/volt-coach")} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div onClick={() => navigate("/coach-hub")} style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 10 }} data-testid="card-today-coach-team">
               <div style={{ width: 28, height: 28, borderRadius: 8, background: T.chip, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="sparkle" size={14} color={T.accent}/>
               </div>
               <div>
-                <div style={{ fontFamily: atlasFont.body, fontSize: 14, color: T.t1, fontWeight: 500 }}>AI Coach</div>
-                <div style={{ fontFamily: atlasFont.body, fontSize: 12, color: T.t2, marginTop: 2, lineHeight: 1.4 }}>Ask about training, form &amp; recovery</div>
+                <div style={{ fontFamily: atlasFont.body, fontSize: 14, color: T.t1, fontWeight: 500 }}>Your Coaching Team</div>
+                <div style={{ fontFamily: atlasFont.body, fontSize: 12, color: T.t2, marginTop: 2, lineHeight: 1.4 }}>Trainer, nutritionist, PT &amp; more — one shared brain</div>
               </div>
             </div>
           </APanel>

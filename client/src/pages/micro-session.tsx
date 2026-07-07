@@ -18,7 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import { lbToKg } from "@/lib/units";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Zap, ArrowLeft, Sparkles, Timer, CheckCircle2, Loader2, Activity, Heart, Flame, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Zap, Sparkles, Timer, CheckCircle2, Loader2, Activity, Heart, Flame, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { MicroSession } from "@shared/schema";
 
 type Intent = "mobility" | "strength" | "cardio";
@@ -118,24 +118,40 @@ export default function MicroSessionPage() {
         weight: "", reps: "", rpe: "", completed: false,
       }))));
     },
-    onError: () => toast({ title: "Generation failed", description: "Try again in a moment.", variant: "destructive" }),
+    onError: (err: unknown) => {
+      // apiRequest throws `${status}: ${body}` where body is `{ message }` JSON.
+      let description = "Try again in a moment.";
+      if (err instanceof Error) {
+        const m = err.message.replace(/^\d+:\s*/, "");
+        try { description = JSON.parse(m).message ?? description; } catch { if (m) description = m; }
+      }
+      toast({ title: "Generation failed", description, variant: "destructive" });
+    },
   });
 
   const completeMutation = useMutation({
     mutationFn: async () => {
-      if (!session || !startedAt) throw new Error("No session");
+      if (!startedAt) throw new Error("No session");
+      // If the session couldn't be persisted at generation time, still let the
+      // athlete finish — we just can't sync it to their history.
+      if (!session) return { saved: false as const };
       const durationSeconds = Math.round((Date.now() - startedAt) / 1000);
       const res = await apiRequest("POST", `/api/workouts/micro-session/${session.id}/complete`, {
         durationSeconds,
       });
-      return res.json();
+      await res.json();
+      return { saved: true as const };
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/me/nsvs"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/adherence"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/workout-history"] });
-      toast({ title: "Session logged", description: "Counts toward your streak." });
+    onSuccess: (result) => {
+      if (result.saved) {
+        queryClient.invalidateQueries({ queryKey: ["/api/me/nsvs"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/adherence"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/workout-history"] });
+        toast({ title: "Session logged", description: "Counts toward your streak." });
+      } else {
+        toast({ title: "Session complete", description: "Nice work — couldn't sync to your history this time." });
+      }
       setLocation("/");
     },
     onError: () => toast({ title: "Save failed", variant: "destructive" }),
@@ -168,9 +184,6 @@ export default function MicroSessionPage() {
   return (
     <div className="pb-24 max-w-lg mx-auto">
       <div className="px-4 pt-4 flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back">
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
         <h1 className="text-lg font-black uppercase tracking-tight" data-testid="text-page-title">Micro Session</h1>
         <Badge className="ml-auto bg-amber-500/15 text-amber-400 border-0 text-[10px] font-bold uppercase tracking-wider">
           <Zap className="h-3 w-3 mr-1" />AI

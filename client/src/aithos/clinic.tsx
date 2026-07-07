@@ -406,10 +406,10 @@ function ClinicHome({ mode='dark', d=1 }) {
         {/* AI Coach + Pathway quick access */}
         <div style={{ display: 'flex', gap: 12 }}>
           <CPanel T={T} d={d} pad={18} style={{ flex: 1 }}>
-            <div onClick={() => navigate("/volt-coach")} style={{ cursor: 'pointer' }}>
-              <CLabel T={T} color={T.camel}>AI Coach</CLabel>
-              <CSerif T={T} size={20} italic weight={400} style={{ marginTop: 8 }}>Ask anything</CSerif>
-              <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t3, marginTop: 8, letterSpacing: '0.12em', textTransform: 'uppercase' }}>Training · form · recovery</div>
+            <div onClick={() => navigate("/coach-hub")} style={{ cursor: 'pointer' }} data-testid="card-today-coach-team">
+              <CLabel T={T} color={T.camel}>Your Coaching Team</CLabel>
+              <CSerif T={T} size={20} italic weight={400} style={{ marginTop: 8 }}>Meet the team</CSerif>
+              <div style={{ fontFamily: clinicFont.mono, fontSize: 10, color: T.t3, marginTop: 8, letterSpacing: '0.12em', textTransform: 'uppercase' }}>Trainer · nutrition · PT · more</div>
             </div>
           </CPanel>
           <CPanel T={T} d={d} pad={18} style={{ flex: 1 }}>
