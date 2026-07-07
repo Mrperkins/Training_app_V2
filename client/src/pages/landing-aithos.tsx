@@ -344,7 +344,7 @@ function Hero({ onGetStarted }) {
           </Body>
           <div className="al-cta-row" style={{ display: 'flex', gap: 14, marginTop: 48, alignItems: 'center' }}>
             <Button variant="solid" size="lg" icon="arrow" onClick={onGetStarted}>Get Started</Button>
-            <Button variant="ghost" size="lg" icon="play">Enter Portal</Button>
+            <Button variant="ghost" size="lg" icon="play" onClick={onGetStarted}>Enter Portal</Button>
           </div>
         </div>
       </div>
@@ -451,19 +451,19 @@ function AthleteBand() {
 }
 
 // ─── COACH BAND — COACH SHARPER ─────────────────────────────────
-function CoachBand() {
+function CoachBand({ onGetStarted }) {
   return (
     <Section id="coaches" pad="150px 0" bg={C.bg2}>
       <SecHead no="02 / Coach"
         label="Roster intelligence"
         title={<>Read the<br/>whole roster.</>}
         intro="The Command Center reads your whole roster at a glance — recovery, adherence, flags — and surfaces the three athletes who need you today. Triage in five minutes. Bill in two clicks."/>
-      <CommandCenter/>
+      <CommandCenter onGetStarted={onGetStarted}/>
     </Section>
   );
 }
 
-function CommandCenter() {
+function CommandCenter({ onGetStarted }) {
   const rows = [
     { n: 'Alex Johnson', hrv: 74, sc: 78, st: 'primed', gr: 'A−', wk: 'Lower · Strength' },
     { n: 'Marcus Cole', hrv: 51, sc: 62, st: 'fatigued', gr: 'C+', wk: 'Modified · light' },
@@ -535,8 +535,8 @@ function CommandCenter() {
                 Three nights of poor sleep and elevated strain. Aithōs auto-proposed a rest day; awaiting your sign-off.
               </Body>
               <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-                <Button variant="solid" size="sm" icon={null}>Approve rest</Button>
-                <Button variant="ghost" size="sm" icon={null}>Open</Button>
+                <Button variant="solid" size="sm" icon={null} onClick={onGetStarted}>Approve rest</Button>
+                <Button variant="ghost" size="sm" icon={null} onClick={onGetStarted}>Open</Button>
               </div>
             </div>
           </div>
@@ -769,7 +769,7 @@ function FinalCTA({ onGetStarted }) {
         </Body>
         <div style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 44 }}>
           <Button variant="solid" size="lg" icon="arrow" onClick={onGetStarted}>Get Started</Button>
-          <Button variant="ghost" size="lg" icon={null}>Book a demo</Button>
+          <Button variant="ghost" size="lg" icon={null} onClick={onGetStarted}>Book a demo</Button>
         </div>
       </div>
     </section>
@@ -777,7 +777,34 @@ function FinalCTA({ onGetStarted }) {
 }
 
 // ─── FOOTER ─────────────────────────────────────────────────────
+// Footer link map — every entry resolves to a real destination: an app
+// route (leading "/") gets SPA navigation; an in-page section ("#…")
+// scrolls to that section of the landing page.
+const FOOTER_COLS: [string, [string, string][]][] = [
+  ['Platform', [
+    ['Reading', '#platform'], ['Programming', '#platform'], ['Velocity', '#platform'],
+    ['Recovery', '#platform'], ['Form analysis', '#platform'],
+  ]],
+  ['Coaches', [
+    ['Command Center', '/coach'], ['Roster triage', '/coach/triage'],
+    ['Migration', '/coach/migration'], ['Billing', '/coach/billing'], ['Pricing', '#pricing'],
+  ]],
+  ['Company', [
+    ['About', '#platform'], ['Evidence', '#evidence'], ['Research', '#evidence'],
+    ['Careers', '#coaches'], ['Press', '#evidence'],
+  ]],
+  ['Legal', [
+    ['Privacy', '/privacy'], ['Terms', '/terms'], ['HIPAA', '/privacy'],
+    ['Security', '/privacy'], ['Status', '#platform'],
+  ]],
+];
+
 function Footer() {
+  const [, navigate] = useLocation();
+  const onLink = (href: string) => (e: any) => {
+    if (href.startsWith('/')) { e.preventDefault(); navigate(href); }
+    // "#…" hrefs fall through to native in-page anchor scrolling.
+  };
   return (
     <footer style={{ background: C.bg, borderTop: `1px solid ${C.line}`, padding: '80px 0 48px' }}>
       <div style={{ maxWidth: 1280, margin: '0 auto', padding: '0 48px' }}>
@@ -789,16 +816,14 @@ function Footer() {
             </Body>
             <Mono color={C.t4} size={10} style={{ display: 'block', marginTop: 24, letterSpacing: '0.16em' }}>TRAIN SMARTER · COACH SHARPER</Mono>
           </div>
-          {[
-            ['Platform', ['Reading', 'Programming', 'Velocity', 'Recovery', 'Form analysis']],
-            ['Coaches', ['Command Center', 'Roster triage', 'Migration', 'Billing', 'Pricing']],
-            ['Company', ['About', 'Evidence', 'Research', 'Careers', 'Press']],
-            ['Legal', ['Privacy', 'Terms', 'HIPAA', 'Security', 'Status']],
-          ].map(([h, items]) => (
+          {FOOTER_COLS.map(([h, items]) => (
             <div key={h}>
               <Kicker color={C.t3}>{h}</Kicker>
               <div style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {items.map(x => <a key={x} href="#" style={{ fontFamily: FF.sans, fontSize: 14, color: C.t2, textDecoration: 'none' }}>{x}</a>)}
+                {items.map(([label, href]) => (
+                  <a key={label} href={href} onClick={onLink(href)}
+                    style={{ fontFamily: FF.sans, fontSize: 14, color: C.t2, textDecoration: 'none', cursor: 'pointer' }}>{label}</a>
+                ))}
               </div>
             </div>
           ))}
@@ -825,7 +850,7 @@ function AithosDarkLanding() {
       <Hero onGetStarted={onGetStarted}/>
       <Marquee/>
       <AthleteBand/>
-      <CoachBand/>
+      <CoachBand onGetStarted={onGetStarted}/>
       <Systems/>
       <Evidence/>
       <Pricing onGetStarted={onGetStarted}/>
