@@ -49,7 +49,7 @@ export interface NextSessionDecision {
   // Percentage to apply to the next session's working loads. Positive for
   // advance, zero for hold, negative for regress (one level down).
   loadChangePct: number;
-  // Days off VOLT recommends before the next session. ≥ 1 only when the
+  // Days off Aithos.Fit recommends before the next session. ≥ 1 only when the
   // 24-hour pain rule trips (>2/10 lingering or pain during session).
   restDays: number;
   // Task #269 — Traffic-light tier the decision corresponds to.
@@ -151,7 +151,7 @@ export function decideNextSession(
       restDays: tl.activeRecoveryDays,
       trafficLight: "red",
       activeRecoveryDays: tl.activeRecoveryDays,
-      reasoning: `🔴 Red flag (${trigger}). Drop next session one level (-10% working load) and prescribe 2 active recovery days (light cardio / breathwork) before re-attempting.`,
+      reasoning: `Red flag (${trigger}). Drop next session one level (-10% working load) and prescribe 2 active recovery days (light cardio / breathwork) before re-attempting.`,
       basedOn,
     };
   }
@@ -166,7 +166,7 @@ export function decideNextSession(
       restDays: 0,
       trafficLight: "yellow",
       activeRecoveryDays: 0,
-      reasoning: `🟡 Yellow zone (${trigger}). Hold load at the current level for the next session — coach has been notified to review.`,
+      reasoning: `Yellow zone (${trigger}). Hold load at the current level for the next session — coach has been notified to review.`,
       basedOn,
     };
   }
@@ -177,7 +177,7 @@ export function decideNextSession(
     restDays: 0,
     trafficLight: "green",
     activeRecoveryDays: 0,
-    reasoning: `🟢 Cleared — worst pain ${worstPain}/10. Next session bumps working load +7.5%.`,
+    reasoning: `Cleared — worst pain ${worstPain}/10. Next session bumps working load +7.5%.`,
     basedOn,
   };
 }

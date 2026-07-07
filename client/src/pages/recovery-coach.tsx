@@ -201,7 +201,7 @@ export default function RecoveryCoachPage() {
 
             {activeProtocol.avoidWhileAcute.length > 0 && active.phase !== "return" && (
               <div style={{ fontSize: 11.5, color: D.amber, marginBottom: 12 }}>
-                ⚠ Lay off: {activeProtocol.avoidWhileAcute.join(" · ")}
+                Lay off: {activeProtocol.avoidWhileAcute.join(" · ")}
               </div>
             )}
 

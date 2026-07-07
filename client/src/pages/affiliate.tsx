@@ -372,7 +372,7 @@ export default function AffiliatePage() {
             }}
           >{dashQuery.isFetching ? "RETRYING…" : "RETRY ENROLLMENT"}</button>
           <div style={{ marginTop: 12, color: C.t4, fontSize: 11 }}>
-            Still stuck? Email <a href="mailto:partners@volt.fit" style={{ color: C.volt, textDecoration: "none" }}>partners@volt.fit</a> and we'll spin it up by hand.
+            Still stuck? Email <a href="mailto:partners@aithos.fit" style={{ color: C.volt, textDecoration: "none" }}>partners@aithos.fit</a> and we'll spin it up by hand.
           </div>
         </div>
       </div>
@@ -2138,11 +2138,11 @@ function ResourcesTab() {
     { q: "Do I earn on the discount my referral gets?", a: "Yes — your commission is calculated on the actual amount the customer pays. The 20% off-3-months coupon is auto-applied at checkout to boost conversion." },
     { q: "What's the hold-back period?", a: "Net-30 — pending commissions become payable 30 days after they're earned, which protects against refunds and chargebacks. You can see the exact unlock date on each line in the Commissions tab." },
     { q: "Why is my customer column hashed?", a: "We anonymize referred customers as 'Member #ABC123' (a stable hash) for privacy and to comply with GDPR/CCPA. You can still tell repeat purchases apart but can't identify individuals." },
-    { q: "Can I promote on paid ads?", a: "Yes, with two rules: don't bid on 'volt' or 'volt fitness' branded keywords, and don't run trademarked-domain or look-alike landing pages. Anything else is fair game — content, social, email, organic search, podcasts." },
+    { q: "Can I promote on paid ads?", a: "Yes, with two rules: don't bid on 'aithos' or 'aithos fit' branded keywords, and don't run trademarked-domain or look-alike landing pages. Anything else is fair game — content, social, email, organic search, podcasts." },
     { q: "Are there caps or claw-back triggers?", a: "No earnings caps. Clawbacks happen on three things: refunds, chargebacks, and provable self-referral or fraud. We notify you in the Activity feed before any clawback posts." },
     { q: "What countries can join?", a: "Anywhere Stripe Connect supports payouts (45+ countries). U.S. partners file a W-9; everyone else files a W-8BEN. Both forms live in the Payouts tab." },
     { q: "How are taxes handled?", a: "We don't withhold; you're paid gross. We issue a 1099-NEC to U.S. partners who earn $600+ in a calendar year. Non-U.S. partners get an annual earnings statement on request." },
-    { q: "Can I run a contest or giveaway?", a: "Yes — just don't promise prizes contingent on signing up via your link (regulators frown on it). Email partners@volt.fit if you want a co-branded landing page or bonus payout for a launch." },
+    { q: "Can I run a contest or giveaway?", a: "Yes — just don't promise prizes contingent on signing up via your link (regulators frown on it). Email partners@aithos.fit if you want a co-branded landing page or bonus payout for a launch." },
   ];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }} data-testid="tab-content-resources">
@@ -2167,7 +2167,7 @@ function ResourcesTab() {
       <div style={cardSubtle}>
         <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5 }}>
           Need help, want a custom creative, or planning a big launch? Email{" "}
-          <a href="mailto:partners@volt.fit" style={{ color: C.volt, textDecoration: "none" }}>partners@volt.fit</a>{" "}— we
+          <a href="mailto:partners@aithos.fit" style={{ color: C.volt, textDecoration: "none" }}>partners@aithos.fit</a>{" "}— we
           stock co-branded landing pages and bonus payouts for high-volume partners.
         </div>
       </div>

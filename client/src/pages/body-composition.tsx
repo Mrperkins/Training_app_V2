@@ -43,9 +43,9 @@ const CIRC_METRICS = [
 ] as const;
 
 const WELLBEING_LABELS = [
-  { id: "energy", label: "Energy", emojis: ["😴","😪","😐","🙂","⚡"], invert: false },
-  { id: "sleep",  label: "Sleep",  emojis: ["😵","😟","😐","😌","💤"], invert: false },
-  { id: "stress", label: "Stress", emojis: ["😌","🙂","😐","😣","😰"], invert: true  },
+  { id: "energy", label: "Energy", invert: false },
+  { id: "sleep",  label: "Sleep",  invert: false },
+  { id: "stress", label: "Stress", invert: true  },
 ] as const;
 type WellId = typeof WELLBEING_LABELS[number]["id"];
 
@@ -906,7 +906,7 @@ function OverviewTab({
           arms: number | null; hips: number | null; quads: number | null;
           calves: number | null; bodyFat: number | null };
   goals: Array<{ id: string; label: string; current: number | null; start: number | null; goal: number; unit: string; invert: boolean }>;
-  wellbeingSeries: Array<{ id: WellId; label: string; emojis: readonly string[]; invert: boolean; points: number[]; latest: number | null }>;
+  wellbeingSeries: Array<{ id: WellId; label: string; invert: boolean; points: number[]; latest: number | null }>;
   currentWeek: number | null;
   checkinDue: boolean;
   onCheckinClick: () => void;
@@ -1287,8 +1287,9 @@ function CheckinFlow(props: {
                             flex: 1, aspectRatio: "1",
                             background: active ? tint(segColor, 22) : C.ink3,
                             border: `1px solid ${active ? segColor : C.seam}`,
-                            borderRadius: 10, fontSize: 22, cursor: "pointer",
-                          }}>{w.emojis[v - 1]}</button>
+                            borderRadius: 10, fontSize: 15, fontWeight: 700,
+                            color: active ? segColor : C.t3, cursor: "pointer",
+                          }}>{v}</button>
                       );
                     })}
                   </div>
@@ -1565,7 +1566,7 @@ function TrendsTab({
   showMa: boolean;
   activeCirc: typeof CIRC_METRICS[number]["id"];
   setActiveCirc: (c: typeof CIRC_METRICS[number]["id"]) => void;
-  wellbeingSeries: Array<{ id: WellId; label: string; emojis: readonly string[]; invert: boolean; points: number[]; latest: number | null }>;
+  wellbeingSeries: Array<{ id: WellId; label: string; invert: boolean; points: number[]; latest: number | null }>;
   weightUnit: string;
   wConv: (lb: number | null | undefined) => number | null;
 }) {

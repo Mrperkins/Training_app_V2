@@ -425,7 +425,7 @@ function DataSection() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `volt-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `aithos-export-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -445,7 +445,7 @@ function DataSection() {
           Export my data (JSON)
         </Button>
         <Button asChild variant="outline" data-testid="button-request-deletion">
-          <a href="mailto:privacy@volt.app?subject=Data%20deletion%20request">
+          <a href="mailto:privacy@aithos.fit?subject=Data%20deletion%20request">
             Request full deletion
           </a>
         </Button>

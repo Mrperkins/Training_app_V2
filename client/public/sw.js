@@ -32,8 +32,8 @@ self.addEventListener('push', (event) => {
   if (!event.data) return;
   let payload;
   try { payload = event.data.json(); }
-  catch { payload = { title: 'VOLT', body: event.data.text() }; }
-  const { title = 'VOLT', body = '', url = '/', icon = '/icon-192.png', badge = '/icon-192.png' } = payload;
+  catch { payload = { title: 'Aithos.Fit', body: event.data.text() }; }
+  const { title = 'Aithos.Fit', body = '', url = '/', icon = '/icon-192.png', badge = '/icon-192.png' } = payload;
   event.waitUntil(
     self.registration.showNotification(title, { body, icon, badge, data: { url } })
   );

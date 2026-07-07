@@ -33,7 +33,7 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Coach & AI",
     items: [
       { label: "Your Coaching Team", href: "/coach-hub", icon: "grip", color: C.volt },
-      { label: "AI Coach", href: "/volt-coach", icon: "cpu", color: C.volt },
+      { label: "AI Coach", href: "/aithos-coach", icon: "cpu", color: C.volt },
       { label: "Recovery Coach", href: "/recovery-coach", icon: "heart" },
     ],
   },

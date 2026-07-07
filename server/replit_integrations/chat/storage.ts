@@ -1,12 +1,12 @@
 /**
  * server/replit_integrations/chat/storage.ts
  *
- * Replit AI Integrations: chat-conversation persistence stub. The underlying tables are not part of the active VOLT schema; see header note in the file.
+ * Replit AI Integrations: chat-conversation persistence stub. The underlying tables are not part of the active Aithos.Fit schema; see header note in the file.
  */
 
 import { db } from "../../db";
 // NOTE: `conversations` / `messages` tables are not part of the active
-// app schema (this Replit AI Integrations stub predates the VOLT schema
+// app schema (this Replit AI Integrations stub predates the Aithos.Fit schema
 // merge). We import as `any` so the file type-checks; the chat REPL
 // route is opt-in and not wired into the main router.
 const conversations = {} as any;

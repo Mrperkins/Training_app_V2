@@ -753,7 +753,7 @@ function ScheduleStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack
   const previewBody = useMemo(() => template
     .replace(/\{firstName\}/g, previewRow?.firstName || "Alex")
     .replace(/\{brandName\}/g, detail.import.brandName || "Coach")
-    .replace(/\{url\}/g, "https://app.volt.fit/m/EXAMPLE"), [template, previewRow, detail.import.brandName]);
+    .replace(/\{url\}/g, "https://app.aithos.fit/m/EXAMPLE"), [template, previewRow, detail.import.brandName]);
 
   return (
     <div style={{ ...cardStyle, padding: 18 }} data-testid="card-schedule">

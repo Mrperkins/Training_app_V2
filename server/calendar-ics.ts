@@ -115,7 +115,7 @@ export function buildSessionVEvent(opts: SessionEventOpts): string | null {
   if (session.meetingUrl) descParts.push(`Meeting link: ${session.meetingUrl}`);
   if (session.location) descParts.push(`Location: ${session.location}`);
   if (session.note) descParts.push(`Note: ${session.note}`);
-  descParts.push(`Manage in VOLT: ${appUrl}/schedule`);
+  descParts.push(`Manage in Aithos.Fit: ${appUrl}/schedule`);
   const description = descParts.map(escapeText).join("\\n");
 
   const url = session.meetingUrl ?? `${appUrl}/schedule`;
@@ -143,12 +143,12 @@ export interface CalendarOpts {
   calendarName?: string;
 }
 export function wrapCalendar(opts: CalendarOpts): string {
-  const { events, method = "PUBLISH", calendarName = "VOLT Coaching Sessions" } =
+  const { events, method = "PUBLISH", calendarName = "Aithos.Fit Coaching Sessions" } =
     opts;
   const lines: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//VOLT//Schedule//EN",
+    "PRODID:-//Aithos.Fit//Schedule//EN",
     "CALSCALE:GREGORIAN",
     `METHOD:${method}`,
     `X-WR-CALNAME:${escapeText(calendarName)}`,
@@ -166,14 +166,14 @@ export function buildSingleSessionIcs(opts: SessionEventOpts): string | null {
   return wrapCalendar({
     events: [ev],
     method: cancelled ? "CANCEL" : "PUBLISH",
-    calendarName: `VOLT — ${typeLabel(opts.session.type)}`,
+    calendarName: `Aithos.Fit — ${typeLabel(opts.session.type)}`,
   });
 }
 
 // Convenience: build a feed of multiple sessions for a single user.
 export function buildSessionsFeedIcs(
   sessions: SessionEventOpts[],
-  calendarName = "VOLT Coaching Sessions",
+  calendarName = "Aithos.Fit Coaching Sessions",
 ): string {
   const events: string[] = [];
   for (const s of sessions) {

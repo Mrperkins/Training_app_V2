@@ -645,7 +645,7 @@ html[data-mode="light"] {
 
 /* ── First-paint defaults: Atlas light (the default direction) ─────────────
    applySkin() inlines the authoritative values immediately on mount; this
-   block only prevents a VOLT-flavored flash before React hydrates. */
+   block only prevents a brand-flavored flash before React hydrates. */
 :root, :root.dark {
   --ink: #F2F4F7; --ink-2: #FFFFFF; --ink-3: #F7F8FA;
   --ink-4: #EDEFF3; --ink-5: #E3E6EC;

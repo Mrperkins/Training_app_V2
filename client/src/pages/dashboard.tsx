@@ -1193,13 +1193,6 @@ export default function Dashboard() {
               alignItems: "center",
             }}
           >
-            <div style={{
-              width: 32, height: 32, borderRadius: "50%",
-              background: "rgba(245,158,11,.15)", flexShrink: 0,
-              display: "flex", alignItems: "center", justifyContent: "center",
-            }}>
-              <span style={{ fontSize: 16 }}>⚠</span>
-            </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#f59e0b" }}>
                 Medical clearance pending
@@ -2873,11 +2866,6 @@ function AchievementDashWidget() {
         font: "inherit", color: "inherit",
       }}
     >
-      <div style={{
-        width: 40, height: 40, background: `color-mix(in srgb, ${V.volt} 7%, transparent)`, border: `1px solid color-mix(in srgb, ${V.volt} 19%, transparent)`,
-        display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-        fontSize: 20,
-      }}>🏆</div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 10, fontWeight: 700, color: V.volt, textTransform: "uppercase", letterSpacing: 1.2 }}>
           Achievements · {thisMonth.length} this month
@@ -2961,7 +2949,6 @@ function TelehealthDashBanner() {
         cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit",
       }}
     >
-      <span style={{ fontSize: 18, flexShrink: 0 }}>⚕️</span>
       <div style={{ flex: 1 }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: "#f59e0b" }}>Talk to a Sports Med Specialist</div>
         <div style={{ fontSize: 11, color: V.muted, marginTop: 2 }}>{data.reason || "Your recent pain reports may benefit from professional review."}</div>

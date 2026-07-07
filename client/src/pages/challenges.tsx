@@ -1126,7 +1126,7 @@ function SocialChallengeCard({ c }: { c: SocialChallengeRow }) {
             );
           })}
         </div>
-        {c.winner && <p className="text-xs mt-2 text-primary font-medium">🏆 Winner: {c.winner.name}</p>}
+        {c.winner && <p className="text-xs mt-2 text-primary font-medium">Winner: {c.winner.name}</p>}
       </CardContent>
     </Card>
   );
@@ -1197,7 +1197,7 @@ function FeedPayload({ type, payload }: { type: string; payload: Record<string, 
         {Array.isArray(payload.prs) && payload.prs.length > 0 && (
           <div className="pt-1 space-y-0.5">
             {payload.prs.slice(0, 3).map((pr: any, i: number) => (
-              <p key={i} className="text-foreground">💪 PR {pr.exercise}: {pr.weight} × {pr.reps} <span className="text-muted-foreground">(was {pr.prevBest})</span></p>
+              <p key={i} className="text-foreground">PR {pr.exercise}: {pr.weight} × {pr.reps} <span className="text-muted-foreground">(was {pr.prevBest})</span></p>
             ))}
           </div>
         )}
@@ -1205,19 +1205,19 @@ function FeedPayload({ type, payload }: { type: string; payload: Record<string, 
     );
   }
   if (type === "streak_milestone") {
-    return <p className="text-sm">🔥 Hit a {payload.days}-day streak!</p>;
+    return <p className="text-sm">Hit a {payload.days}-day streak!</p>;
   }
   if (type === "challenge_started") {
     return <p className="text-sm">Started "{payload.name}" ({payload.type}, target {payload.target})</p>;
   }
   if (type === "personal_record") {
-    return <p className="text-sm">💪 New PR on {payload.exercise}: {payload.weight} × {payload.reps}</p>;
+    return <p className="text-sm">New PR on {payload.exercise}: {payload.weight} × {payload.reps}</p>;
   }
   if (type === "weekly_rollup") {
     const start = payload.weekStart ? new Date(payload.weekStart).toLocaleDateString() : "last week";
     return (
       <div className="text-xs text-muted-foreground space-y-0.5">
-        <p className="text-foreground">📊 Week of {start}</p>
+        <p className="text-foreground">Week of {start}</p>
         <p>
           {payload.sessions ?? 0} sessions · {(payload.volume ?? 0).toLocaleString()} vol
           {typeof payload.streakDays === "number" ? ` · ${payload.streakDays}d streak` : ""}
@@ -1226,7 +1226,7 @@ function FeedPayload({ type, payload }: { type: string; payload: Record<string, 
     );
   }
   if (type === "challenge_won") {
-    return <p className="text-sm">🏆 Won "{payload.name}"!</p>;
+    return <p className="text-sm">Won "{payload.name}"!</p>;
   }
   return <p className="text-xs text-muted-foreground">{JSON.stringify(payload)}</p>;
 }

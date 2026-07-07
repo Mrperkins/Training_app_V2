@@ -40,7 +40,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_workout",
     name: "First Step",
     description: "Completed your first workout",
-    icon: "🏋️",
+    icon: "",
     category: "Milestones",
     requirement: "Complete your first workout",
   },
@@ -48,7 +48,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "workouts_10",
     name: "Getting Started",
     description: "Logged 10 total workouts",
-    icon: "🔟",
+    icon: "",
     category: "Milestones",
     requirement: "Log 10 workouts",
   },
@@ -56,7 +56,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "workouts_50",
     name: "Dedicated",
     description: "Logged 50 total workouts",
-    icon: "💪",
+    icon: "",
     category: "Milestones",
     requirement: "Log 50 workouts",
   },
@@ -64,7 +64,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "workouts_100",
     name: "Century Club",
     description: "Logged 100 total workouts",
-    icon: "💯",
+    icon: "",
     category: "Milestones",
     requirement: "Log 100 workouts",
   },
@@ -72,7 +72,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "workouts_250",
     name: "Elite Athlete",
     description: "Logged 250 total workouts",
-    icon: "🏆",
+    icon: "",
     category: "Milestones",
     requirement: "Log 250 workouts",
   },
@@ -80,7 +80,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_program",
     name: "Programmed",
     description: "Started your first training program",
-    icon: "📋",
+    icon: "",
     category: "Milestones",
     requirement: "Start a training program",
   },
@@ -88,7 +88,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "programs_3",
     name: "Program Hopper",
     description: "Completed 3 training programs",
-    icon: "📚",
+    icon: "",
     category: "Milestones",
     requirement: "Complete 3 training programs",
   },
@@ -96,7 +96,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_goal",
     name: "Goal Setter",
     description: "Created your first fitness goal",
-    icon: "🎯",
+    icon: "",
     category: "Milestones",
     requirement: "Create a fitness goal",
   },
@@ -106,7 +106,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "streak_7",
     name: "Weekly Warrior",
     description: "Maintained a 7-day workout streak",
-    icon: "🔥",
+    icon: "",
     category: "Consistency",
     requirement: "Maintain a 7-day workout streak",
   },
@@ -114,7 +114,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "streak_30",
     name: "Month of Iron",
     description: "Maintained a 30-day workout streak",
-    icon: "🌟",
+    icon: "",
     category: "Consistency",
     requirement: "Maintain a 30-day workout streak",
   },
@@ -122,7 +122,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "streak_90",
     name: "Unstoppable",
     description: "Maintained a 90-day workout streak",
-    icon: "⚡",
+    icon: "",
     category: "Consistency",
     requirement: "Maintain a 90-day workout streak",
   },
@@ -130,7 +130,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "deload_survivor",
     name: "Deload Survivor",
     description: "Came back strong after a deload week",
-    icon: "😤",
+    icon: "",
     category: "Consistency",
     requirement: "Complete a deload week then return to training",
   },
@@ -140,7 +140,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_pr",
     name: "Personal Best",
     description: "Hit your first personal record",
-    icon: "🥇",
+    icon: "",
     category: "Performance",
     requirement: "Log a personal record on any lift",
   },
@@ -148,7 +148,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "pr_5",
     name: "PR Machine",
     description: "Hit 5 personal records",
-    icon: "🎖️",
+    icon: "",
     category: "Performance",
     requirement: "Log 5 personal records",
   },
@@ -156,7 +156,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "pr_20",
     name: "Record Breaker",
     description: "Hit 20 personal records",
-    icon: "🏅",
+    icon: "",
     category: "Performance",
     requirement: "Log 20 personal records",
   },
@@ -164,7 +164,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_pr_bodyweight",
     name: "Body Strong",
     description: "Set a PR on a bodyweight movement",
-    icon: "🤸",
+    icon: "",
     category: "Performance",
     requirement: "Log a personal record on a bodyweight exercise",
   },
@@ -172,7 +172,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "all_green",
     name: "Perfect Week",
     description: "Completed every planned session in a week",
-    icon: "✅",
+    icon: "",
     category: "Performance",
     requirement: "Complete all planned workouts in a single week",
   },
@@ -182,7 +182,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_recovery",
     name: "Recovery Aware",
     description: "Logged your first recovery check-in",
-    icon: "🛌",
+    icon: "",
     category: "Recovery",
     requirement: "Log a recovery check-in",
   },
@@ -190,7 +190,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_checkin",
     name: "First Check-in",
     description: "Completed your first daily check-in",
-    icon: "📊",
+    icon: "",
     category: "Recovery",
     requirement: "Complete a daily check-in",
   },
@@ -198,7 +198,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "checkins_30",
     name: "Consistent Tracker",
     description: "Completed 30 daily check-ins",
-    icon: "📈",
+    icon: "",
     category: "Recovery",
     requirement: "Complete 30 daily check-ins",
   },
@@ -208,7 +208,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_nutrition_log",
     name: "Food Logger",
     description: "Logged your first nutrition entry",
-    icon: "🥗",
+    icon: "",
     category: "Nutrition",
     requirement: "Log your first nutrition entry",
   },
@@ -216,7 +216,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "nutrition_7day",
     name: "Nutrition Streak",
     description: "Logged nutrition for 7 consecutive days",
-    icon: "🥦",
+    icon: "",
     category: "Nutrition",
     requirement: "Log nutrition for 7 days in a row",
   },
@@ -224,7 +224,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_photo",
     name: "Progress Documented",
     description: "Uploaded your first progress photo",
-    icon: "📸",
+    icon: "",
     category: "Nutrition",
     requirement: "Upload a progress photo",
   },
@@ -234,7 +234,7 @@ const ACHIEVEMENT_DEFS: AchievementDef[] = [
     key: "first_friend",
     name: "Connected",
     description: "Added your first friend or training partner",
-    icon: "🤝",
+    icon: "",
     category: "Community",
     requirement: "Add a friend or training partner",
   },
@@ -275,15 +275,6 @@ const categoryColor: Record<AchievementCategory, string> = {
   Recovery: C.emerald,
   Nutrition: C.orchid,
   Community: C.voltMid,
-};
-
-const categoryIcon: Record<AchievementCategory, string> = {
-  Milestones: "🏆",
-  Consistency: "🔥",
-  Performance: "⚡",
-  Recovery: "🛌",
-  Nutrition: "🥗",
-  Community: "🤝",
 };
 
 // ─── API type ─────────────────────────────────────────────────────────
@@ -352,10 +343,10 @@ function AchievementBadge({
         position: "relative",
       }}>
         {earned ? (
-          <span>{def.icon}</span>
+          <span>{def.name.charAt(0)}</span>
         ) : (
           <>
-            <span style={{ opacity: 0.3 }}>{def.icon}</span>
+            <span style={{ opacity: 0.3 }}>{def.name.charAt(0)}</span>
             <div style={{
               position: "absolute", inset: 0, borderRadius: "50%",
               display: "flex", alignItems: "center", justifyContent: "center",
@@ -406,7 +397,6 @@ function CategorySection({
     <div data-testid={`category-${category.toLowerCase()}`} style={{ marginBottom: 28 }}>
       {/* Category header */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-        <span style={{ fontSize: 18 }}>{categoryIcon[category]}</span>
         <div style={{ flex: 1 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
             <span style={{ fontSize: 14, fontWeight: 800, color: D.white, fontFamily: D.disp, letterSpacing: 0.3 }}>
@@ -565,7 +555,7 @@ export default function AchievementsPage() {
                 h={4}
               />
               <div style={{ fontSize: 11, color: D.muted, fontFamily: D.sans, marginTop: 4 }}>
-                {25 - totalEarned > 0 ? `${25 - totalEarned} more to collect` : "All achievements unlocked! 🎉"}
+                {25 - totalEarned > 0 ? `${25 - totalEarned} more to collect` : "All achievements unlocked!"}
               </div>
             </div>
           </div>

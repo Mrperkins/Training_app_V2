@@ -92,7 +92,7 @@ async function sendEmailReminder(
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: process.env.RESEND_FROM || "VOLT <sessions@volt.app>",
+        from: process.env.RESEND_FROM || "Aithos.Fit <sessions@aithos.fit>",
         to: toEmail,
         subject,
         text: body,
@@ -160,7 +160,7 @@ async function dispatchReminder(
   try {
     const athlete = await authStorage.getUser(session.athleteUserId);
     if (athlete?.email) {
-      const subject = `[VOLT] Reminder: ${typeLabel} ${whenLabel}`;
+      const subject = `[Aithos.Fit] Reminder: ${typeLabel} ${whenLabel}`;
       const lines = [
         `Hi${athlete.firstName ? " " + athlete.firstName : ""},`,
         "",
@@ -169,7 +169,7 @@ async function dispatchReminder(
       if (session.meetingUrl) lines.push("", `Join: ${session.meetingUrl}`);
       if (session.location) lines.push("", `Where: ${session.location}`);
       if (session.note) lines.push("", `Note from your coach: ${session.note}`);
-      lines.push("", "— VOLT");
+      lines.push("", "— Aithos.Fit");
       await sendEmailReminder(athlete.email, subject, lines.join("\n"));
     }
   } catch (e) {

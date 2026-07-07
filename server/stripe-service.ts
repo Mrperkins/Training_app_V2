@@ -903,13 +903,13 @@ async function getCoachContact(coachUserId: string): Promise<{ email: string | n
  */
 async function dispatchDunningNotification(coachUserId: string, dayOffset: number, msg: string): Promise<void> {
   const contact = await getCoachContact(coachUserId);
-  const subject = `[VOLT] Trainer billing — Day ${dayOffset} notice`;
+  const subject = `[Aithos.Fit] Trainer billing — Day ${dayOffset} notice`;
   const body = `${msg}\n\nManage payment: ${process.env.PUBLIC_APP_URL || ""}/coach/billing`;
 
   if (contact.phone) {
     try {
       const { sendSms } = await import("./import-service");
-      await sendSms(contact.phone, `[VOLT D${dayOffset}] ${msg}`);
+      await sendSms(contact.phone, `[Aithos.Fit D${dayOffset}] ${msg}`);
     } catch (e) {
       log(`stripe: dunning SMS failed (${(e as Error).message})`, "stripe");
     }
@@ -925,7 +925,7 @@ async function dispatchDunningNotification(coachUserId: string, dayOffset: numbe
           method: "POST",
           headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
           body: JSON.stringify({
-            from: process.env.RESEND_FROM || "VOLT <billing@volt.app>",
+            from: process.env.RESEND_FROM || "Aithos.Fit <billing@aithos.fit>",
             to: contact.email,
             subject,
             text: body,
@@ -1162,7 +1162,7 @@ export async function createCommitmentContractCheckout(args: {
         price_data: {
           currency: "usd",
           product_data: {
-            name: `VOLT Commitment Contract — ${args.blockWeeks}-week stake`,
+            name: `Aithos.Fit Commitment Contract — ${args.blockWeeks}-week stake`,
             description: `Refunded in full if you hit ${args.targetPct}% adherence on workouts + macros over ${args.blockWeeks} weeks. Forfeited otherwise.`,
           },
           unit_amount: args.stakeCents,
@@ -1182,7 +1182,7 @@ export async function createCommitmentContractCheckout(args: {
           athleteUserId: args.userId,
           contractId: String(args.contractId),
         },
-        description: `VOLT Commitment Contract #${args.contractId} — ${args.blockWeeks}wk stake`,
+        description: `Aithos.Fit Commitment Contract #${args.contractId} — ${args.blockWeeks}wk stake`,
       },
     });
 
@@ -1250,7 +1250,7 @@ export async function transferForfeitToCoach(args: {
     amount: args.amountCents,
     currency: "usd",
     destination: affiliate.stripeAccountId,
-    description: `VOLT commitment-contract forfeit #${args.contractId}`,
+    description: `Aithos.Fit commitment-contract forfeit #${args.contractId}`,
     metadata: {
       kind: "commitment_contract_forfeit",
       contractId: String(args.contractId),
@@ -1356,7 +1356,7 @@ export async function applyAthleteRetentionDiscount(userId: string): Promise<{ o
     if (!couponId) {
       const c = await stripe.coupons.create({
         percent_off: 50, duration: "repeating", duration_in_months: 2,
-        name: "VOLT 50% off — 2 months",
+        name: "Aithos.Fit 50% off — 2 months",
       });
       couponId = c.id;
     }

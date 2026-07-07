@@ -1,4 +1,4 @@
-// Page: VOLT Coach — the unified conversational coach.
+// Page: Aithos Coach — the unified conversational coach.
 //
 // One chat thread that routes across every persona and PROPOSES actuating
 // changes. Proposed actions render a confirm card; tapping "Apply" executes
@@ -54,14 +54,14 @@ const SUGGESTIONS = [
 
 // In-chat specialist chips. Tapping one asks the ONE unified coach to answer
 // through a given lens (server maps these to COACH_FOCUS_STEER). Sticky until
-// tapped again or another is chosen — the emoji makes the "team" tangible.
+// tapped again or another is chosen.
 type CoachFocus = "trainer" | "nutrition" | "recovery" | "pt" | "longevity";
-const SPECIALISTS: { key: CoachFocus; label: string; emoji: string }[] = [
-  { key: "trainer", label: "Trainer", emoji: "🏋️" },
-  { key: "nutrition", label: "Nutritionist", emoji: "🥗" },
-  { key: "recovery", label: "Recovery", emoji: "🌙" },
-  { key: "pt", label: "Physio", emoji: "🩺" },
-  { key: "longevity", label: "Longevity", emoji: "✨" },
+const SPECIALISTS: { key: CoachFocus; label: string }[] = [
+  { key: "trainer", label: "Trainer" },
+  { key: "nutrition", label: "Nutritionist" },
+  { key: "recovery", label: "Recovery" },
+  { key: "pt", label: "Physio" },
+  { key: "longevity", label: "Longevity" },
 ];
 
 export default function CoachAgentPage() {
@@ -269,7 +269,7 @@ export default function CoachAgentPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Sparkles size={22} color={D.volt} />
           <div>
-            <div style={{ fontSize: 20, fontWeight: 700, fontFamily: D.disp, letterSpacing: 1, textTransform: "uppercase" }}>VOLT Coach</div>
+            <div style={{ fontSize: 20, fontWeight: 700, fontFamily: D.disp, letterSpacing: 1, textTransform: "uppercase" }}>Aithos Coach</div>
             <div style={{ fontSize: 12, color: D.t4 }}>Your trainer, dietitian, PT &amp; recovery coach — in one chat</div>
           </div>
         </div>
@@ -381,7 +381,6 @@ export default function CoachAgentPage() {
                   border: `1px solid ${on ? D.volt : D.border}`,
                 }}
               >
-                <span aria-hidden style={{ fontSize: 13 }}>{s.emoji}</span>
                 {s.label}
               </button>
             );

@@ -244,7 +244,7 @@ export async function evaluateAndEmitForUser(userId: string): Promise<GoalProgre
           category: "goal",
           severity: isFinal ? "high" : "medium",
           headline: isFinal
-            ? `🎉 Goal complete: ${g.title}`
+            ? `Goal complete: ${g.title}`
             : `Milestone hit: ${m.label}`,
           body: isFinal
             ? `You reached your target of ${g.targetValue}${unitForMetric(g.metricKey)}. New goal time?`

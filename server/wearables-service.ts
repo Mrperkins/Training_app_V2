@@ -1019,7 +1019,7 @@ async function fetchGarminWindow(token: string, since: Date): Promise<Array<Part
  * Withings — pulls weight / body-fat / lean / fat mass / BP measurements
  * (Measure v2) into body_composition rows, and nightly total sleep into
  * biometrics. Withings publishes everything in metric; we normalize to
- * the units VOLT stores (lb, %, mmHg, hours).
+ * the units Aithos.Fit stores (lb, %, mmHg, hours).
  *
  * Measure types:
  *   1 = weight (kg), 5 = fat-free mass (kg), 6 = fat ratio (%),
