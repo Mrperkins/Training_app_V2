@@ -10105,7 +10105,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (profile?.weddingEventDate) {
         pathwayLines.push(`- Wedding peak date: ${profile.weddingEventDate}.`);
       }
-      if (profile?.cycleTrackingOptIn) {
+      if (profile?.cycleTrackingOptIn && profile.sex === "female") {
         pathwayLines.push(`- Cycle tracking is ON. Adjust carbs/calories per luteal vs follicular bias when relevant.`);
       }
 
@@ -18365,7 +18365,7 @@ Return ONLY valid JSON with this exact structure:
         pathway = profile?.pathway ?? "general";
         const [recentCheckIns, latestPeriodStart] = await Promise.all([
           storage.getDailyCheckIns(userId).then(r => r.slice(0, 3)),
-          profile?.cycleTrackingOptIn ? storage.getLatestMenstrualPeriodStart(userId) : Promise.resolve(null),
+          profile?.cycleTrackingOptIn && profile?.sex === "female" ? storage.getLatestMenstrualPeriodStart(userId) : Promise.resolve(null),
         ]);
         const sleepAvg = recentCheckIns.length
           ? recentCheckIns.reduce((s, c) => s + (c.sleepHours ?? 0), 0) / recentCheckIns.length
@@ -20218,10 +20218,15 @@ async function registerWearableAndBillingRoutes(
       const profile = await storage.getUserProfile(userId);
       const trackingOptIn = !!profile?.cycleTrackingOptIn;
       const coachShareOptIn = !!profile?.cycleCoachShareOptIn;
+      // Cycle tracking is offered only to female-identifying athletes — the
+      // client uses this flag to hide the opt-in/log cards for everyone else,
+      // matching the server-side sex gate on the tailoring paths.
+      const sexEligible = profile?.sex === "female";
       if (!trackingOptIn) {
         return res.json({
           trackingOptIn: false,
           coachShareOptIn,
+          sexEligible,
           phase: null,
           latestLog: null,
           recentLogs: [],
@@ -20249,6 +20254,7 @@ async function registerWearableAndBillingRoutes(
       res.json({
         trackingOptIn,
         coachShareOptIn,
+        sexEligible,
         phase,
         latestLog,
         recentLogs,
@@ -20934,8 +20940,10 @@ async function registerWearableAndBillingRoutes(
       const rel = await storage.getCoachClient(coachUserId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const profile = await storage.getUserProfile(String(req.params.clientId));
-      // Hard gate — both flags must be set. Tracking-only is NOT enough.
-      if (!profile?.cycleTrackingOptIn || !profile?.cycleCoachShareOptIn) {
+      // Hard gate — both flags must be set and the athlete must be female-
+      // identifying (matches the sex gate on every other cycle path).
+      // Tracking-only is NOT enough.
+      if (!profile?.cycleTrackingOptIn || !profile?.cycleCoachShareOptIn || profile?.sex !== "female") {
         return res.json({ emphasis: null });
       }
       const [{ computeCyclePhase, coachTrainingEmphasisFor }, latestStart] = await Promise.all([
