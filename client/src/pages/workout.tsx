@@ -1879,6 +1879,78 @@ export default function Workout() {
     return Array.from(groups);
   }, [sorted, exerciseMap, exerciseSwaps]);
 
+  // ─────────────────────────────────────────────────────────────────────
+  // Rules-of-Hooks: every hook must run on every render, so these
+  // exercise-scoped queries/memos live ABOVE the loading/empty-state guard
+  // returns below. They self-gate via `enabled` and null-checks, so running
+  // them before the guards is a no-op when there is no active session.
+  // (Fixes React error #310 — "rendered more hooks than during the previous
+  // render" — that fired when the loading guard returned early on the first
+  // render and these hooks only ran once data arrived.)
+  // ─────────────────────────────────────────────────────────────────────
+  const currentPE = sorted[currentExerciseIndex];
+  const currentExercise = currentPE ? exerciseMap.get(exerciseSwaps[currentPE.id] ?? currentPE.exerciseId) : undefined;
+
+  // Last-session sets for the active exercise (used by Log All / Same).
+  const currentExerciseId = currentPE
+    ? (exerciseSwaps[currentPE.id] ?? currentPE.exerciseId)
+    : null;
+  const { data: lastSessionSetsRaw } = useQuery<SetLog[]>({
+    queryKey: ["/api/exercises", currentExerciseId, "last-sets"],
+    enabled: !!currentExerciseId,
+  });
+  const lastSessionSets = useMemo(() => {
+    if (!lastSessionSetsRaw || lastSessionSetsRaw.length === 0) return [] as SetLog[];
+    const targetLogId = lastSessionSetsRaw[0].workoutLogId;
+    return lastSessionSetsRaw
+      .filter(s => s.workoutLogId === targetLogId)
+      .sort((a, b) => (a.setNumber ?? 0) - (b.setNumber ?? 0));
+  }, [lastSessionSetsRaw]);
+
+  // Task #402 — Active pain modifications consumed by the active session.
+  // Drives (a) per-exercise warning banners when a muscleGroup overlaps an
+  // active report, (b) auto-reduced target loads for `reduce_load`, and
+  // (c) a session-wide rest banner when the engine has prescribed `rest`.
+  const { data: painMods } = useQuery<{
+    avoidMuscleGroups:      string[];
+    reduceLoadMuscleGroups: string[];
+    loadReductionPct:       number;
+    hasActiveRest:          boolean;
+    requiresProfessional:   boolean;
+    sources: Array<{ id: number; outcome: string; location: string; severity: number; createdAt: string | null; windowDays: number }>;
+  }>({
+    queryKey: ["/api/pain-modifications/active"],
+  });
+
+  const { data: recentPelvicLogs } = useQuery<{ leakageLevel: number; pressureLevel: number; painLevel: number; logDate: string }[]>({
+    queryKey: ["/api/pelvic-floor"],
+    queryFn: async () => {
+      const r = await fetch("/api/pelvic-floor?limit=3", { credentials: "include" });
+      if (!r.ok) return [];
+      return r.json();
+    },
+    enabled: !!workoutLogId,
+    staleTime: 5 * 60_000,
+  });
+  const HIGH_IAP_EXERCISES = ["barbell back squat", "deadlift", "box jump", "burpee", "heavy press", "romanian deadlift", "sumo deadlift", "clean", "snatch"];
+  const pelvicFloorAlert = useMemo(() => {
+    if (!recentPelvicLogs || recentPelvicLogs.length === 0) return false;
+    return recentPelvicLogs.some(l => (l.leakageLevel ?? 0) >= 2 || (l.painLevel ?? 0) >= 2);
+  }, [recentPelvicLogs]);
+  const isHighIAP = useMemo(() => {
+    if (!currentExercise) return false;
+    return HIGH_IAP_EXERCISES.some(e => currentExercise.name.toLowerCase().includes(e));
+  }, [currentExercise]);
+  const painImpactCurrent = useMemo(() => {
+    if (!painMods || !currentExercise) return null;
+    const mg = currentExercise.muscleGroup.toLowerCase();
+    const avoid = painMods.avoidMuscleGroups.some(m => m.toLowerCase() === mg);
+    const reduce = painMods.reduceLoadMuscleGroups.some(m => m.toLowerCase() === mg);
+    if (!avoid && !reduce) return null;
+    const sources = painMods.sources.filter(s => s.outcome !== "see_professional" || avoid);
+    return { avoid, reduce, pct: painMods.loadReductionPct, sources };
+  }, [painMods, currentExercise]);
+
   if (loadingActive) {
     return (
       <div className="p-4 space-y-4 max-w-lg mx-auto">
@@ -1976,24 +2048,6 @@ export default function Workout() {
     );
   }
 
-  const currentPE = sorted[currentExerciseIndex];
-
-  // Last-session sets for the active exercise (used by Log All / Same).
-  const currentExerciseId = currentPE
-    ? (exerciseSwaps[currentPE.id] ?? currentPE.exerciseId)
-    : null;
-  const { data: lastSessionSetsRaw } = useQuery<SetLog[]>({
-    queryKey: ["/api/exercises", currentExerciseId, "last-sets"],
-    enabled: !!currentExerciseId,
-  });
-  const lastSessionSets = useMemo(() => {
-    if (!lastSessionSetsRaw || lastSessionSetsRaw.length === 0) return [] as SetLog[];
-    const targetLogId = lastSessionSetsRaw[0].workoutLogId;
-    return lastSessionSetsRaw
-      .filter(s => s.workoutLogId === targetLogId)
-      .sort((a, b) => (a.setNumber ?? 0) - (b.setNumber ?? 0));
-  }, [lastSessionSetsRaw]);
-
   const handleLogAllSets = async (pe: ProgramExercise) => {
     const exerciseSets = sets[pe.id] || [];
     // Fill blanks from the autofill ladder BEFORE the completion sweep,
@@ -2036,51 +2090,6 @@ export default function Workout() {
     }
     if (value) handleSetUpdate(pe.id, setIndex, field, value);
   };
-  const currentExercise = currentPE ? exerciseMap.get(exerciseSwaps[currentPE.id] ?? currentPE.exerciseId) : undefined;
-
-  // Task #402 — Active pain modifications consumed by the active session.
-  // Drives (a) per-exercise warning banners when a muscleGroup overlaps an
-  // active report, (b) auto-reduced target loads for `reduce_load`, and
-  // (c) a session-wide rest banner when the engine has prescribed `rest`.
-  const { data: painMods } = useQuery<{
-    avoidMuscleGroups:      string[];
-    reduceLoadMuscleGroups: string[];
-    loadReductionPct:       number;
-    hasActiveRest:          boolean;
-    requiresProfessional:   boolean;
-    sources: Array<{ id: number; outcome: string; location: string; severity: number; createdAt: string | null; windowDays: number }>;
-  }>({
-    queryKey: ["/api/pain-modifications/active"],
-  });
-
-  const { data: recentPelvicLogs } = useQuery<{ leakageLevel: number; pressureLevel: number; painLevel: number; logDate: string }[]>({
-    queryKey: ["/api/pelvic-floor"],
-    queryFn: async () => {
-      const r = await fetch("/api/pelvic-floor?limit=3", { credentials: "include" });
-      if (!r.ok) return [];
-      return r.json();
-    },
-    enabled: !!workoutLogId,
-    staleTime: 5 * 60_000,
-  });
-  const HIGH_IAP_EXERCISES = ["barbell back squat", "deadlift", "box jump", "burpee", "heavy press", "romanian deadlift", "sumo deadlift", "clean", "snatch"];
-  const pelvicFloorAlert = useMemo(() => {
-    if (!recentPelvicLogs || recentPelvicLogs.length === 0) return false;
-    return recentPelvicLogs.some(l => (l.leakageLevel ?? 0) >= 2 || (l.painLevel ?? 0) >= 2);
-  }, [recentPelvicLogs]);
-  const isHighIAP = useMemo(() => {
-    if (!currentExercise) return false;
-    return HIGH_IAP_EXERCISES.some(e => currentExercise.name.toLowerCase().includes(e));
-  }, [currentExercise]);
-  const painImpactCurrent = useMemo(() => {
-    if (!painMods || !currentExercise) return null;
-    const mg = currentExercise.muscleGroup.toLowerCase();
-    const avoid = painMods.avoidMuscleGroups.some(m => m.toLowerCase() === mg);
-    const reduce = painMods.reduceLoadMuscleGroups.some(m => m.toLowerCase() === mg);
-    if (!avoid && !reduce) return null;
-    const sources = painMods.sources.filter(s => s.outcome !== "see_professional" || avoid);
-    return { avoid, reduce, pct: painMods.loadReductionPct, sources };
-  }, [painMods, currentExercise]);
   const currentSets = currentPE ? (sets[currentPE.id] || []) : [];
   const completedSetsCount = currentSets.filter(s => s.completed).length;
   const allCurrentDone = currentSets.length > 0 && currentSets.every(s => s.completed);
