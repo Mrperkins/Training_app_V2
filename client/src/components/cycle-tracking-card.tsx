@@ -24,6 +24,11 @@ import { phaseLabel, type CyclePhase } from "@shared/cycle-phase";
 type CycleMeResp = {
   trackingOptIn: boolean;
   coachShareOptIn: boolean;
+  // Cycle tracking is offered to everyone except male-identified profiles
+  // (women, non-binary, and unset-sex athletes). The server derives this from
+  // the profile sex so the sex gate stays server-side; the cards below return
+  // null when it is false.
+  sexEligible: boolean;
   phase: null | {
     phase: CyclePhase;
     dayOfCycle: number | null;
@@ -87,6 +92,7 @@ export function CycleOptInCard() {
     onError: (e: any) => toast({ title: "Could not update", description: e?.message, variant: "destructive" }),
   });
   if (isLoading || !data) return null;
+  if (!data.sexEligible) return null; // everyone except male-identified profiles
   const tracking = data.trackingOptIn;
   const sharing = data.coachShareOptIn;
   return (
@@ -225,6 +231,7 @@ export function CycleLogCard() {
   });
 
   if (isLoading || !data) return null;
+  if (!data.sexEligible) return null; // everyone except male-identified profiles
   if (!data.trackingOptIn) return null; // gated on opt-in
 
   const phase = data.phase;
@@ -503,7 +510,7 @@ function Stat({ label, value, suffix, testId, decimals }: {
 // for every other user.
 export function DashboardCyclePhaseChip() {
   const { data } = useQuery<CycleMeResp>({ queryKey: ["/api/cycle/me"] });
-  if (!data?.trackingOptIn || !data.phase || data.phase.phase === "unknown") return null;
+  if (!data?.sexEligible || !data?.trackingOptIn || !data.phase || data.phase.phase === "unknown") return null;
   const tone = PHASE_TONE[data.phase.phase];
   return (
     <div data-testid="chip-dashboard-cycle"

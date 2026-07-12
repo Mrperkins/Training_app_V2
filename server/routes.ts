@@ -5400,7 +5400,7 @@ export async function registerRoutes(
     } | null = null;
     try {
       const profileForCycle = await storage.getUserProfile(userId);
-      const trackingOn = !!profileForCycle?.cycleTrackingOptIn && profileForCycle?.sex === "female";
+      const trackingOn = !!profileForCycle?.cycleTrackingOptIn && profileForCycle?.sex !== "male";
       if (trackingOn) {
         // Use the dedicated period-start lookup so phase still resolves on
         // days when today's log carries flow/symptoms but no period start
@@ -6020,7 +6020,7 @@ export async function registerRoutes(
     // tracking on; coach-share opt-in is irrelevant here (athlete-private).
     let cyclePhaseForCheckIn: "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown" | null = null;
     let lutealSymptomSeverityForEngine: number | null = null;
-    const cycleTrackingOnCheckIn = !!profile?.cycleTrackingOptIn && profile?.sex === "female";
+    const cycleTrackingOnCheckIn = !!profile?.cycleTrackingOptIn && profile?.sex !== "male";
     if (cycleTrackingOnCheckIn) {
       try {
         const { computeCyclePhase } = await import("@shared/cycle-phase");
@@ -9131,7 +9131,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         intensityBias: "increase" | "maintain" | "reduce";
         rationale: string;
       } | null = null;
-      const cycleTrackingOn = !!profile.cycleTrackingOptIn && profile.sex === "female";
+      const cycleTrackingOn = !!profile.cycleTrackingOptIn && profile.sex !== "male";
       let cyclePhaseForAdjustment: "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown" = "unknown";
       if (cycleTrackingOn) {
         try {
@@ -10105,7 +10105,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (profile?.weddingEventDate) {
         pathwayLines.push(`- Wedding peak date: ${profile.weddingEventDate}.`);
       }
-      if (profile?.cycleTrackingOptIn) {
+      if (profile?.cycleTrackingOptIn && profile.sex !== "male") {
         pathwayLines.push(`- Cycle tracking is ON. Adjust carbs/calories per luteal vs follicular bias when relevant.`);
       }
 
@@ -18365,7 +18365,7 @@ Return ONLY valid JSON with this exact structure:
         pathway = profile?.pathway ?? "general";
         const [recentCheckIns, latestPeriodStart] = await Promise.all([
           storage.getDailyCheckIns(userId).then(r => r.slice(0, 3)),
-          profile?.cycleTrackingOptIn ? storage.getLatestMenstrualPeriodStart(userId) : Promise.resolve(null),
+          profile?.cycleTrackingOptIn && profile?.sex !== "male" ? storage.getLatestMenstrualPeriodStart(userId) : Promise.resolve(null),
         ]);
         const sleepAvg = recentCheckIns.length
           ? recentCheckIns.reduce((s, c) => s + (c.sleepHours ?? 0), 0) / recentCheckIns.length
@@ -20218,10 +20218,16 @@ async function registerWearableAndBillingRoutes(
       const profile = await storage.getUserProfile(userId);
       const trackingOptIn = !!profile?.cycleTrackingOptIn;
       const coachShareOptIn = !!profile?.cycleCoachShareOptIn;
+      // Cycle tracking is offered to everyone except male-identified profiles
+      // (women, non-binary, and unset-sex athletes) — the client uses this flag
+      // to hide the opt-in/log cards for male profiles, matching the server-side
+      // sex gate on the tailoring paths.
+      const sexEligible = profile?.sex !== "male";
       if (!trackingOptIn) {
         return res.json({
           trackingOptIn: false,
           coachShareOptIn,
+          sexEligible,
           phase: null,
           latestLog: null,
           recentLogs: [],
@@ -20249,6 +20255,7 @@ async function registerWearableAndBillingRoutes(
       res.json({
         trackingOptIn,
         coachShareOptIn,
+        sexEligible,
         phase,
         latestLog,
         recentLogs,
@@ -20934,8 +20941,10 @@ async function registerWearableAndBillingRoutes(
       const rel = await storage.getCoachClient(coachUserId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const profile = await storage.getUserProfile(String(req.params.clientId));
-      // Hard gate — both flags must be set. Tracking-only is NOT enough.
-      if (!profile?.cycleTrackingOptIn || !profile?.cycleCoachShareOptIn) {
+      // Hard gate — both flags must be set and the athlete must not be male-
+      // identified (matches the inclusive sex gate on every other cycle path).
+      // Tracking-only is NOT enough.
+      if (!profile?.cycleTrackingOptIn || !profile?.cycleCoachShareOptIn || profile?.sex === "male") {
         return res.json({ emphasis: null });
       }
       const [{ computeCyclePhase, coachTrainingEmphasisFor }, latestStart] = await Promise.all([
