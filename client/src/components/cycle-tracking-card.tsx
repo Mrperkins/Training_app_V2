@@ -24,9 +24,10 @@ import { phaseLabel, type CyclePhase } from "@shared/cycle-phase";
 type CycleMeResp = {
   trackingOptIn: boolean;
   coachShareOptIn: boolean;
-  // Cycle tracking is offered only to female-identifying athletes. The server
-  // derives this from the profile sex so the sex gate stays server-side; the
-  // cards below return null when it is false.
+  // Cycle tracking is offered to everyone except male-identified profiles
+  // (women, non-binary, and unset-sex athletes). The server derives this from
+  // the profile sex so the sex gate stays server-side; the cards below return
+  // null when it is false.
   sexEligible: boolean;
   phase: null | {
     phase: CyclePhase;
@@ -91,7 +92,7 @@ export function CycleOptInCard() {
     onError: (e: any) => toast({ title: "Could not update", description: e?.message, variant: "destructive" }),
   });
   if (isLoading || !data) return null;
-  if (!data.sexEligible) return null; // female-identifying athletes only
+  if (!data.sexEligible) return null; // everyone except male-identified profiles
   const tracking = data.trackingOptIn;
   const sharing = data.coachShareOptIn;
   return (
@@ -230,7 +231,7 @@ export function CycleLogCard() {
   });
 
   if (isLoading || !data) return null;
-  if (!data.sexEligible) return null; // female-identifying athletes only
+  if (!data.sexEligible) return null; // everyone except male-identified profiles
   if (!data.trackingOptIn) return null; // gated on opt-in
 
   const phase = data.phase;

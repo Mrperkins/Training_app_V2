@@ -101,7 +101,7 @@ export async function computeDailySynthesisForUser(
   // ── Cycle phase (only when opted in) ──────────────────────────────────
   let cyclePhase: DailySynthesisSignals["cyclePhase"] = null;
   try {
-    if (profile?.cycleTrackingOptIn && profile.sex === "female") {
+    if (profile?.cycleTrackingOptIn && profile.sex !== "male") {
       const log = await storage.getLatestMenstrualCycleLog(userId);
       const periodStartDate = log?.periodStartDate ?? log?.logDate ?? null;
       if (periodStartDate) {

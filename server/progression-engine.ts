@@ -340,7 +340,7 @@ export async function evaluateClient(
   let cycleModifierOnce: CycleModifier = null;
   try {
     const cycleProfile = await storage.getUserProfile(clientUserId);
-    if (cycleProfile?.cycleTrackingOptIn && cycleProfile.sex === "female") {
+    if (cycleProfile?.cycleTrackingOptIn && cycleProfile.sex !== "male") {
       const periodStart = await storage.getLatestMenstrualPeriodStart(clientUserId).catch(() => undefined);
       if (periodStart?.periodStartDate) {
         const { computeCyclePhase } = await import("@shared/cycle-phase");

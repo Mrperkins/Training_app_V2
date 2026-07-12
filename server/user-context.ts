@@ -110,12 +110,13 @@ export async function buildUserContext(
 
   // ── Wave 2: depends on Wave 1 ────────────────────────────────────────────
 
-  // Cycle phase (opt-in gate). Requires both the explicit opt-in signal and a
-  // female profile so the sex gate is applied uniformly across every cycle
-  // consumer (workout modulation, nutrition, coach alerts, synthesis).
+  // Cycle phase (opt-in gate). Opt-in is the explicit user signal; exclude only
+  // explicit male profiles so athletes with sex unset/other (e.g. non-binary or
+  // trans athletes who menstruate) who opted in keep the feature. This inclusive
+  // rule is applied uniformly across every cycle consumer.
   let cyclePhase: UserContext["cyclePhase"] = null;
   let lutealSymptomSeverity: number | null = null;
-  if (profile?.cycleTrackingOptIn && profile?.sex === "female" && periodStart?.periodStartDate) {
+  if (profile?.cycleTrackingOptIn && profile?.sex !== "male" && periodStart?.periodStartDate) {
     const result = computeCyclePhase({
       periodStartDate: periodStart.periodStartDate,
       cycleLengthDays: periodStart.cycleLengthDays ?? null,
