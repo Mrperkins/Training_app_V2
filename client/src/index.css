@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Hanken+Grotesk:wght@300;400;500;600;700&family=Newsreader:ital,wght@0,400;0,600;1,400;1,600&family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@400;500&display=swap');
+/* Web fonts are loaded once via <link> in client/index.html — do not add
+   @import font loads here (they double-fetch and delay first paint). */
 
 @tailwind base;
 @tailwind components;
@@ -22,6 +23,33 @@
 }
 .mb-safe {
   margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Top safe-area helpers (Dynamic Island / notch). Companion to the bottom
+   helpers above: `viewport-fit=cover` + the black-translucent status bar
+   means standalone-PWA mode paints under the iOS status bar, so any element
+   anchored at the top of the viewport needs `env(safe-area-inset-top)`. */
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.pt-safe {
+  /* additive: preserves the 1rem top padding used by fixed-top surfaces
+     (e.g. the toast viewport's p-4) and adds the inset on notched devices */
+  padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+}
+
+/* Aithos frosted chrome: sticky/floating bars only — content cards stay
+   flat per the design system. Solid fallback for browsers without
+   backdrop-filter support. */
+.glass-chrome {
+  background: var(--ink-2);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-chrome {
+    background: color-mix(in srgb, var(--ink-2) 72%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+  }
 }
 
 @keyframes pr-pulse-anim {

@@ -204,7 +204,7 @@ export default function Pricing() {
   return (
     <div className="min-h-screen bg-background">
       {!user && (
-        <nav className="fixed top-0 left-0 right-0 z-50 backdrop-blur-xl bg-background/80 border-b border-border/50">
+        <nav className="fixed top-0 left-0 right-0 z-50 backdrop-blur-xl bg-background/80 border-b border-border/50 safe-area-top">
           <div className="max-w-6xl mx-auto flex items-center justify-between px-4 py-3">
             <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => navigate("/")} data-testid="link-home-pricing">
               <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
