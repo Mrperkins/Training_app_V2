@@ -580,7 +580,7 @@ function CoachAppShell({
       <div className="flex-1 min-w-0">
         {!hideHeader && (
           <header
-            className="sticky top-0 z-50"
+            className="sticky top-0 z-50 safe-area-top"
             style={{
               background: tint(C.ink, 92),
               backdropFilter: "blur(24px) saturate(180%)",
@@ -723,7 +723,7 @@ function ClientAppShell({
       <div className="min-h-screen" style={{ background: C.ink, color: C.t1 }}>
         {!hideHeader && (
           <header
-            className="sticky top-0 z-50"
+            className="sticky top-0 z-50 safe-area-top"
             style={{
               background: tint(C.ink, 94),
               backdropFilter: "blur(24px) saturate(180%)",

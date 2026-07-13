@@ -99,7 +99,6 @@ export default function AffiliateProgramPage() {
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=DM+Sans:wght@300;400;500;600;700&display=swap');
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         html{scroll-behavior:smooth;overflow-x:hidden}
         body{background:#000;color:#fff;font-family:var(--font-sans);overflow-x:hidden}

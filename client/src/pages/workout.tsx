@@ -33,7 +33,14 @@ import { ADAPTED_SESSION_LABELS, type AdaptedSessionType, PATHWAYS, type Pathway
 import { isDomingPromptCandidate } from "@shared/postpartum";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { CelebrateBurst } from "@/components/celebrate-burst";
+import { SessionBanner } from "@/components/session-banner";
 import { C, Ic, tint, Label, Dots } from "@/lib/volt";
 
 interface TodayCheckInResponse {
@@ -997,6 +1004,10 @@ export default function Workout() {
   // Controls the swap dialog so the pathway-warning banner can open it
   // alongside the existing swap button on the exercise header.
   const [swapOpen, setSwapOpen] = useState(false);
+  // Secondary exercise tools live in the overflow menu; their dialogs are
+  // controlled here so menu items can open them after the menu closes.
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [domingOpen, setDomingOpen] = useState(false);
   // Task — Time-adaptive workout picker. null = full session.
   const [minutesAvailable, setMinutesAvailable] = useState<number | null>(null);
   // Offline sync state
@@ -1890,6 +1901,9 @@ export default function Workout() {
   // ─────────────────────────────────────────────────────────────────────
   const currentPE = sorted[currentExerciseIndex];
   const currentExercise = currentPE ? exerciseMap.get(exerciseSwaps[currentPE.id] ?? currentPE.exerciseId) : undefined;
+  // Whether the doming self-check entry appears in the overflow menu.
+  // Called unconditionally (rules of hooks) with safe fallbacks.
+  const domingEligible = useDomingCheckEligible(currentExercise?.name ?? "", currentExercise?.muscleGroup ?? null);
 
   // Last-session sets for the active exercise (used by Log All / Same).
   const currentExerciseId = currentPE
@@ -2151,7 +2165,7 @@ export default function Workout() {
 
   if (focusMode && currentPE && currentExercise) {
     return (
-      <div className="fixed inset-0 z-[100] bg-background flex flex-col" data-testid="overlay-focus-mode">
+      <div className="fixed inset-0 z-[100] bg-background flex flex-col safe-area-top" data-testid="overlay-focus-mode">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border/30">
           <Button
             variant="ghost"
@@ -2279,37 +2293,20 @@ export default function Workout() {
       {showConfetti && <ConfettiEffect />}
 
       {showMedicalBanner && (
-        <button
-          type="button"
+        <SessionBanner
+          tone="danger"
           onClick={() => setLocation("/assessments")}
-          data-testid="banner-medical-clearance-workout"
-          style={{
-            display: "flex",
-            gap: 12,
-            alignItems: "center",
-            margin: "12px 16px 0",
-            padding: "12px 14px",
-            background: "linear-gradient(135deg, #2a0a0a 0%, #1a0707 100%)",
-            border: `1px solid #dc2626`,
-            borderLeft: `3px solid #f59e0b`,
-            color: C.t1,
-            cursor: "pointer",
-            textAlign: "left",
-            width: "calc(100% - 32px)",
-          }}
+          testid="banner-medical-clearance-workout"
+          title="Medical clearance pending"
+          style={{ margin: "12px 16px 0", width: "calc(100% - 32px)" }}
+          action={
+            <span style={{ fontSize: 11, fontWeight: 700, color: C.crimson, letterSpacing: 1, textTransform: "uppercase", flexShrink: 0 }}>
+              Review →
+            </span>
+          }
         >
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", color: "#f59e0b" }}>
-              Medical clearance pending
-            </div>
-            <div style={{ fontSize: 12, marginTop: 2, lineHeight: 1.4, color: C.t2 }}>
-              Your PAR-Q+ flagged a risk. Tap to review before training.
-            </div>
-          </div>
-          <span style={{ fontSize: 11, fontWeight: 700, color: "#f59e0b", letterSpacing: 1, textTransform: "uppercase" }}>
-            Review →
-          </span>
-        </button>
+          Your PAR-Q+ flagged a risk. Tap to review before training.
+        </SessionBanner>
       )}
 
       {/* Recovery Coach corrective block — injects the active recovery path's
@@ -2318,7 +2315,7 @@ export default function Workout() {
 
       {resumeConflict && (
         <div
-          className="fixed inset-0 z-[200] flex items-center justify-center"
+          className="fixed inset-0 z-[200] flex items-center justify-center safe-area-top safe-area-bottom"
           style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)" }}
           data-testid="overlay-resume-conflict"
         >
@@ -2374,7 +2371,7 @@ export default function Workout() {
 
       {showEndEarlyDialog && (
         <div
-          className="fixed inset-0 z-[200] flex items-center justify-center"
+          className="fixed inset-0 z-[200] flex items-center justify-center safe-area-top safe-area-bottom"
           style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(4px)" }}
           data-testid="overlay-end-early"
         >
@@ -2516,8 +2513,8 @@ export default function Workout() {
         </div>
       )}
       <div
-        className="sticky top-0 z-40"
-        style={{ background: C.ink2, borderBottom: `1px solid ${C.seam}`, padding: "8px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}
+        className="sticky top-0 z-40 glass-chrome"
+        style={{ borderBottom: `1px solid ${C.seam}`, padding: "8px 16px", paddingTop: "calc(8px + env(safe-area-inset-top, 0px))", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}
       >
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="sm" className="text-xs font-semibold" onClick={() => setLocation("/")} data-testid="button-exit-workout">
@@ -2529,10 +2526,10 @@ export default function Workout() {
             data-testid="button-end-early"
             style={{
               fontSize: 10, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase",
-              color: workoutLogId ? C.crimson : C.t5,
+              color: workoutLogId ? C.t4 : C.t5,
               padding: "4px 8px",
               background: "transparent",
-              border: `1px solid ${workoutLogId ? C.crimson : C.t5}`,
+              border: `1px solid ${C.seam}`,
               cursor: workoutLogId ? "pointer" : "not-allowed",
               fontFamily: "var(--font-sans)",
               opacity: workoutLogId ? 1 : 0.45,
@@ -2577,7 +2574,7 @@ export default function Workout() {
           />
         )}
         {focusMode && (
-          <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", color: C.amber, fontFamily: "var(--font-sans)" }} data-testid="text-focus-badge">
+          <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontFamily: "var(--font-sans)" }} data-testid="text-focus-badge">
             Focus
           </span>
         )}
@@ -2587,14 +2584,17 @@ export default function Workout() {
         className={focusMode ? "hidden" : ""}
         style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 1, background: C.seam, borderBottom: `1px solid ${C.seam}` }}
       >
+        {/* One accent discipline: session time is the primary live metric and
+            carries the skin accent; volume/reps stay neutral so the strip
+            reads as one instrument instead of three competing signals. */}
         {[
-          { label: "Time", value: formatElapsed(elapsed), testid: "text-elapsed-time", color: C.volt },
-          { label: "Volume", value: `${Math.round(weightUnit === "kg" ? totalVolume / 2.20462262185 : totalVolume).toLocaleString()} ${weightUnit}`, testid: "text-total-volume", color: C.sapphire },
-          { label: "Reps", value: String(totalReps), testid: "text-total-reps", color: C.amber },
+          { label: "Time", value: formatElapsed(elapsed), testid: "text-elapsed-time", color: C.volt, size: 18 },
+          { label: "Volume", value: `${Math.round(weightUnit === "kg" ? totalVolume / 2.20462262185 : totalVolume).toLocaleString()} ${weightUnit}`, testid: "text-total-volume", color: C.t1, size: 16 },
+          { label: "Reps", value: String(totalReps), testid: "text-total-reps", color: C.t1, size: 16 },
         ].map((s) => (
-          <div key={s.label} style={{ background: C.ink2, padding: "8px 6px", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+          <div key={s.label} style={{ background: C.ink2, padding: "10px 6px", display: "flex", flexDirection: "column", alignItems: "center", gap: 3 }}>
             <Label>{s.label}</Label>
-            <span style={{ color: s.color, fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={s.testid}>
+            <span style={{ color: s.color, fontFamily: "var(--font-display)", fontSize: s.size, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid={s.testid}>
               {s.value}
             </span>
           </div>
@@ -2602,27 +2602,30 @@ export default function Workout() {
       </div>
 
       {!isOnline && (
-        <div data-testid="banner-offline" style={{
-          padding: "4px 12px", background: "rgba(239,68,68,.12)", borderBottom: `1px solid rgba(239,68,68,.3)`,
-          color: "#ef4444", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.8,
-          display: "flex", alignItems: "center", gap: 6,
-        }}>
-          <span>● Offline</span>
-          {pendingSyncCount > 0 && <span style={{ color: "#f59e0b" }}>— {pendingSyncCount} set{pendingSyncCount !== 1 ? "s" : ""} queued</span>}
-        </div>
+        <SessionBanner
+          tone="danger"
+          testid="banner-offline"
+          title={
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span>● Offline</span>
+              {pendingSyncCount > 0 && <span style={{ color: C.amber }}>— {pendingSyncCount} set{pendingSyncCount !== 1 ? "s" : ""} queued</span>}
+            </span>
+          }
+          style={{ padding: "6px 12px", borderLeft: "none", borderRight: "none", borderTop: "none" }}
+        />
       )}
       {isOnline && pendingSyncCount > 0 && (
-        <div data-testid="banner-syncing" style={{
-          padding: "4px 12px", background: "rgba(48,209,88,.08)", borderBottom: `1px solid rgba(48,209,88,.25)`,
-          color: "#30d158", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.8,
-        }}>
-          Syncing {pendingSyncCount} set{pendingSyncCount !== 1 ? "s" : ""}…
-        </div>
+        <SessionBanner
+          tone="success"
+          testid="banner-syncing"
+          title={<>Syncing {pendingSyncCount} set{pendingSyncCount !== 1 ? "s" : ""}…</>}
+          style={{ padding: "6px 12px", borderLeft: "none", borderRight: "none", borderTop: "none" }}
+        />
       )}
 
       {!focusMode && workoutLogId && (
         <div style={{ padding: "6px 12px", display: "flex", alignItems: "center", gap: 6, overflowX: "auto", borderBottom: `1px solid ${C.seam}` }} data-testid="row-time-adaptive">
-          <span style={{ color: C.t4, fontSize: 10, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase", whiteSpace: "nowrap" }}>Time:</span>
+          <Label style={{ whiteSpace: "nowrap", fontSize: 10, letterSpacing: 1.2 }}>Time</Label>
           {[null, 15, 20, 30, 45, 60].map(m => (
             <button
               key={m ?? "full"}
@@ -2639,9 +2642,9 @@ export default function Workout() {
               }}
               style={{
                 padding: "3px 10px", fontSize: 11, fontWeight: 700, letterSpacing: 0.5,
-                border: `1px solid ${minutesAvailable === m ? C.volt : C.seam}`,
-                background: minutesAvailable === m ? tint(C.volt, 12) : C.ink2,
-                color: minutesAvailable === m ? C.volt : C.t3,
+                border: `1px solid ${minutesAvailable === m ? tint(C.volt, 45) : "transparent"}`,
+                background: "transparent",
+                color: minutesAvailable === m ? C.volt : C.t4,
                 cursor: "pointer", whiteSpace: "nowrap",
               }}
             >
@@ -2652,34 +2655,25 @@ export default function Workout() {
       )}
 
       {!focusMode && shiftStatus?.disruption && shiftStatus.disruption.severity !== "none" && (
-        <div
-          data-testid="banner-shift-mode-session"
-          className="mx-3 mt-2 px-3 py-2 rounded text-[12px] leading-snug"
-          style={{
-            background: shiftStatus.disruption.severity === "severe" ? "rgba(239,68,68,.12)" : "rgba(245,158,11,.12)",
-            border: `1px solid ${shiftStatus.disruption.severity === "severe" ? "rgba(239,68,68,.45)" : "rgba(245,158,11,.45)"}`,
-            color: shiftStatus.disruption.severity === "severe" ? "#ef4444" : "#f59e0b",
-          }}
+        <SessionBanner
+          tone={shiftStatus.disruption.severity === "severe" ? "danger" : "warning"}
+          testid="banner-shift-mode-session"
+          className="mx-3 mt-2"
+          title={<>Shift mode · {shiftStatus.disruption.severity}</>}
         >
-          <span style={{ fontWeight: 800, textTransform: "uppercase", letterSpacing: 1.2, marginRight: 6 }}>
-            Shift mode · {shiftStatus.disruption.severity}
-          </span>
           {shiftStatus.disruption.reasons.join(" ") || "Training adapted around your shift window."}
-        </div>
+        </SessionBanner>
       )}
 
       {pelvicFloorAlert && isHighIAP && (
-        <div
-          data-testid="banner-pelvic-floor-warning"
-          style={{
-            margin: "8px 12px 0", padding: "8px 12px", fontSize: 11,
-            background: "rgba(245,158,11,.10)", border: "1px solid rgba(245,158,11,.4)",
-            borderLeft: "3px solid #f59e0b", color: "#f59e0b", lineHeight: 1.4,
-          }}
+        <SessionBanner
+          tone="warning"
+          testid="banner-pelvic-floor-warning"
+          style={{ margin: "8px 12px 0" }}
+          title="Pelvic floor alert"
         >
-          <span style={{ fontWeight: 800, textTransform: "uppercase", letterSpacing: 1, marginRight: 4 }}>Pelvic floor alert ·</span>
           High-IAP exercise detected with recent symptoms. Consider reducing load or substituting.
-        </div>
+        </SessionBanner>
       )}
 
       {currentPE && currentExercise && (
@@ -2703,43 +2697,34 @@ export default function Workout() {
               the load cut (for reduce_load) and a clear avoid recommendation
               for train_around / rest, with a deep-link to swap. */}
           {painImpactCurrent && (
-            <div
-              data-testid="banner-pain-modification"
+            <SessionBanner
+              tone={painImpactCurrent.avoid ? "danger" : "warning"}
+              testid="banner-pain-modification"
               className="mx-4 mt-2"
-              style={{
-                background: tint(painImpactCurrent.avoid ? C.crimson : C.amber, 8),
-                border: `1px solid ${tint(painImpactCurrent.avoid ? C.crimson : C.amber, 35)}`,
-                borderLeft: `3px solid ${painImpactCurrent.avoid ? C.crimson : C.amber}`,
-                borderRadius: 10,
-                padding: "10px 12px",
-                display: "flex",
-                alignItems: "flex-start",
-                gap: 10,
-              }}
+              icon="alert-triangle"
+              action={
+                painImpactCurrent.avoid ? (
+                  <Button
+                    size="sm" variant="outline"
+                    className="h-7 px-2 text-[11px]"
+                    onClick={() => setSwapOpen(true)}
+                    data-testid="button-pain-swap"
+                  >
+                    Swap
+                  </Button>
+                ) : undefined
+              }
             >
-              <Ic n="alert-triangle" sz={14} col={painImpactCurrent.avoid ? C.crimson : C.amber} />
-              <div className="flex-1 min-w-0">
-                <div className="text-[12px] font-semibold" style={{ color: C.t1 }}>
-                  {painImpactCurrent.avoid
-                    ? `Pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")} — swap this exercise.`
-                    : `Reducing load by ${painImpactCurrent.pct}% — pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")}.`}
-                </div>
-                <div className="text-[10px] mt-0.5" style={{ color: C.t4 }}>
-                  Plan active for the next {Math.max(...painImpactCurrent.sources.map(s => s.windowDays))} days.
-                  {painImpactCurrent.avoid ? " Use the swap menu to pick a safer alternative." : ""}
-                </div>
-              </div>
-              {painImpactCurrent.avoid && (
-                <Button
-                  size="sm" variant="outline"
-                  className="h-7 px-2 text-[11px]"
-                  onClick={() => setSwapOpen(true)}
-                  data-testid="button-pain-swap"
-                >
-                  Swap
-                </Button>
-              )}
-            </div>
+              <span className="text-[12px] font-semibold" style={{ color: C.t1, display: "block" }}>
+                {painImpactCurrent.avoid
+                  ? `Pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")} — swap this exercise.`
+                  : `Reducing load by ${painImpactCurrent.pct}% — pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")}.`}
+              </span>
+              <span className="text-[10px]" style={{ color: C.t4, display: "block", marginTop: 2 }}>
+                Plan active for the next {Math.max(...painImpactCurrent.sources.map(s => s.windowDays))} days.
+                {painImpactCurrent.avoid ? " Use the swap menu to pick a safer alternative." : ""}
+              </span>
+            </SessionBanner>
           )}
           <div className={`relative ${focusMode ? "hidden" : ""}`}>
             <div className="aspect-[3/1] relative overflow-hidden">
@@ -2755,7 +2740,7 @@ export default function Workout() {
                 <span style={{
                   padding: "3px 8px", textTransform: "uppercase", fontSize: 9,
                   letterSpacing: 1.5, fontFamily: "var(--font-sans)",
-                  color: C.t1, background: tint(C.volt, 18), border: `1px solid ${tint(C.volt, 28)}`,
+                  color: C.t1, background: tint(C.ink, 55), border: `1px solid ${C.seam}`,
                   fontWeight: 700, backdropFilter: "blur(4px)",
                 }}>
                   {currentExercise.muscleGroup.replace(/_/g, " ")}
@@ -2770,33 +2755,18 @@ export default function Workout() {
                 <h2 className={`font-black tracking-tight ${focusMode ? "text-3xl" : "text-xl"}`} data-testid="text-current-exercise">{currentExercise.name}</h2>
                 <p className={`text-muted-foreground mt-0.5 ${focusMode ? "text-sm" : "text-xs"}`}>{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
                 {currentPE?.circadianSwap && (
-                  <div
-                    data-testid="banner-circadian-swap"
-                    className="mt-2 px-2 py-1.5 rounded text-[11px] leading-snug"
-                    style={{ background: "rgba(245,158,11,.12)", border: "1px solid rgba(245,158,11,.45)", color: "#f59e0b" }}
+                  <SessionBanner
+                    tone="warning"
+                    testid="banner-circadian-swap"
+                    className="mt-2"
+                    style={{ padding: "6px 10px" }}
+                    title="Shift adapt"
                   >
-                    <span style={{ fontWeight: 700, textTransform: "uppercase", letterSpacing: 1 }}>Shift adapt · </span>
                     {currentPE.circadianSwap.reason}
-                  </div>
+                  </SessionBanner>
                 )}
               </div>
               <div className={`flex items-center gap-1 shrink-0 ${focusMode ? "hidden" : ""}`}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => {
-                    if (workoutLogId && todayWorkout) {
-                      setLocation(`/video-coach?guided=1&workoutLogId=${workoutLogId}&programWorkoutId=${todayWorkout.id}&exercise=${encodeURIComponent(currentExercise.name)}`);
-                    } else {
-                      setLocation(`/video-coach?exercise=${encodeURIComponent(currentExercise.name)}`);
-                    }
-                  }}
-                  data-testid="button-video-coach"
-                  title="Start guided coaching"
-                >
-                  <Ic n="activity" sz={16} />
-                </Button>
                 {exercises && currentPE && (
                   <EquipmentSwapDialog
                     currentExercise={exerciseMap.get(currentPE.exerciseId) || currentExercise}
@@ -2839,12 +2809,72 @@ export default function Workout() {
                     }}
                   />
                 )}
-                {currentPE && currentExercise && (
-                  <DomingCheckButton
+                {/* Secondary tools live behind one labeled overflow menu so the
+                    header stays calm; every tool remains one tap away. The menu
+                    is non-modal so dialogs opened from onSelect aren't dismissed
+                    by Radix focus restoration. */}
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      title="More tools"
+                      data-testid="button-exercise-overflow"
+                    >
+                      <Ic n="more" sz={16} />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        if (workoutLogId && todayWorkout) {
+                          setLocation(`/video-coach?guided=1&workoutLogId=${workoutLogId}&programWorkoutId=${todayWorkout.id}&exercise=${encodeURIComponent(currentExercise.name)}`);
+                        } else {
+                          setLocation(`/video-coach?exercise=${encodeURIComponent(currentExercise.name)}`);
+                        }
+                      }}
+                      data-testid="button-video-coach"
+                    >
+                      <Ic n="activity" sz={14} sx={{ marginRight: 8 }} />
+                      Guided video coaching
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => setGuideOpen(true)}
+                      data-testid={`button-guide-${currentExercise.id}`}
+                    >
+                      <Ic n="menu" sz={14} sx={{ marginRight: 8 }} />
+                      Exercise guide
+                    </DropdownMenuItem>
+                    {domingEligible && (
+                      <DropdownMenuItem
+                        onSelect={() => setDomingOpen(true)}
+                        data-testid={`button-doming-check-${currentExercise.id}`}
+                      >
+                        <Ic n="person" sz={14} sx={{ marginRight: 8 }} />
+                        Doming / sinking check
+                      </DropdownMenuItem>
+                    )}
+                    {/* Task #402 — Mid-session pain report shortcut. Opens the
+                        structured triage flow so the athlete doesn't have to
+                        leave their session blind. */}
+                    <DropdownMenuItem
+                      onSelect={() => setLocation("/pain-report")}
+                      data-testid="button-report-pain-mid-set"
+                    >
+                      <Ic n="alert-triangle" sz={14} sx={{ marginRight: 8 }} />
+                      Report pain
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <ExerciseGuideDialog exercise={currentExercise} open={guideOpen} onOpenChange={setGuideOpen} />
+                {currentPE && domingEligible && (
+                  <DomingCheckDialog
                     exerciseId={currentExercise.id}
                     exerciseName={currentExercise.name}
-                    muscleGroup={currentExercise.muscleGroup}
                     workoutLogId={workoutLogId}
+                    open={domingOpen}
+                    onOpenChange={setDomingOpen}
                     onRegress={(replacementExerciseId) => {
                       swapMutation.mutate({
                         programExerciseId: currentPE.id,
@@ -2855,19 +2885,6 @@ export default function Workout() {
                     }}
                   />
                 )}
-                <ExerciseGuideDialog exercise={currentExercise} />
-                {/* Task #402 — Mid-session pain report shortcut. Opens
-                    the structured triage flow so the athlete doesn't
-                    have to leave their session blind. */}
-                <Button
-                  variant="outline" size="sm"
-                  className="hover-elevate active-elevate-2"
-                  onClick={() => setLocation("/pain-report")}
-                  data-testid="button-report-pain-mid-set"
-                  title="Report pain"
-                >
-                  <Ic n="alert-triangle" sz={14} />
-                </Button>
               </div>
             </div>
 
@@ -2883,73 +2900,36 @@ export default function Workout() {
             // visual signal matches the badge the athlete sees elsewhere.
             const pColor = workoutPathwayDef.color;
             return (
-              <div
-                data-testid="banner-pathway-warning"
+              <SessionBanner
+                accent={pColor}
+                testid="banner-pathway-warning"
                 className="mx-4 mt-2"
-                style={{
-                  background: tint(pColor, 8),
-                  border: `1px solid ${tint(pColor, 35)}`,
-                  borderLeft: `3px solid ${pColor}`,
-                  borderRadius: 10,
-                  padding: "10px 12px",
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: 10,
-                }}
+                icon="alert-triangle"
+                title={<span data-testid="text-pathway-warning-title">Caution · {workoutPathwayDef.label}</span>}
               >
-                <div style={{
-                  width: 22, height: 22, borderRadius: 6,
-                  background: tint(pColor, 22), color: pColor,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  flexShrink: 0,
-                }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-                    <line x1="12" y1="9" x2="12" y2="13" />
-                    <line x1="12" y1="17" x2="12.01" y2="17" />
-                  </svg>
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    data-testid="text-pathway-warning-title"
-                    style={{
-                      fontSize: 10, fontWeight: 800, color: pColor,
-                      letterSpacing: 1.4, textTransform: "uppercase",
-                      fontFamily: "var(--font-sans)", marginBottom: 2,
-                    }}
-                  >
-                    Caution · {workoutPathwayDef.label}
-                  </div>
-                  <div
-                    data-testid="text-pathway-warning-body"
-                    style={{
-                      fontSize: 12, color: C.t2, lineHeight: 1.45,
-                      fontFamily: "var(--font-sans)",
-                    }}
-                  >
-                    This movement involves <span style={{ color: C.t1, fontWeight: 600 }}>{conflict}</span>, which is flagged for your pathway. If anything feels off, stop and pick a safer alternative.
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSwapOpen(true)}
-                    data-testid="button-find-safer-alternative"
-                    style={{
-                      marginTop: 8,
-                      background: pColor, color: "#000",
-                      border: "none", borderRadius: 7,
-                      padding: "6px 11px",
-                      fontSize: 10, fontWeight: 800,
-                      letterSpacing: 1.2, textTransform: "uppercase",
-                      cursor: "pointer",
-                      fontFamily: "var(--font-sans)",
-                      display: "inline-flex", alignItems: "center", gap: 5,
-                    }}
-                  >
-                    <Ic n="refresh" sz={11} />
-                    Find a safer alternative
-                  </button>
-                </div>
-              </div>
+                <span data-testid="text-pathway-warning-body" style={{ display: "block" }}>
+                  This movement involves <span style={{ color: C.t1, fontWeight: 600 }}>{conflict}</span>, which is flagged for your pathway. If anything feels off, stop and pick a safer alternative.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSwapOpen(true)}
+                  data-testid="button-find-safer-alternative"
+                  style={{
+                    marginTop: 8,
+                    background: "transparent", color: pColor,
+                    border: `1px solid ${tint(pColor, 45)}`,
+                    padding: "5px 10px",
+                    fontSize: 10, fontWeight: 700,
+                    letterSpacing: 1.2, textTransform: "uppercase",
+                    cursor: "pointer",
+                    fontFamily: "var(--font-sans)",
+                    display: "inline-flex", alignItems: "center", gap: 5,
+                  }}
+                >
+                  <Ic n="refresh" sz={11} col={pColor} />
+                  Find a safer alternative
+                </button>
+              </SessionBanner>
             );
           })()}
 
@@ -3114,9 +3094,9 @@ export default function Workout() {
                         <div className="flex gap-2">
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
-                            className="flex-1 h-7 text-xs"
+                            className="flex-1 h-7 text-xs text-muted-foreground"
                             disabled={!sameWeightAvail}
                             onClick={() => handleCopySame(currentPE, si, "weight")}
                             data-testid={`button-same-weight-${currentPE.id}-${si}`}
@@ -3125,9 +3105,9 @@ export default function Workout() {
                           </Button>
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
-                            className="flex-1 h-7 text-xs"
+                            className="flex-1 h-7 text-xs text-muted-foreground"
                             disabled={!sameRepsAvail}
                             onClick={() => handleCopySame(currentPE, si, "reps")}
                             data-testid={`button-same-reps-${currentPE.id}-${si}`}
@@ -3215,7 +3195,7 @@ export default function Workout() {
             {!allCurrentDone && (
               <Button
                 variant="secondary"
-                className="w-full h-11 rounded-xl font-bold text-sm"
+                className="w-full h-11 rounded-md font-bold text-sm"
                 onClick={() => handleLogAllSets(currentPE)}
                 disabled={saveSetMutation.isPending}
                 data-testid="button-log-all-sets"
@@ -3267,10 +3247,10 @@ export default function Workout() {
                 data-testid="card-next-exercise-preview"
               >
                 <div style={{
-                  width: 32, height: 32, background: tint(C.volt, 8), border: `1px solid ${tint(C.volt, 16)}`,
+                  width: 32, height: 32, background: tint(C.t3, 8), border: `1px solid ${C.seam}`,
                   display: "flex", alignItems: "center", justifyContent: "center",
                 }}>
-                  <Ic n="trophy" sz={16} col={C.volt} />
+                  <Ic n="trophy" sz={16} col={C.t3} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <Label>Up Next</Label>
@@ -3574,20 +3554,28 @@ interface DomingFlagResponse {
   regression: { id: number | null; name: string; rationale: string } | null;
 }
 
-function DomingCheckButton({
-  exerciseId, exerciseName, muscleGroup, workoutLogId, onRegress,
-}: {
-  exerciseId: number;
-  exerciseName: string;
-  muscleGroup: string | null;
-  workoutLogId: number | null;
-  onRegress: (replacementExerciseId: number) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const { toast } = useToast();
+/** Gate for the doming self-check tool: postpartum pathway enabled AND the
+    current exercise is a doming-prompt candidate. Extracted from the old
+    DomingCheckButton so the overflow menu can decide whether to show the
+    entry while the dialog itself stays controlled by the parent. */
+function useDomingCheckEligible(exerciseName: string, muscleGroup: string | null) {
   const { data: gate } = useQuery<{ enabled: boolean; pathway: string | null }>({
     queryKey: ["/api/postpartum/doming-candidates"],
   });
+  return !!gate?.enabled && isDomingPromptCandidate(exerciseName, muscleGroup ?? null);
+}
+
+function DomingCheckDialog({
+  exerciseId, exerciseName, workoutLogId, onRegress, open, onOpenChange,
+}: {
+  exerciseId: number;
+  exerciseName: string;
+  workoutLogId: number | null;
+  onRegress: (replacementExerciseId: number) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { toast } = useToast();
   const flagMutation = useMutation<DomingFlagResponse>({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/postpartum/doming-flag", {
@@ -3599,7 +3587,7 @@ function DomingCheckButton({
     },
     onSuccess: (data) => {
       const reg = data.regression;
-      setOpen(false);
+      onOpenChange(false);
       if (reg && reg.id) {
         onRegress(reg.id);
         toast({
@@ -3624,22 +3612,8 @@ function DomingCheckButton({
     },
   });
 
-  if (!gate?.enabled) return null;
-  if (!isDomingPromptCandidate(exerciseName, muscleGroup ?? null)) return null;
-
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          title="Doming / sinking check"
-          data-testid={`button-doming-check-${exerciseId}`}
-        >
-          <Ic n="activity" sz={16} col={C.amber} />
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="dialog-doming-check">
         <DialogHeader>
           <DialogTitle>Doming or sinking?</DialogTitle>
@@ -3656,7 +3630,7 @@ function DomingCheckButton({
           <Button
             variant="outline"
             className="flex-1"
-            onClick={() => setOpen(false)}
+            onClick={() => onOpenChange(false)}
             data-testid="button-doming-no"
           >
             No, I'm flat
@@ -3675,21 +3649,20 @@ function DomingCheckButton({
   );
 }
 
-function ExerciseGuideDialog({ exercise }: { exercise: Exercise }) {
-  const [open, setOpen] = useState(false);
-
+function ExerciseGuideDialog({
+  exercise, open, onOpenChange,
+}: {
+  exercise: Exercise;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { data: gifData, isLoading: gifLoading } = useQuery<{ gifUrl: string | null }>({
     queryKey: ["/api/exercises", exercise.id, "gif"],
     enabled: open,
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" data-testid={`button-guide-${exercise.id}`}>
-          <Ic n="activity" sz={16} />
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{exercise.name}</DialogTitle>
@@ -4081,14 +4054,14 @@ function WorkoutChatBar({
     return createPortal(
       <button
         onClick={() => onOpenChange(true)}
-        className="fixed inset-x-0 mx-auto z-50 hover-elevate active-elevate-2 text-left"
+        className="fixed inset-x-0 mx-auto z-50 hover-elevate active-elevate-2 text-left glass-chrome"
         style={{
           // Sit just above the iOS home indicator with a small breathing gap
           // (CHAT_PILL_BOTTOM_GAP_PX). Keeping the offset tight removes the
           // dead band that previously made the pill look "floating high".
           bottom: CHAT_PILL_OFFSET_BOTTOM_CSS,
           width: "calc(100% - 2rem)", maxWidth: "28rem",
-          background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
+          border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`,
           padding: "10px 14px", display: "flex", alignItems: "center", gap: 12,
         }}
         data-testid="button-open-chat"
