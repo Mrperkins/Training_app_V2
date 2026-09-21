@@ -2923,7 +2923,17 @@ export async function registerRoutes(
   app.patch("/api/user-programs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateUserProgramSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const updated = await storage.updateUserProgram(Number(String(req.params.id)), parsed.data);
+
+    const id = Number(String(req.params.id));
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+    const userId = getUserId(req);
+    const userProgram = await storage.getUserProgram(id);
+    if (!userProgram) return res.status(404).json({ message: "User program not found" });
+    if (!userProgram.userId || userProgram.userId !== userId) {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+
+    const updated = await storage.updateUserProgram(id, parsed.data);
     res.json(updated);
   });
 
@@ -5154,13 +5164,18 @@ export async function registerRoutes(
     const parsed = insertSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
+    const workoutLogId = Number(parsed.data.workoutLogId);
+    if (!Number.isFinite(workoutLogId)) return res.status(400).json({ message: "Invalid workout log id" });
+    const workoutAccess = await authorizeWorkoutLogAccess(req, res, workoutLogId);
+    if (!workoutAccess) return;
+    const ownerId = workoutAccess.ownerId;
 
     // Task #279 — Server-side weeks 0-6 deep-TrA core block enforcement.
     // Refuse to record a set for any locked exercise (core / loaded compound
     // not on the allow-list) while the postpartum athlete is in the
     // protected window. The dashboard / workout UI already hide these but
     // we cannot trust the client; this is the authoritative gate.
-    const profile = await storage.getUserProfile(userId);
+    const profile = await storage.getUserProfile(ownerId);
     if (profile?.pathway === "postpartum") {
       const weeksPp = weeksPostpartum(profile.postpartumStartDate ?? null);
       if (weeksPp != null && weeksPp <= 6 && parsed.data.exerciseId) {
@@ -5181,7 +5196,7 @@ export async function registerRoutes(
     // approved progression override, mark the override applied — this is the
     // moment the new target actually takes effect in the client's program.
     if (parsed.data.completed && parsed.data.programExerciseId) {
-      const ov = await storage.findApprovedOverrideForSetLog(userId, parsed.data.programExerciseId);
+      const ov = await storage.findApprovedOverrideForSetLog(ownerId, parsed.data.programExerciseId);
       if (ov) await storage.markSuggestionApplied(ov.id);
     }
     res.json(created);
@@ -5190,7 +5205,15 @@ export async function registerRoutes(
   app.patch("/api/set-logs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const updated = await storage.updateSetLog(Number(String(req.params.id)), parsed.data);
+
+    const id = Number(String(req.params.id));
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+    const existing = await storage.getSetLog(id);
+    if (!existing) return res.status(404).json({ message: "Set log not found" });
+    const workoutAccess = await authorizeWorkoutLogAccess(req, res, existing.workoutLogId);
+    if (!workoutAccess) return;
+
+    const updated = await storage.updateSetLog(id, parsed.data);
 
     // Wire tempoTutCalculator: when a set is completed, compute target TUT
     // for the logged rep count using a default hypertrophy tempo (3-1-1-0).
@@ -5674,7 +5697,8 @@ export async function registerRoutes(
   });
 
   app.delete("/api/body-composition/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteBodyComposition(Number(String(req.params.id)));
+    const userId = getUserId(req);
+    await storage.deleteBodyComposition(Number(String(req.params.id)), userId);
     res.json({ success: true });
   });
 
@@ -5710,7 +5734,8 @@ export async function registerRoutes(
   });
 
   app.delete("/api/daily-check-ins/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteDailyCheckIn(Number(String(req.params.id)));
+    const userId = getUserId(req);
+    await storage.deleteDailyCheckIn(Number(String(req.params.id)), userId);
     res.json({ success: true });
   });
 
@@ -8102,7 +8127,8 @@ export async function registerRoutes(
   });
 
   app.delete("/api/progress-photos/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteProgressPhoto(Number(String(req.params.id)));
+    const userId = getUserId(req);
+    await storage.deleteProgressPhoto(Number(String(req.params.id)), userId);
     res.json({ ok: true });
   });
 
@@ -8699,7 +8725,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
   });
 
   app.delete("/api/nutrition-logs/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteNutritionLog(Number(String(req.params.id)));
+    const userId = getUserId(req);
+    await storage.deleteNutritionLog(Number(String(req.params.id)), userId);
     res.json({ success: true });
   });
 

@@ -849,11 +849,34 @@ function AppLayout() {
     staleTime: 10 * 60 * 1000,
   });
 
+  const { data: athleteProfile, isLoading: athleteProfileLoading } = useQuery<{ onboardingCompleted?: boolean } | null>({
+    queryKey: ["/api/profile"],
+    enabled: !!user && roleData?.role === "athlete",
+    staleTime: 60 * 1000,
+  });
+
   // Read the affiliate launch feature flag once at the layout level. When
   // the flag is OFF, every public-facing affiliate surface (marketing
   // page, dashboard route) is hidden behind a 404. The /affiliate/admin
   // route stays accessible regardless so ops can still operate the
   // program before launch.
+  // Resume a coach-invite deep link after authentication. The legacy invite
+  // button used /api/login, which exists only in development; production auth
+  // now enters through /login-choice and keeps the invite path locally until
+  // the authenticated role has resolved (including first-login role picking).
+  useEffect(() => {
+    if (!user || roleLoading) return;
+    if (
+      location === "/login-choice" &&
+      new URLSearchParams(window.location.search).get("pick") === "role"
+    ) return;
+    let returnTo: string | null = null;
+    try { returnTo = localStorage.getItem("aithos_return_to"); } catch {}
+    if (!returnTo || !returnTo.startsWith("/join/")) return;
+    try { localStorage.removeItem("aithos_return_to"); } catch {}
+    window.location.href = returnTo;
+  }, [user, roleLoading, location]);
+
   const { data: affFlag, isSuccess: affFlagLoaded } = useQuery<{ enabled: boolean }>({
     queryKey: ["/api/affiliate/feature-flag"],
     staleTime: 60 * 1000,
@@ -897,6 +920,17 @@ function AppLayout() {
 
   const isCoach = roleData?.role === "coach";
   const isAffiliateOnly = roleData?.role === "affiliate";
+
+  // Coach onboarding is enforced inside CoachAppShell. Mirror that behavior
+  // for athletes so a brand-new account cannot land on the designed home with
+  // an incomplete profile/program context. Invite deep links remain reachable
+  // so an athlete can join a coach first, then continue directly into setup.
+  if (!isCoach && !isAffiliateOnly) {
+    if (athleteProfileLoading) return <LoadingScreen />;
+    if (!athleteProfile?.onboardingCompleted && location !== "/profile" && !location.startsWith("/join/")) {
+      return <Redirect to="/profile" />;
+    }
+  }
 
   if (isCoach) return <CoachAppShell user={user} />;
   return <ClientAppShell user={user} affiliateOnly={isAffiliateOnly} />;
