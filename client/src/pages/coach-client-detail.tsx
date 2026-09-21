@@ -5526,7 +5526,7 @@ function ClientReadinessCard({ clientId }: { clientId: string }) {
         title: "Deload routed to approvals",
         description: `${r?.suggestionsCreated ?? 0} per-exercise reductions queued for your approval.`,
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression-suggestions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       queryClient.invalidateQueries({ queryKey: ["/api/coach/alerts"] });
     },
     onError: (e: any) => toast({ title: "Could not route deload", description: e?.message ?? "Try again.", variant: "destructive" }),
