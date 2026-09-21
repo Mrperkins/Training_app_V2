@@ -91,3 +91,20 @@ test("generic user-program updates are owner-scoped", () => {
   assert.ok(handler.includes("userProgram.userId !== userId"), "route must reject cross-user mutation");
   assert.ok(handler.includes('res.status(403)'), "route must fail closed for non-owner");
 });
+
+test("set writes inherit parent workout ownership", () => {
+  const postMarker = 'app.post("/api/set-logs"';
+  const patchMarker = 'app.patch("/api/set-logs/:id"';
+  const postStart = routes.indexOf(postMarker);
+  const patchStart = routes.indexOf(patchMarker);
+  assert.ok(postStart >= 0 && patchStart > postStart, "missing set-log write routes");
+
+  const postHandler = routes.slice(postStart, patchStart);
+  assert.ok(postHandler.includes("authorizeWorkoutLogAccess(req, res, workoutLogId)"));
+  assert.ok(postHandler.includes("const ownerId = workoutAccess.ownerId"));
+  assert.ok(postHandler.includes("storage.getUserProfile(ownerId)"));
+
+  const patchHandler = routes.slice(patchStart, patchStart + 2200);
+  assert.ok(patchHandler.includes("storage.getSetLog(id)"), "patch must resolve the parent set");
+  assert.ok(patchHandler.includes("authorizeWorkoutLogAccess(req, res, existing.workoutLogId)"));
+});
