@@ -5697,7 +5697,8 @@ export async function registerRoutes(
   });
 
   app.delete("/api/body-composition/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteBodyComposition(Number(String(req.params.id)));
+    const userId = getUserId(req);
+    await storage.deleteBodyComposition(Number(String(req.params.id)), userId);
     res.json({ success: true });
   });
 
@@ -5733,7 +5734,8 @@ export async function registerRoutes(
   });
 
   app.delete("/api/daily-check-ins/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteDailyCheckIn(Number(String(req.params.id)));
+    const userId = getUserId(req);
+    await storage.deleteDailyCheckIn(Number(String(req.params.id)), userId);
     res.json({ success: true });
   });
 
@@ -8125,7 +8127,8 @@ export async function registerRoutes(
   });
 
   app.delete("/api/progress-photos/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteProgressPhoto(Number(String(req.params.id)));
+    const userId = getUserId(req);
+    await storage.deleteProgressPhoto(Number(String(req.params.id)), userId);
     res.json({ ok: true });
   });
 
@@ -8722,7 +8725,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
   });
 
   app.delete("/api/nutrition-logs/:id", isAuthenticated, async (req, res) => {
-    await storage.deleteNutritionLog(Number(String(req.params.id)));
+    const userId = getUserId(req);
+    await storage.deleteNutritionLog(Number(String(req.params.id)), userId);
     res.json({ success: true });
   });
 
