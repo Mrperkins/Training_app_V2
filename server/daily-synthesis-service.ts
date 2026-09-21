@@ -2,16 +2,15 @@
 // runs the pure `synthesize()` fusion, then persists the result.
 //
 // This is the I/O wrapper around `shared/daily-synthesis.ts`. It deliberately
-// reuses the SAME engines the rest of the app uses (readiness, energy
-// availability, pain triage output, sleep score, cycle phase, circadian) so
-// the synthesis can never disagree with the individual cards — it's the same
-// numbers, fused. Idempotent: one row per (user, local date), upserted.
+// reuses the same unified user context and downstream engines as the rest of
+// the app so readiness, sleep, cycle, pain, recovery, and training decisions
+// cannot drift into separate feature islands. Idempotent: one row per
+// (user, local date), upserted.
 
 import { storage } from "./storage";
 import { db } from "./db";
-import { computeReadinessForUser } from "./readiness-engine";
+import { buildUserContext } from "./user-context";
 import { labelForLocation } from "./pain-triage";
-import { computeCyclePhase } from "@shared/cycle-phase";
 import {
   synthesize,
   type DailySynthesis,
@@ -37,28 +36,26 @@ const PAIN_SEVERITY_RANK: Record<PainOutcome, number> = {
 
 /**
  * Gather all signals for the user, fuse them, and upsert today's synthesis row.
- * Best-effort on every signal — a failure in any one engine degrades that
- * signal to null rather than blocking the whole synthesis.
+ * Best-effort on secondary signals — a failure in any one optional domain
+ * degrades that signal to null rather than blocking the whole synthesis.
+ *
+ * The unified UserContext is the canonical source for profile, readiness,
+ * sleep, cycle, check-in/circadian state, and forced-deload state. This keeps
+ * the synthesis aligned with progression, coach alerts, and AI prompt builders.
  */
 export async function computeDailySynthesisForUser(
   userId: string,
   today: Date = new Date(),
 ): Promise<DailySynthesis> {
   const date = localDateKey(today);
-  const profile = await storage.getUserProfile(userId);
+  const ctx = await buildUserContext(userId, { asOf: today });
+  const profile = ctx.profile;
 
-  // ── Readiness (HRV × ACWR) ────────────────────────────────────────────
-  let readinessVerdict: DailySynthesisSignals["readinessVerdict"] = "unknown";
-  let readinessReasons: string[] = [];
-  let acwr: number | null = null;
-  try {
-    const r = await computeReadinessForUser(userId, today);
-    readinessVerdict = r.verdict;
-    readinessReasons = r.reasons;
-    acwr = r.acwr;
-  } catch (err) {
-    console.error("[synthesis] readiness failed for", userId, err);
-  }
+  // ── Readiness (canonical unified-context result) ───────────────────────
+  const readinessVerdict: DailySynthesisSignals["readinessVerdict"] =
+    ctx.readiness?.verdict ?? "unknown";
+  const readinessReasons: string[] = ctx.readiness?.reasons ?? [];
+  const acwr: number | null = ctx.readiness?.acwr ?? null;
 
   // ── Energy availability (latest persisted snapshot) ───────────────────
   let eaTier: EATier | null = null;
@@ -72,6 +69,9 @@ export async function computeDailySynthesisForUser(
   }
 
   // ── Active pain (most severe outcome wins) ────────────────────────────
+  // Keep the full active-report query here because UserContext intentionally
+  // bounds recentPainReports to a lookback window, while an older unresolved
+  // pain report may still need to affect today's synthesis.
   let painOutcome: PainOutcome | null = null;
   let painLocationLabel: string | null = null;
   let painAlternativeModalities: string[] = [];
@@ -89,50 +89,20 @@ export async function computeDailySynthesisForUser(
     console.error("[synthesis] pain reports failed for", userId, err);
   }
 
-  // ── Sleep (latest composite score) ────────────────────────────────────
-  let sleepScore: number | null = null;
-  try {
-    const latest = await storage.getLatestSleepLog(userId);
-    if (latest && latest.score != null) sleepScore = latest.score;
-  } catch (err) {
-    console.error("[synthesis] sleep failed for", userId, err);
-  }
+  // ── Sleep / cycle / circadian from canonical UserContext ──────────────
+  const sleepScore: number | null = ctx.latestSleepLog?.score ?? null;
+  const cyclePhase: DailySynthesisSignals["cyclePhase"] = ctx.cyclePhase;
 
-  // ── Cycle phase (only when opted in) ──────────────────────────────────
-  let cyclePhase: DailySynthesisSignals["cyclePhase"] = null;
-  try {
-    if (profile?.cycleTrackingOptIn && profile.sex !== "male") {
-      const log = await storage.getLatestMenstrualCycleLog(userId);
-      const periodStartDate = log?.periodStartDate ?? log?.logDate ?? null;
-      if (periodStartDate) {
-        const res = computeCyclePhase({
-          periodStartDate,
-          cycleLengthDays: log?.cycleLengthDays ?? null,
-          today,
-        });
-        cyclePhase = res.phase;
-      }
-    }
-  } catch (err) {
-    console.error("[synthesis] cycle phase failed for", userId, err);
-  }
-
-  // ── Circadian severity (recorded on the latest daily check-in) ────────
   let circadianSeverity: CircadianSeverity | null = null;
-  try {
-    const latestCheckIn = await storage.getLatestCheckIn(userId);
-    const sev = latestCheckIn?.circadianSeverity;
-    if (sev === "none" || sev === "mild" || sev === "severe") circadianSeverity = sev;
-  } catch (err) {
-    console.error("[synthesis] circadian failed for", userId, err);
-  }
+  const sev = ctx.latestCheckIn?.circadianSeverity;
+  if (sev === "none" || sev === "mild" || sev === "severe") circadianSeverity = sev;
 
-  // ── Forced-deload window ──────────────────────────────────────────────
-  const forcedDeloadActive = !!(
-    profile?.forcedDeloadUntil && new Date(profile.forcedDeloadUntil).getTime() >= today.getTime()
-  );
+  // ── Forced-deload window from canonical UserContext ───────────────────
+  const forcedDeloadActive = ctx.inForcedDeload;
 
   // ── Days since last completed workout ─────────────────────────────────
+  // Preserve the unbounded lookup so long lapses (> UserContext's normal
+  // workload window) still produce an accurate days-since-last-workout value.
   let daysSinceLastWorkout: number | null = null;
   try {
     const logs = await storage.getAllWorkoutLogs(userId);
