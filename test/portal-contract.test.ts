@@ -81,3 +81,13 @@ test("coach invite survives production authentication", () => {
     assert.ok(routes.includes(endpoint), `missing invite/assignment server route ${endpoint}`);
   }
 });
+
+test("generic user-program updates are owner-scoped", () => {
+  const marker = 'app.patch("/api/user-programs/:id"';
+  const start = routes.indexOf(marker);
+  assert.ok(start >= 0, "missing user-program update route");
+  const handler = routes.slice(start, start + 1800);
+  assert.ok(handler.includes("storage.getUserProgram(id)"), "route must load authoritative owner");
+  assert.ok(handler.includes("userProgram.userId !== userId"), "route must reject cross-user mutation");
+  assert.ok(handler.includes('res.status(403)'), "route must fail closed for non-owner");
+});
