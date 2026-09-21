@@ -1,0 +1,65 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (path: string) => readFileSync(resolve(root, path), "utf8");
+
+const app = read("client/src/App.tsx");
+const login = read("client/src/pages/login-choice.tsx");
+const portal = read("client/src/lib/portal.ts");
+const coachDetail = read("client/src/pages/coach-client-detail.tsx");
+const routes = read("server/routes.ts");
+const authRoutes = read("server/replit_integrations/auth/routes.ts");
+
+test("athlete and coach shells have their launch-critical routes", () => {
+  for (const path of [
+    'path="/"',
+    'path="/workout"',
+    'path="/coach"',
+    'path="/coach/roster"',
+    'path="/coach/client/:clientId"',
+    'path="/coach/onboarding"',
+  ]) {
+    assert.ok(app.includes(path), `missing client route ${path}`);
+  }
+  assert.ok(app.includes('roleData?.role === "coach"'), "top-level shell must select coach portal from persisted role");
+});
+
+test("client login and portal endpoints are registered server-side", () => {
+  assert.ok(login.includes('"/api/auth/register"'));
+  assert.ok(login.includes('"/api/auth/login"'));
+  assert.ok(login.includes('"/api/post-login"'));
+  assert.ok(login.includes('"/api/auth/pick-role?role=athlete"'));
+  assert.ok(login.includes('"/api/auth/pick-role?role=coach"'));
+  assert.ok(portal.includes('"/api/me/portal"'));
+
+  for (const endpoint of ["/api/auth/register", "/api/auth/login"]) {
+    assert.ok(authRoutes.includes(endpoint), `missing auth server route ${endpoint}`);
+  }
+  for (const endpoint of [
+    "/api/post-login",
+    "/api/auth/pick-role",
+    "/api/me/portal",
+    "/api/me/role",
+    "/api/coach/profile",
+    "/api/coach/clients",
+    "/api/active-program",
+    "/api/user-programs",
+  ]) {
+    assert.ok(routes.includes(endpoint), `missing core server route ${endpoint}`);
+  }
+});
+
+test("coach deload action refreshes the actual progression approvals cache", () => {
+  assert.ok(
+    coachDetail.includes('queryKey: ["/api/coach/progression/suggestions"]'),
+    "coach detail should invalidate progression/suggestions after routing a deload",
+  );
+  assert.ok(
+    !coachDetail.includes('queryKey: ["/api/coach/progression-suggestions"]'),
+    "legacy hyphenated progression-suggestions cache key must not return",
+  );
+});
