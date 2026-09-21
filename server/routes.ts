@@ -2923,7 +2923,17 @@ export async function registerRoutes(
   app.patch("/api/user-programs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateUserProgramSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-    const updated = await storage.updateUserProgram(Number(String(req.params.id)), parsed.data);
+
+    const id = Number(String(req.params.id));
+    if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
+    const userId = getUserId(req);
+    const userProgram = await storage.getUserProgram(id);
+    if (!userProgram) return res.status(404).json({ message: "User program not found" });
+    if (!userProgram.userId || userProgram.userId !== userId) {
+      return res.status(403).json({ message: "Forbidden" });
+    }
+
+    const updated = await storage.updateUserProgram(id, parsed.data);
     res.json(updated);
   });
 
