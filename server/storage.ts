@@ -237,13 +237,13 @@ export interface IStorage {
 
   getBodyCompositionEntries(userId: string): Promise<BodyComposition[]>;
   createBodyComposition(entry: InsertBodyComposition): Promise<BodyComposition>;
-  deleteBodyComposition(id: number): Promise<void>;
+  deleteBodyComposition(id: number, userId: string): Promise<void>;
 
   getDailyCheckIns(userId: string): Promise<DailyCheckIn[]>;
   getRecentCheckIns(userId: string, days: number): Promise<DailyCheckIn[]>;
   getLatestCheckIn(userId: string): Promise<DailyCheckIn | undefined>;
   createDailyCheckIn(entry: InsertDailyCheckIn): Promise<DailyCheckIn>;
-  deleteDailyCheckIn(id: number): Promise<void>;
+  deleteDailyCheckIn(id: number, userId: string): Promise<void>;
 
   // Task #371 — Recovery Hub
   getRecoveryToolInventory(userId: string): Promise<RecoveryToolInventory | undefined>;
@@ -295,7 +295,7 @@ export interface IStorage {
   getProgressPhoto(id: number): Promise<ProgressPhoto | undefined>;
   createProgressPhoto(data: InsertProgressPhoto): Promise<ProgressPhoto>;
   updateProgressPhoto(id: number, data: Partial<ProgressPhoto>): Promise<ProgressPhoto>;
-  deleteProgressPhoto(id: number): Promise<void>;
+  deleteProgressPhoto(id: number, userId: string): Promise<void>;
 
   getRecompSnapshots(userId: string): Promise<RecompSnapshot[]>;
   createRecompSnapshot(data: InsertRecompSnapshot): Promise<RecompSnapshot>;
@@ -322,7 +322,7 @@ export interface IStorage {
   getRehabProtocolHistory(userId: string, limit?: number): Promise<UserRehabProtocol[]>;
   updateRehabProtocol(userId: string, id: number, patch: Partial<UserRehabProtocol>): Promise<UserRehabProtocol | undefined>;
   createNutritionLog(data: InsertNutritionLog): Promise<NutritionLog>;
-  deleteNutritionLog(id: number): Promise<void>;
+  deleteNutritionLog(id: number, userId: string): Promise<void>;
   getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]>;
 
   // Task #419 — Commitment Contract Staking
@@ -1373,8 +1373,8 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async deleteBodyComposition(id: number): Promise<void> {
-    await db.delete(bodyComposition).where(eq(bodyComposition.id, id));
+  async deleteBodyComposition(id: number, userId: string): Promise<void> {
+    await db.delete(bodyComposition).where(and(eq(bodyComposition.id, id), eq(bodyComposition.userId, userId)));
   }
 
   async getDailyCheckIns(userId: string): Promise<DailyCheckIn[]> {
@@ -1503,8 +1503,8 @@ export class DatabaseStorage implements IStorage {
     ));
   }
 
-  async deleteDailyCheckIn(id: number): Promise<void> {
-    await db.delete(dailyCheckIns).where(eq(dailyCheckIns.id, id));
+  async deleteDailyCheckIn(id: number, userId: string): Promise<void> {
+    await db.delete(dailyCheckIns).where(and(eq(dailyCheckIns.id, id), eq(dailyCheckIns.userId, userId)));
   }
 
   async getCardioProfile(userId: string): Promise<CardioProfile | undefined> {
@@ -1815,8 +1815,8 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async deleteProgressPhoto(id: number): Promise<void> {
-    await db.delete(progressPhotos).where(eq(progressPhotos.id, id));
+  async deleteProgressPhoto(id: number, userId: string): Promise<void> {
+    await db.delete(progressPhotos).where(and(eq(progressPhotos.id, id), eq(progressPhotos.userId, userId)));
   }
 
   async getRecompSnapshots(userId: string): Promise<RecompSnapshot[]> {
@@ -1841,8 +1841,8 @@ export class DatabaseStorage implements IStorage {
     return created;
   }
 
-  async deleteNutritionLog(id: number): Promise<void> {
-    await db.delete(nutritionLogs).where(eq(nutritionLogs.id, id));
+  async deleteNutritionLog(id: number, userId: string): Promise<void> {
+    await db.delete(nutritionLogs).where(and(eq(nutritionLogs.id, id), eq(nutritionLogs.userId, userId)));
   }
 
   async getNutritionLogsBetween(userId: string, startDate: string, endDate: string): Promise<NutritionLog[]> {
