@@ -854,6 +854,23 @@ function AppLayout() {
   // page, dashboard route) is hidden behind a 404. The /affiliate/admin
   // route stays accessible regardless so ops can still operate the
   // program before launch.
+  // Resume a coach-invite deep link after authentication. The legacy invite
+  // button used /api/login, which exists only in development; production auth
+  // now enters through /login-choice and keeps the invite path locally until
+  // the authenticated role has resolved (including first-login role picking).
+  useEffect(() => {
+    if (!user || roleLoading) return;
+    if (
+      location === "/login-choice" &&
+      new URLSearchParams(window.location.search).get("pick") === "role"
+    ) return;
+    let returnTo: string | null = null;
+    try { returnTo = localStorage.getItem("aithos_return_to"); } catch {}
+    if (!returnTo || !returnTo.startsWith("/join/")) return;
+    try { localStorage.removeItem("aithos_return_to"); } catch {}
+    window.location.href = returnTo;
+  }, [user, roleLoading, location]);
+
   const { data: affFlag, isSuccess: affFlagLoaded } = useQuery<{ enabled: boolean }>({
     queryKey: ["/api/affiliate/feature-flag"],
     staleTime: 60 * 1000,
