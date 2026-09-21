@@ -63,3 +63,21 @@ test("coach deload action refreshes the actual progression approvals cache", () 
     "legacy hyphenated progression-suggestions cache key must not return",
   );
 });
+
+test("coach invite survives production authentication", () => {
+  const join = read("client/src/pages/join-invite.tsx");
+  assert.ok(join.includes('localStorage.setItem("aithos_return_to", returnTo)'));
+  assert.ok(join.includes('window.location.href = "/login-choice"'));
+  assert.ok(!join.includes("/api/login?returnTo="), "production invite flow must not depend on dev-only /api/login");
+  assert.ok(app.includes('localStorage.getItem("aithos_return_to")'));
+  assert.ok(app.includes('returnTo.startsWith("/join/")'));
+
+  for (const endpoint of [
+    "/api/coach/invite",
+    "/api/coach/invite/:token",
+    "/api/coach/invite/:token/accept",
+    "/api/me/assignments",
+  ]) {
+    assert.ok(routes.includes(endpoint), `missing invite/assignment server route ${endpoint}`);
+  }
+});
