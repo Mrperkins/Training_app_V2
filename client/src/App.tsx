@@ -849,6 +849,12 @@ function AppLayout() {
     staleTime: 10 * 60 * 1000,
   });
 
+  const { data: athleteProfile, isLoading: athleteProfileLoading } = useQuery<{ onboardingCompleted?: boolean } | null>({
+    queryKey: ["/api/profile"],
+    enabled: !!user && roleData?.role === "athlete",
+    staleTime: 60 * 1000,
+  });
+
   // Read the affiliate launch feature flag once at the layout level. When
   // the flag is OFF, every public-facing affiliate surface (marketing
   // page, dashboard route) is hidden behind a 404. The /affiliate/admin
@@ -914,6 +920,17 @@ function AppLayout() {
 
   const isCoach = roleData?.role === "coach";
   const isAffiliateOnly = roleData?.role === "affiliate";
+
+  // Coach onboarding is enforced inside CoachAppShell. Mirror that behavior
+  // for athletes so a brand-new account cannot land on the designed home with
+  // an incomplete profile/program context. Invite deep links remain reachable
+  // so an athlete can join a coach first, then continue directly into setup.
+  if (!isCoach && !isAffiliateOnly) {
+    if (athleteProfileLoading) return <LoadingScreen />;
+    if (!athleteProfile?.onboardingCompleted && location !== "/profile" && !location.startsWith("/join/")) {
+      return <Redirect to="/profile" />;
+    }
+  }
 
   if (isCoach) return <CoachAppShell user={user} />;
   return <ClientAppShell user={user} affiliateOnly={isAffiliateOnly} />;
