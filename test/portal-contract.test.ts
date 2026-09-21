@@ -124,3 +124,10 @@ test("athlete-owned delete routes are scoped to the authenticated user", () => {
     assert.ok(handler.includes(`storage.${call}`) && handler.includes(", userId)"), `${route} must scope delete by userId`);
   }
 });
+
+test("new athletes are forced through onboarding before the app home", () => {
+  assert.ok(app.includes('queryKey: ["/api/profile"]'));
+  assert.ok(app.includes('athleteProfile?.onboardingCompleted'));
+  assert.ok(app.includes('return <Redirect to="/profile" />'));
+  assert.ok(app.includes('!location.startsWith("/join/")'), "coach invite deep links must remain reachable before onboarding");
+});
