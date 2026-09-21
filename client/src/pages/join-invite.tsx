@@ -176,7 +176,11 @@ export default function JoinInvite() {
           {!user ? (
             <button
               style={voltCta}
-              onClick={() => { window.location.href = `/api/login?returnTo=/join/${token}`; }}
+              onClick={() => {
+                const returnTo = `/join/${token}`;
+                try { localStorage.setItem("aithos_return_to", returnTo); } catch {}
+                window.location.href = "/login-choice";
+              }}
               data-testid="button-login-to-accept"
             >
               Sign In to Accept
