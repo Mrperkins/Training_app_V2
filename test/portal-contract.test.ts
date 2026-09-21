@@ -108,3 +108,19 @@ test("set writes inherit parent workout ownership", () => {
   assert.ok(patchHandler.includes("storage.getSetLog(id)"), "patch must resolve the parent set");
   assert.ok(patchHandler.includes("authorizeWorkoutLogAccess(req, res, existing.workoutLogId)"));
 });
+
+test("athlete-owned delete routes are scoped to the authenticated user", () => {
+  for (const [route, call] of [
+    ["/api/body-composition/:id", "deleteBodyComposition"],
+    ["/api/daily-check-ins/:id", "deleteDailyCheckIn"],
+    ["/api/progress-photos/:id", "deleteProgressPhoto"],
+    ["/api/nutrition-logs/:id", "deleteNutritionLog"],
+  ] as const) {
+    const marker = `app.delete("${route}"`;
+    const start = routes.indexOf(marker);
+    assert.ok(start >= 0, `missing delete route ${route}`);
+    const handler = routes.slice(start, start + 700);
+    assert.ok(handler.includes("const userId = getUserId(req)"), `${route} must resolve caller`);
+    assert.ok(handler.includes(`storage.${call}`) && handler.includes(", userId)"), `${route} must scope delete by userId`);
+  }
+});
