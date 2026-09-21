@@ -226,6 +226,7 @@ export interface IStorage {
   // undefined when there's nothing to resume.
   getInProgressWorkoutLog(userId: string): Promise<WorkoutLog | undefined>;
 
+  getSetLog(id: number): Promise<SetLog | undefined>;
   getSetLogs(workoutLogId: number): Promise<SetLog[]>;
   getAllSetLogs(userId: string): Promise<SetLog[]>;
   createSetLog(log: InsertSetLog): Promise<SetLog>;
@@ -1299,6 +1300,11 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(workoutLogs.startedAt))
       .limit(1);
     return rows[0];
+  }
+
+  async getSetLog(id: number): Promise<SetLog | undefined> {
+    const [row] = await db.select().from(setLogs).where(eq(setLogs.id, id));
+    return row;
   }
 
   async getSetLogs(workoutLogId: number): Promise<SetLog[]> {
