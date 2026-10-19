@@ -3,6 +3,7 @@
 // existing Stripe portal endpoint. The UI deliberately uses the standard
 // shadcn primitives (Card / Button / Input / Switch) so it inherits the
 // Aithos.Fit dark-only theme tokens without any per-page color work.
+import { SKINS } from "@/lib/skins";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -123,19 +124,25 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
             </SelectContent>
           </Select>
         </div>
-        <div className="sm:col-span-2">
+        <div>
+          <Label>Style</Label>
+          <Select value={(prefs as any).skinPreference ?? "atlas"} onValueChange={(v) => mutation.mutate({ skinPreference: v } as any)}>
+            <SelectTrigger data-testid="select-skin"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {SKINS.map((sk) => <SelectItem key={sk.id} value={sk.id}>{sk.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
           <Label>Theme</Label>
           <Select value={prefs.themePreference} onValueChange={(v) => mutation.mutate({ themePreference: v as "light" | "dark" | "system" })}>
             <SelectTrigger data-testid="select-theme"><SelectValue /></SelectTrigger>
             <SelectContent>
+              <SelectItem value="system">Match my device</SelectItem>
+              <SelectItem value="light">Light</SelectItem>
               <SelectItem value="dark">Dark</SelectItem>
-              <SelectItem value="light">Light (coming soon)</SelectItem>
-              <SelectItem value="system">Match system (coming soon)</SelectItem>
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground mt-2" data-testid="text-theme-note">
-            Aithos.Fit is dark-only today — your selection is saved and will apply when light mode ships.
-          </p>
         </div>
       </div>
     </SectionCard>

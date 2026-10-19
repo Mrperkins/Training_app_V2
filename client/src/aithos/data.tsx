@@ -98,10 +98,11 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   // ── Recovery metrics ──────────────────────────────────────────────
   const ctx = recovery?.context ?? {};
   const readiness: number | null = ctx.readiness ?? null;
-  const READ_LABEL: Record<string, string> = { high: "Primed", medium: "Steady", low: "Guarded" };
+  // Same words the team uses (readiness engine: green / caution / stop).
+  const READ_LABEL: Record<string, string> = { high: "Primed", medium: "Caution", low: "Recover" };
   const readinessLabel = readiness == null
     ? "—"
-    : (READ_LABEL[ctx.readinessLevel] ?? (readiness >= 70 ? "Primed" : readiness >= 45 ? "Steady" : "Guarded"));
+    : (READ_LABEL[ctx.readinessLevel] ?? (readiness >= 70 ? "Primed" : readiness >= 45 ? "Caution" : "Recover"));
   const bios: any[] = Array.isArray(biometrics) ? biometrics : [];
   const biosChrono = [...bios].sort((a, b) => String(a.recordedDate).localeCompare(String(b.recordedDate)));
   const hrvPoints = biosChrono.filter(b => b.hrvMs != null).slice(-14);
@@ -130,9 +131,19 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
       }
     : null;
   // completedThisWeek holds getDay() indexes (0 = Sunday). Re-order Mon→Sun.
-  const doneDays = new Set<number>(dashboard?.completedThisWeek ?? []);
-  const weekDone: boolean[] = [1, 2, 3, 4, 5, 6, 0].map(i => doneDays.has(i));
-  const sessionsThisWeek = weekDone.filter(Boolean).length;
+  // This week = Monday..Sunday containing today, from actual session dates
+  // (the server's completedThisWeek is a Sun–Sat bucket, which put
+  // yesterday's Sunday session at the END of the current Mon–Sun strip).
+  const monday = new Date(today); monday.setHours(0, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const weekDone: boolean[] = [false, false, false, false, false, false, false];
+  for (const w of (dashboard?.recentWorkouts ?? [])) {
+    if (!w?.completedAt) continue;
+    const d = new Date(w.completedAt);
+    const idx = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - monday.getTime()) / 86_400_000);
+    if (idx >= 0 && idx < 7) weekDone[idx] = true;
+  }
+  const sessionsThisWeek = (dashboard?.recentWorkouts ?? []).filter((w: any) => w?.completedAt && new Date(w.completedAt) >= monday).length;
   const totalWorkouts = adherence?.totalWorkouts ?? dashboard?.totalWorkouts ?? 0;
   const recentWorkouts: any[] = dashboard?.recentWorkouts ?? [];
   const hasTrainingHistory = totalWorkouts > 0;
@@ -247,13 +258,13 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     : null;
   const strengthSince = hasStrength ? shortDate(topCurve?.dataPoints?.[0]?.date) : "";
 
-  const pickLift = (needle: string): number[] => {
-    const c = curveList.find(c => (c.exerciseName ?? "").toLowerCase().includes(needle));
+  const pickLift = (needle: RegExp): number[] => {
+    const c = curveList.find(c => needle.test((c.exerciseName ?? "").toLowerCase()));
     return c?.dataPoints?.map((p: any) => Math.round(p.e1rm)) ?? [];
   };
   const liftSeries = {
-    squat: pickLift("squat"), bench: pickLift("bench"),
-    deadlift: pickLift("deadlift"), press: pickLift("press"),
+    squat: pickLift(/^(back |barbell )?squat/), bench: pickLift(/^(barbell )?bench press/),
+    deadlift: pickLift(/^(conventional |barbell )?deadlift/), press: pickLift(/overhead press|military press|^ohp|standing (barbell )?press/),
   };
   const liftMinis = [
     { key: "squat", name: "Back Squat" }, { key: "deadlift", name: "Deadlift" },

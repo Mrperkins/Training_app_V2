@@ -1216,28 +1216,7 @@ export default function Analytics() {
                   {todayStr}
                   {adherence?.currentStreak ? ` · Week ${adherence.currentStreak}` : ""}
                 </div>
-                <div
-                  style={{
-                    fontFamily: D.disp,
-                    fontSize: 52,
-                    color: D.white,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                  }}
-                >
-                  YOUR
-                </div>
-                <div
-                  style={{
-                    fontFamily: D.disp,
-                    fontSize: 52,
-                    color: D.volt,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                  }}
-                >
-                  PROGRESS
-                </div>
+                <div data-testid="text-page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Your Progress</div>
               </div>
               <div
                 style={{

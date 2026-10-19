@@ -89,7 +89,7 @@ function ETabs({ T, active='home' }) {
   ];
   return (
     <div style={{ background: T.bg, paddingBottom: "max(16px, env(safe-area-inset-bottom))", paddingTop: 6, borderTop: `1px solid ${T.line}` }}>
-      <div style={{ display: 'flex' }}>
+      <div style={{ display: 'flex', paddingLeft: "max(0px, calc((100% - 620px) / 2))", paddingRight: "max(0px, calc((100% - 620px) / 2))" }}>
         {items.map(it => {
           const on = it.id === active;
           return (

@@ -658,14 +658,7 @@ export default function BodyCompositionPage() {
               ? `Week ${currentWeek} of ${totalWeeks} · ${phase}`
               : `${phase}`}
           </div>
-          <div style={{
-            fontFamily: "var(--font-display)",
-            fontSize: 52, color: C.t1, lineHeight: 0.88, letterSpacing: 1.5, fontWeight: 700,
-          }} data-testid="text-display-title-line1">BODY</div>
-          <div style={{
-            fontFamily: "var(--font-display)",
-            fontSize: 52, color: C.volt, lineHeight: 0.88, letterSpacing: 1.5, fontWeight: 700,
-          }} data-testid="text-display-title-line2">COMPOSITION</div>
+          <div data-testid="text-display-title-line1" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Body Composition</div>
 
           {checkinDue && (
             <button

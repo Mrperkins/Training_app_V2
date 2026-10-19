@@ -30,11 +30,11 @@ export const AFFILIATE_NAV_GROUPS: NavGroup[] = [
 
 export const ATHLETE_NAV_GROUPS: NavGroup[] = [
   {
-    title: "Coach & AI",
+    title: "Your team",
     items: [
-      { label: "Your Coaching Team", href: "/coach-hub", icon: "grip", color: C.volt },
-      { label: "AI Coach", href: "/aithos-coach", icon: "cpu", color: C.volt },
-      { label: "Recovery Coach", href: "/recovery-coach", icon: "heart" },
+      { label: "Talk to your team", href: "/aithos-coach", icon: "cpu", color: C.volt },
+      { label: "Meet the team", href: "/coach-hub", icon: "grip" },
+      { label: "Rehab paths", href: "/recovery-coach", icon: "heart" },
     ],
   },
   {
@@ -199,10 +199,10 @@ export function VoltSlideMenu({
             </div>
             <span
               style={{
-                fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700,
-                letterSpacing: 3, color: C.t1,
+                fontFamily: "var(--font-sans)", fontSize: 16, fontWeight: 600,
+                letterSpacing: "0.04em", color: C.t1,
               }}
-            >Aithos.Fit</span>
+            >Aithōs</span>
           </div>
           <button
             data-testid="button-menu-close"
@@ -306,7 +306,7 @@ export function VoltSlideMenu({
 export function VoltClientHeader({
   user,
   onMenu,
-  appName = "Aithos.Fit",
+  appName = "Aithōs",
   logoUrl,
   showBack = false,
 }: {
@@ -370,8 +370,8 @@ export function VoltClientHeader({
             <span
               data-testid="text-app-name"
               style={{
-                fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700,
-                letterSpacing: 3.5, color: C.t1,
+                fontFamily: "var(--font-sans)", fontSize: 17, fontWeight: 600,
+                letterSpacing: "0.04em", color: C.t1,
               }}
             >{appName}</span>
           </div>

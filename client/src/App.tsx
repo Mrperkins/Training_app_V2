@@ -454,7 +454,7 @@ function CoachHeader({
     staleTime: 5 * 60 * 1000,
   });
 
-  const appName = coachProfile?.businessName || "Aithos.Fit";
+  const appName = coachProfile?.businessName || "Aithōs";
 
   return (
     <div
@@ -701,8 +701,12 @@ function ClientAppShell({
   // The workout logger also owns its own topbar/chat panel.
   const DESIGNED_ROUTES = ["/", "/recovery-hub", "/train", "/progress", "/nutrition"];
   const onDesigned = !affiliateOnly && DESIGNED_ROUTES.includes(location);
+  // During first-run onboarding the tabs can't be used yet (the gate sends
+  // every route back to /profile), so don't show them.
+  const { data: shellProfile } = useQuery<{ onboardingCompleted?: boolean } | null>({ queryKey: ["/api/profile"], staleTime: 60 * 1000 });
+  const inOnboarding = !affiliateOnly && location === "/profile" && shellProfile !== undefined && !shellProfile?.onboardingCompleted;
   const hideHeader = onDesigned || (!affiliateOnly && location === "/workout");
-  const hideNav = onDesigned || (!affiliateOnly && location === "/workout");
+  const hideNav = onDesigned || inOnboarding || (!affiliateOnly && location === "/workout");
   // Deep (non-tab) pages get a back affordance in place of the hamburger, so a
   // user is never stranded. A handful of pages already render their own
   // in-content back/parent link (often pointing to a specific parent, e.g.

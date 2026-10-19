@@ -155,7 +155,8 @@ export async function syncSleepFromBiometrics(userId: string, date: string): Pro
   return storage.upsertSleepLog({
     userId,
     date,
-    source: "wearable",
+    // A manually entered biometric row is not a wearable sync.
+    source: best.source === "manual" ? "manual" : "wearable",
     durationHours: best.sleepHours,
     hrvMs: best.hrvMs,
     stages,

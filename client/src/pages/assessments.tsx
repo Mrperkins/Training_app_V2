@@ -3416,14 +3416,7 @@ function HubView({
                 fontSize: 10, fontWeight: 800, color: C.t5,
                 letterSpacing: 1.8, textTransform: "uppercase", marginBottom: 6,
               }}>Clinical Screening</div>
-              <div style={{
-                fontFamily: "var(--font-display)",
-                fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: 0.88,
-              }}>ASSESS</div>
-              <div style={{
-                fontFamily: "var(--font-display)",
-                fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: 0.88,
-              }}>YOURSELF</div>
+              <div data-testid="text-page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Assess Yourself</div>
             </div>
             <div style={{ marginTop: 8, textAlign: "right" }} data-testid="text-completion-counter">
               <div style={{

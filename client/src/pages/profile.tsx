@@ -2741,32 +2741,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 >
                   {todayStr} · HELLO {heroFirstName.toUpperCase()}
                 </div>
-                <div
-                  style={{
-                    fontFamily: DISP,
-                    fontSize: 52,
-                    color: C.t1,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                    fontWeight: 700,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  YOUR
-                </div>
-                <div
-                  style={{
-                    fontFamily: DISP,
-                    fontSize: 52,
-                    color: C.volt,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                    fontWeight: 700,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  PROFILE
-                </div>
+                <div data-testid="text-page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Your Profile</div>
               </div>
               <div
                 style={{

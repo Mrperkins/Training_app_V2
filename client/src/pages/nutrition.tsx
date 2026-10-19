@@ -405,17 +405,17 @@ function RecompCycleCard({ data }: { data: RecompCycle }) {
     <div className="rounded-xl border bg-card p-4" data-testid="card-recomp-cycle">
       <div className="mb-2 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Activity className="h-4 w-4 text-[hsl(73,100%,50%)]" />
+          <Activity className="h-4 w-4 text-[var(--volt)]" />
           <span className="text-sm font-semibold">Recomp Carb Cycling</span>
         </div>
-        <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] text-[hsl(73,100%,50%)]">
+        <Badge variant="outline" className="border-[color-mix(in_srgb,var(--volt)_40%,transparent)] text-[9px] text-[var(--volt)]">
           {data.baseCalories} kcal base
         </Badge>
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <Badge
           variant="outline"
-          className="border-[hsl(73,100%,50%)]/40 text-[9px] uppercase tracking-wider text-[hsl(73,100%,50%)]"
+          className="border-[color-mix(in_srgb,var(--volt)_40%,transparent)] text-[9px] uppercase tracking-wider text-[var(--volt)]"
           data-testid="badge-protein-anchor"
         >
           {anchorLabel}
@@ -427,8 +427,8 @@ function RecompCycleCard({ data }: { data: RecompCycle }) {
         )}
       </div>
       <div className="mb-3 grid grid-cols-2 gap-2">
-        <div className="rounded-lg border border-[hsl(73,100%,50%)]/30 bg-[hsl(73,100%,50%)]/5 p-3" data-testid="card-train-day">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[hsl(73,100%,50%)]">Training day</div>
+        <div className="rounded-lg border border-[color-mix(in_srgb,var(--volt)_30%,transparent)] bg-[color-mix(in_srgb,var(--volt)_5%,transparent)] p-3" data-testid="card-train-day">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--volt)]">Training day</div>
           <div className="mt-1 font-bebas text-2xl leading-none">{data.trainingDayCalories}<span className="ml-1 text-[10px] text-muted-foreground">kcal</span></div>
           <div className="mt-1 text-[11px] text-muted-foreground">
             {data.proteinG}p · <span className="text-foreground">{data.trainingDayCarbsG}c</span> · {data.trainingDayFatG}f
@@ -446,7 +446,7 @@ function RecompCycleCard({ data }: { data: RecompCycle }) {
         {data.weekPlan.map((d, i) => (
           <div
             key={i}
-            className={`flex-1 rounded text-center py-1 text-[10px] font-medium ${d.isTrainingDay ? "bg-[hsl(73,100%,50%)]/20 text-foreground" : "bg-muted/30 text-muted-foreground"}`}
+            className={`flex-1 rounded text-center py-1 text-[10px] font-medium ${d.isTrainingDay ? "bg-[color-mix(in_srgb,var(--volt)_20%,transparent)] text-foreground" : "bg-muted/30 text-muted-foreground"}`}
             data-testid={`day-${i}`}
             title={`${DAY_NAMES[i]}: ${d.calories} kcal · ${d.carbsG}c`}
           >
@@ -520,8 +520,8 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
         </div>
       )}
       {data.bmrSource === "measured" && (
-        <div className="mb-2 flex items-start gap-2 rounded-lg border border-[hsl(73,100%,50%)]/40 bg-[hsl(73,100%,50%)]/5 p-2" data-testid="banner-bmr-source-measured">
-          <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(73,100%,50%)]" />
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-[color-mix(in_srgb,var(--volt)_40%,transparent)] bg-[color-mix(in_srgb,var(--volt)_5%,transparent)] p-2" data-testid="banner-bmr-source-measured">
+          <FlaskConical className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--volt)]" />
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             <span className="font-semibold text-foreground">Powered by your measured RMR.</span>{" "}
             Your daily calories anchor on your most recent lab metabolic test instead of a generic Mifflin estimate.
@@ -538,7 +538,7 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
           <div className="mt-1 text-[11px] text-muted-foreground" data-testid="text-fat-loss-bmr-line">
             TDEE {data.tdee}
             {data.bmrSource === "measured" && (
-              <span className="ml-1 text-[hsl(73,100%,50%)]" data-testid="text-fat-loss-bmr-source">(measured RMR)</span>
+              <span className="ml-1 text-[var(--volt)]" data-testid="text-fat-loss-bmr-source">(measured RMR)</span>
             )}
             {" · "}{data.proteinG}p · {data.carbsG}c · {data.fatG}f
           </div>
@@ -563,7 +563,7 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
         </div>
       )}
       <div className="mb-2 flex items-start gap-2 rounded-lg border bg-card/40 p-2" data-testid="row-fat-loss-resistance-mix">
-        <Dumbbell className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(73,100%,50%)]" />
+        <Dumbbell className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--volt)]" />
         <p className="text-[11px] leading-relaxed text-muted-foreground">
           <span className="font-semibold text-foreground">
             {data.weeklyTrainingMix.resistanceSessions} resistance / {data.weeklyTrainingMix.cardioSessions} cardio sessions per week.
@@ -610,7 +610,7 @@ function CalorieRing({ cur, target }: { cur: number; target: number }) {
   const pct = target > 0 ? Math.max(0, Math.min(1, cur / target)) : 0;
   const dash = circ * pct;
   const remaining = Math.max(0, target - Math.round(cur));
-  const color = "hsl(73,100%,50%)";
+  const color = "var(--volt)";
   return (
     <div
       className="flex flex-col items-center"
@@ -657,7 +657,7 @@ function GlassMacroStrip({ totals, targets }: {
   targets: { cal: number; p: number; c: number; f: number };
 }) {
   const items = [
-    { key: "cal", testId: "text-calorie-summary", label: "Cal", cur: totals.cal, target: targets.cal, color: "hsl(73,100%,50%)" },
+    { key: "cal", testId: "text-calorie-summary", label: "Cal", cur: totals.cal, target: targets.cal, color: "var(--volt)" },
     { key: "p",   testId: "macro-protein",       label: "P",   cur: totals.p,   target: targets.p,   color: "hsl(217,91%,60%)" },
     { key: "c",   testId: "macro-carbs",         label: "C",   cur: totals.c,   target: targets.c,   color: "hsl(38,92%,55%)" },
     { key: "f",   testId: "macro-fat",           label: "F",   cur: totals.f,   target: targets.f,   color: "hsl(280,90%,70%)" },
@@ -745,16 +745,16 @@ function WeekChart({ summary, calGoal, selectedDate }: { summary: WeekSummary | 
                 </div>
               )}
               <div
-                className={`w-3/4 rounded-md transition-all ${isToday ? "shadow-[0_0_10px_hsl(73_100%_50%/0.5)]" : ""}`}
+                className={`w-3/4 rounded-md transition-all ${isToday ? "" : ""}`}
                 style={{
                   height: h,
                   backgroundColor: d.calories > 0
-                    ? (isToday ? "hsl(73,100%,50%)" : "hsl(73,100%,50%)")
+                    ? (isToday ? "var(--volt)" : "var(--volt)")
                     : "hsl(220,9%,30%)",
                   opacity: d.calories > 0 ? (isToday ? 1 : 0.55) : 0.4,
                 }}
               />
-              <span className={`text-[9px] font-semibold ${isToday ? "text-[hsl(73,100%,50%)]" : "text-muted-foreground"}`}>
+              <span className={`text-[9px] font-semibold ${isToday ? "text-[var(--volt)]" : "text-muted-foreground"}`}>
                 {d.label}
               </span>
             </div>
@@ -764,7 +764,7 @@ function WeekChart({ summary, calGoal, selectedDate }: { summary: WeekSummary | 
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
         <span>Goal: {calGoal} kcal/day</span>
         {filled.length > 0 && (
-          <span className="font-semibold text-[hsl(73,100%,50%)]" data-testid="text-week-avg">
+          <span className="font-semibold text-[var(--volt)]" data-testid="text-week-avg">
             Avg: {avg} kcal
           </span>
         )}
@@ -940,7 +940,7 @@ function DietitianTab({
                     onClick={() => togglePref(p)}
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                       on
-                        ? "border-[hsl(73,100%,50%)]/50 bg-[hsl(73,100%,50%)]/15 text-[hsl(73,100%,50%)]"
+                        ? "border-[color-mix(in_srgb,var(--volt)_50%,transparent)] bg-[color-mix(in_srgb,var(--volt)_15%,transparent)] text-[var(--volt)]"
                         : "border-border bg-background text-muted-foreground hover-elevate"
                     }`}
                     data-testid={`chip-pref-${p.toLowerCase().replace(/\s+/g, "-")}`}
@@ -1442,7 +1442,7 @@ function MealPlanTab({
               Unsaved
             </Badge>
           ) : (
-            <Badge variant="outline" className="border-[hsl(73,100%,50%)]/40 text-[9px] uppercase text-[hsl(73,100%,50%)]" data-testid="badge-saved">
+            <Badge variant="outline" className="border-[color-mix(in_srgb,var(--volt)_40%,transparent)] text-[9px] uppercase text-[var(--volt)]" data-testid="badge-saved">
               Saved
             </Badge>
           )}
@@ -1541,7 +1541,7 @@ function MealPlanTab({
       >
         <div className="grid grid-cols-4 gap-1">
           {[
-            { l: "Cal",     v: dayMacros.cal, goal: effCalGoal,     color: "hsl(73,100%,50%)" },
+            { l: "Cal",     v: dayMacros.cal, goal: effCalGoal,     color: "var(--volt)" },
             { l: "Protein", v: dayMacros.p,   goal: effProteinGoal, color: "hsl(217,91%,60%)" },
             { l: "Carbs",   v: dayMacros.c,   goal: effCarbsGoal,   color: "hsl(38,92%,55%)" },
             { l: "Fat",     v: dayMacros.f,   goal: effFatGoal,     color: "hsl(280,90%,70%)" },
@@ -1746,14 +1746,14 @@ function MealPlanTab({
           })}
 
           {addingTo === mi && (
-            <div className="space-y-2 border-t bg-[hsl(73,100%,50%)]/5 px-3 py-2" data-testid={`panel-add-${mi}`}>
+            <div className="space-y-2 border-t bg-[color-mix(in_srgb,var(--volt)_5%,transparent)] px-3 py-2" data-testid={`panel-add-${mi}`}>
               <div className="flex items-center justify-between">
-                <div className="text-[9px] font-bold uppercase tracking-wider text-[hsl(73,100%,50%)]">
+                <div className="text-[9px] font-bold uppercase tracking-wider text-[var(--volt)]">
                   Add food to {meal.name}
                 </div>
                 <button
                   className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg"
-                  style={{ background: "rgba(73,100%,50%,0.1)", color: "hsl(73,100%,50%)" }}
+                  style={{ background: "rgba(73,100%,50%,0.1)", color: "var(--volt)" }}
                   onClick={() => { setBarcodeMealIndex(mi); setShowBarcodeScanner(true); }}
                   data-testid={`button-barcode-scan-${mi}`}
                   title="Scan barcode"
@@ -1989,12 +1989,12 @@ function ShoppingTab({
               onClick={() => setModeAndPersist(m.id)}
               className={`rounded-xl border p-2.5 text-center transition ${
                 active
-                  ? "border-[hsl(73,100%,50%)] bg-[hsl(73,100%,50%)]/10 shadow-[0_0_12px_hsl(73_100%_50%/0.2)]"
+                  ? "border-[var(--volt)] bg-[color-mix(in_srgb,var(--volt)_10%,transparent)]"
                   : "border-border bg-card hover-elevate"
               }`}
               data-testid={`button-shop-mode-${m.id}`}
             >
-              <div className={`font-bebas text-base tracking-wide ${active ? "text-[hsl(73,100%,50%)]" : ""}`}>
+              <div className={`font-bebas text-base tracking-wide ${active ? "text-[var(--volt)]" : ""}`}>
                 {m.l}
               </div>
               <div className="text-[9px] text-muted-foreground">{m.sub}</div>
@@ -2025,12 +2025,12 @@ function ShoppingTab({
             <div className="mb-1 flex items-center justify-between text-[11px] font-semibold">
               <span className="text-muted-foreground" data-testid="text-shop-progress">{totalChecked}/{totalItems} items checked</span>
               {totalChecked === totalItems && totalItems > 0 && (
-                <span className="text-[hsl(73,100%,50%)]">✓ All done!</span>
+                <span className="text-[var(--volt)]">✓ All done!</span>
               )}
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-muted/40">
               <div
-                className="h-full rounded-full bg-[hsl(73,100%,50%)] transition-all"
+                className="h-full rounded-full bg-[var(--volt)] transition-all"
                 style={{ width: `${totalItems > 0 ? (totalChecked / totalItems) * 100 : 0}%` }}
               />
             </div>
@@ -2067,12 +2067,12 @@ function ShoppingTab({
                             onClick={() => toggleItem(key)}
                             className={`flex w-full items-center gap-3 px-3 py-2.5 text-left transition ${
                               idx < items.length - 1 ? "border-b" : ""
-                            } ${checked ? "bg-[hsl(73,100%,50%)]/5" : "hover-elevate"}`}
+                            } ${checked ? "bg-[color-mix(in_srgb,var(--volt)_5%,transparent)]" : "hover-elevate"}`}
                             data-testid={`row-shop-${cat.toLowerCase()}-${idx}`}
                           >
                             <div className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md border ${
                               checked
-                                ? "border-[hsl(73,100%,50%)] bg-[hsl(73,100%,50%)]"
+                                ? "border-[var(--volt)] bg-[var(--volt)]"
                                 : "border-border"
                             }`}>
                               {checked && <Check className="h-3 w-3 text-[hsl(220,40%,8%)]" />}
@@ -2153,7 +2153,7 @@ function normalizeTo7Days(input: PlanDay[]): PlanDay[] {
 }
 
 const VOLT_GREEN = "hsl(142,71%,51%)";
-const VOLT_VOLT  = "hsl(73,100%,50%)";
+const VOLT_VOLT  = "var(--volt)";
 const WIZARD_GOAL_OPTIONS = [
   { id: "muscle", label: "Build Muscle",     sub: "High protein, caloric surplus" },
   { id: "fat",    label: "Lose Fat",         sub: "Deficit, preserve muscle" },
@@ -3801,7 +3801,7 @@ export default function NutritionPage() {
               <div className="mb-1 flex items-center justify-between text-[11px]">
                 <span className="font-semibold text-muted-foreground">Calories</span>
                 <div className="flex items-baseline gap-1">
-                  <span className="font-bebas text-base text-[hsl(73,100%,50%)]" data-testid="text-remaining-cal">
+                  <span className="font-bebas text-base text-[var(--volt)]" data-testid="text-remaining-cal">
                     {Math.max(0, Math.round(targetCal - totals.cal))}
                   </span>
                   <span className="text-[10px] text-muted-foreground">/ {targetCal} kcal left</span>
@@ -3812,7 +3812,7 @@ export default function NutritionPage() {
                   className="h-full rounded-full transition-all"
                   style={{
                     width: `${Math.min(100, (totals.cal / Math.max(1, targetCal)) * 100)}%`,
-                    backgroundColor: "hsl(73,100%,50%)",
+                    backgroundColor: "var(--volt)",
                   }}
                 />
               </div>

@@ -368,10 +368,14 @@ function Frame({ active, kicker, title, sub, children }) {
   const { Screen, Header } = K;
   return (
     <Screen T={T} active={active}>
-      <Header T={T} kicker={kicker} title={title} sub={sub} />
-      <div style={{ padding: "0 22px", display: "flex", flexDirection: "column", gap: 12 }}>
-        {children}
-        <div style={{ height: 12 }} />
+      {/* Phone-first column; on tablets/desktop it stays a readable width
+          instead of stretching every card across the screen. */}
+      <div style={{ width: "100%", maxWidth: 620, margin: "0 auto" }}>
+        <Header T={T} kicker={kicker} title={title} sub={sub} />
+        <div style={{ padding: "0 22px", display: "flex", flexDirection: "column", gap: 12 }}>
+          {children}
+          <div style={{ height: 12 }} />
+        </div>
       </div>
     </Screen>
   );
@@ -506,7 +510,7 @@ export function RecoveryScreen() {
         <>
           <Panel pad={22}>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-              {D.readiness != null && <Ring value={D.readiness} size={124} stroke={7} />}
+              {D.readiness != null && <Ring value={D.readiness} size={124} stroke={7} label="Readiness" />}
               <div style={{ flex: 1, display: "grid", gap: 14 }}>
                 {D.hrv !== "—" && <Metric label="HRV" value={D.hrv} unit="ms" note={D.hrvDelta} />}
                 {D.rhr !== "—" && <Metric label="Resting HR" value={D.rhr} unit="bpm" />}
@@ -528,7 +532,7 @@ export function RecoveryScreen() {
         </>
       )}
       <TeamVoice title="Recovery Coach" testId="card-team-recovery"
-        lines={rec?.note ? [{ role: "Today", text: rec.note + (rec.modalities?.length ? ` (${rec.modalities.join(", ")})` : "") }] : [{ role: "Today", text: "Tell your Recovery Coach how you slept and how you feel. They share it with the rest of the team." }]}
+        lines={rec?.note ? [{ role: "Today", text: rec.note }] : [{ role: "Today", text: "Tell your Recovery Coach how you slept and how you feel. They share it with the rest of the team." }]}
         actions={[{ label: "Ask your Recovery Coach", onClick: () => go("/aithos-coach?focus=recovery"), testId: "button-ask-recovery" }]} />
       <Panel>
         <Label>Recovery tools</Label>
@@ -595,7 +599,7 @@ export function TrainScreen() {
                   <Body size={11}>{new Date(w.completedAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</Body>
                 </div>
                 <Body size={11} style={{ textAlign: "right" }}>
-                  {w.duration ? `${w.duration} min` : ""}{w.volume ? ` · ${kcal(w.volume)} ${D.weightUnit}` : ""}
+                  {w.duration ? `${w.duration > 600 ? Math.round(w.duration / 60) : w.duration} min` : ""}{w.volume ? ` · ${kcal(w.volume)} ${D.weightUnit}` : ""}
                 </Body>
               </div>
             ))}
@@ -607,10 +611,12 @@ export function TrainScreen() {
           lines={[{ role: "Today", text: D.synthesis.training.note }]}
           actions={[{ label: "Ask your Head Coach", onClick: () => go("/aithos-coach?focus=trainer") }, { label: "Form check", onClick: () => go("/video-coach") }]} />
       )}
-      <div style={{ display: "flex", gap: 8 }}>
-        <Btn onClick={() => go("/programs")} style={{ flex: 1 }}>Programs</Btn>
-        <Btn onClick={() => go("/ai-program")} style={{ flex: 1 }}>Build with AI</Btn>
-      </div>
+      {wk && (
+        <div style={{ display: "flex", gap: 8 }}>
+          <Btn onClick={() => go("/programs")} style={{ flex: 1 }}>Change program</Btn>
+          <Btn onClick={() => go("/ai-program")} style={{ flex: 1 }}>Build with AI</Btn>
+        </div>
+      )}
     </Frame>
   );
 }

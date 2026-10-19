@@ -952,29 +952,7 @@ function ProgramsTabContent() {
                   {todayStr}
                   {currentWeek != null ? ` · Week ${currentWeek}` : ""}
                 </div>
-                <div
-                  style={{
-                    fontFamily: D.disp,
-                    fontSize: 52,
-                    color: D.white,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                  }}
-                >
-                  PROGRAM
-                </div>
-                <div
-                  style={{
-                    fontFamily: D.disp,
-                    fontSize: 52,
-                    color: D.volt,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                  }}
-                  data-testid="text-programs-title"
-                >
-                  LIBRARY
-                </div>
+                <div data-testid="text-programs-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Program Library</div>
               </div>
               <div
                 style={{

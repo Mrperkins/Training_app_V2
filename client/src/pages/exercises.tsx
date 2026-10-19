@@ -1298,34 +1298,7 @@ export default function ExercisesPage() {
               >
                 {todayStr} · {totalCount} EXERCISE{totalCount === 1 ? "" : "S"}
               </div>
-              <div
-                data-testid="text-display-title-line1"
-                style={{
-                  fontFamily: DISP,
-                  fontSize: 52,
-                  color: C.t1,
-                  letterSpacing: 1.5,
-                  lineHeight: 0.88,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                }}
-              >
-                EXERCISE
-              </div>
-              <div
-                data-testid="text-display-title-line2"
-                style={{
-                  fontFamily: DISP,
-                  fontSize: 52,
-                  color: C.volt,
-                  letterSpacing: 1.5,
-                  lineHeight: 0.88,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                }}
-              >
-                LIBRARY
-              </div>
+              <div data-testid="text-display-title-line1" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Exercise Library</div>
             </div>
             <div
               style={{

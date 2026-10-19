@@ -71,7 +71,7 @@ export default function CoachHubPage() {
   return (
     <div className="pb-24 max-w-lg mx-auto px-4 pt-4 space-y-4">
       <div>
-        <h1 className="text-2xl font-black tracking-tight" data-testid="text-page-title">
+        <h1 className="text-2xl font-medium tracking-tight" data-testid="text-page-title">
           Your Coaching Team
         </h1>
         <p className="text-sm text-muted-foreground mt-1">

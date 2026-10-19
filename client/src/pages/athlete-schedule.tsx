@@ -148,8 +148,7 @@ function Hero({ prog }: { prog: TrainingProgram }) {
         }}>
           {prog.program.name}
         </div>
-        <div style={{ fontFamily: V.disp, fontSize: 48, color: V.white, letterSpacing: 1.5, lineHeight: 0.88 }}>TRAINING</div>
-        <div style={{ fontFamily: V.disp, fontSize: 48, color: V.volt, letterSpacing: 1.5, lineHeight: 0.88, marginBottom: 16 }}>CALENDAR</div>
+        <div data-testid="text-page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Training Calendar</div>
 
         <div style={{ marginBottom: 14 }}>
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
