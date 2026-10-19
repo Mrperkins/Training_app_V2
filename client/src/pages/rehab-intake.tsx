@@ -273,7 +273,7 @@ export default function RehabIntake() {
           <CardContent className="text-xs text-muted-foreground space-y-1">
             <p>
               If your coach has flagged you for a specialised rehab sub-pathway,
-              Aithos.Fit layers extra structure on top of this intake:
+              Aithōs layers extra structure on top of this intake:
             </p>
             <ul className="list-disc pl-5 space-y-0.5">
               <li><strong>Post-ACL</strong> — jump/run/agility lockout until LSI ≥ 90% and H:Q ≥ 60% are recorded.</li>
@@ -290,7 +290,7 @@ export default function RehabIntake() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            <p className="text-xs text-muted-foreground">Check any that apply. Any check routes you to a physical therapist or physician before Aithos.Fit will generate a plan.</p>
+            <p className="text-xs text-muted-foreground">Check any that apply. Any check routes you to a physical therapist or physician before Aithōs will generate a plan.</p>
             {RED_FLAG_ITEMS.map((it) => (
               <label key={it.key} className="flex items-start gap-2 text-sm" data-testid={`label-redflag-${it.key}`}>
                 <Checkbox
@@ -327,7 +327,7 @@ export default function RehabIntake() {
             ))}
             {anyParq && (
               <p className="text-xs text-amber-600 dark:text-amber-400 font-medium" data-testid="text-parq-warning">
-                Medical clearance required from your physician before Aithos.Fit generates a loaded plan.
+                Medical clearance required from your physician before Aithōs generates a loaded plan.
               </p>
             )}
           </CardContent>

@@ -22,7 +22,7 @@ type Lead = {
 
 export default function AdminLeadsPage() {
   useEffect(() => {
-    document.title = "Leads · Admin · Aithos.Fit";
+    document.title = "Leads · Admin · Aithōs";
   }, []);
 
   const { data, isLoading, isError, error } = useQuery<Lead[]>({

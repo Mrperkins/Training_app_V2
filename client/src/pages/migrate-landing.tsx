@@ -61,7 +61,7 @@ export default function MigrateLanding() {
   const activate = useMutation({
     mutationFn: async () => (await apiRequest("POST", `/api/migrate/${token}/activate`)).json(),
     onSuccess: (d: { redirectTo?: string }) => {
-      toast({ title: "You're in!", description: "Welcome to Aithos.Fit." });
+      toast({ title: "You're in!", description: "Welcome to Aithōs." });
       window.location.href = d.redirectTo || "/";
     },
     onError: (e: Error) => toast({ title: "Activation failed", description: e.message, variant: "destructive" }),
@@ -124,7 +124,7 @@ export default function MigrateLanding() {
             textTransform: "uppercase",
           }} data-testid="text-magic-greeting">{greeting}</h1>
           <p style={{ fontSize: 13, color: C.t3, marginTop: 6 }}>
-            <span style={{ fontWeight: 700, color: C.t1 }}>{coachName}</span> moved your training to Aithos.Fit.
+            <span style={{ fontWeight: 700, color: C.t1 }}>{coachName}</span> moved your training to Aithōs.
           </p>
         </div>
 

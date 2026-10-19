@@ -1960,10 +1960,10 @@ export default function VideoCoach() {
             <div className="w-20 h-20 rounded-2xl gradient-primary flex items-center justify-center mb-5 shadow-lg glow-primary">
               <Video className="h-10 w-10 text-primary-foreground" />
             </div>
-            <h2 className="text-lg font-bold text-white mb-2">
+            <h2 className="text-lg font-bold text-foreground mb-2">
               {guidedMode ? "Guided Workout with AI Coach" : "Real-Time Form Analysis"}
             </h2>
-            <p className="text-sm text-white/70 mb-6 max-w-xs">
+            <p className="text-sm text-muted-foreground mb-6 max-w-xs">
               {guidedMode
                 ? "We'll count your reps, call out the last few, and log every set automatically."
                 : "Record your lifts and get instant AI-powered form guidance for every rep with automatic rep counting."}
@@ -1989,7 +1989,7 @@ export default function VideoCoach() {
             </Button>
             {videoCoachUsage && (
               <p
-                className="mt-4 text-xs text-white/70"
+                className="mt-4 text-xs text-muted-foreground"
                 data-testid="text-video-coach-quota"
               >
                 {dailyLimitReached ? (
@@ -1998,7 +1998,7 @@ export default function VideoCoach() {
                   </span>
                 ) : (
                   <>
-                    AI form checks today: <span className="font-semibold text-white">{videoCoachUsage.used}/{videoCoachUsage.limit}</span> · {videoCoachUsage.remaining} left
+                    AI form checks today: <span className="font-semibold text-foreground">{videoCoachUsage.used}/{videoCoachUsage.limit}</span> · {videoCoachUsage.remaining} left
                   </>
                 )}
               </p>

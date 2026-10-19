@@ -185,7 +185,7 @@ function Step1Welcome({ onNext }: { onNext: () => void }) {
           <Ic n="bolt" sz={32} col="#000" />
         </div>
         <h1 style={{ fontFamily: "var(--font-display)", fontSize: 32, fontWeight: 700, letterSpacing: 2, color: C.t1, margin: "0 0 8px" }}>
-          WELCOME TO Aithos.Fit COACH
+          WELCOME TO Aithōs COACH
         </h1>
         <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.6, maxWidth: 340, margin: "0 auto" }}>
           You're 6 quick steps away from running your coaching business like a pro. Let's get you set up.
@@ -958,7 +958,7 @@ function Step6Live({ onBack, onFinish, finishing }: { onBack: () => void; onFini
           YOU'RE LIVE
         </h1>
         <p style={{ color: C.t3, fontSize: 14, lineHeight: 1.6, maxWidth: 320, margin: "0 auto" }}>
-          Your Aithos.Fit Coach account is ready. Here's what to do next:
+          Your Aithōs Coach account is ready. Here's what to do next:
         </p>
       </div>
 

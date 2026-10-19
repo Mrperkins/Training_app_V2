@@ -723,7 +723,7 @@ export default function ProgramBuilder() {
           {daysPerWeek} day{daysPerWeek !== 1 ? "s" : ""}
         </div>
         <Button
-          className="bg-[var(--ink-2)] text-white font-bold gap-2"
+          className="bg-[var(--ink-2)] text-foreground font-bold gap-2"
           onClick={handleSave}
           disabled={saveMutation.isPending}
           data-testid="button-save-program"

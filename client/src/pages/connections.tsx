@@ -98,8 +98,8 @@ const APPLE_HEALTH_FAQ: Array<{ device: string; note: string }> = [
 
 const APPLE_HEALTH_STEPS: Array<{ title: string; body: string }> = [
   {
-    title: "Install the Aithos.Fit Bridge from the App Store",
-    body: "Search “Aithos.Fit Bridge” on your iPhone and install it. The Bridge runs in the background and forwards new Apple Health samples to Aithos.Fit — you only need to install it once.",
+    title: "Install the Aithōs Bridge from the App Store",
+    body: "Search “Aithōs Bridge” on your iPhone and install it. The Bridge runs in the background and forwards new Apple Health samples to Aithōs — you only need to install it once.",
   },
   {
     title: "Grant Apple Health read access",
@@ -254,7 +254,7 @@ export default function ConnectionsPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-black tracking-tight" data-testid="text-page-title">Connections</h1>
         <p className="text-sm text-muted-foreground">
-          Link your wearables so Aithos.Fit can ingest HRV, sleep, and recovery signals into your training.
+          Link your wearables so Aithōs can ingest HRV, sleep, and recovery signals into your training.
         </p>
       </header>
 
@@ -300,7 +300,7 @@ export default function ConnectionsPage() {
               <span className="font-semibold">Pick a source for {METRIC_LABEL[firstConflict.metric]}</span>{" "}
               <span className="text-muted-foreground">
                 {firstConflict.samples.map(s => s.provider).join(" and ")} both report this metric.
-                Choose which one Aithos.Fit should trust.
+                Choose which one Aithōs should trust.
               </span>
             </div>
             <Button
@@ -360,7 +360,7 @@ export default function ConnectionsPage() {
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">
                     Connect any device that writes to Apple Health — scales,
-                    sleep mats, CGMs, connected gym equipment — and Aithos.Fit
+                    sleep mats, CGMs, connected gym equipment — and Aithōs
                     picks it up automatically. No separate connection
                     needed.
                   </p>
@@ -549,7 +549,7 @@ export default function ConnectionsPage() {
             <div>
               <h2 className="font-bold text-sm">Source of truth per metric</h2>
               <p className="text-xs text-muted-foreground">
-                When multiple wearables report the same metric, Aithos.Fit uses the source you pick here.
+                When multiple wearables report the same metric, Aithōs uses the source you pick here.
               </p>
             </div>
             <div className="space-y-2">
@@ -590,7 +590,7 @@ export default function ConnectionsPage() {
             </DialogTitle>
             <DialogDescription>
               Three steps. Once finished, every device that writes to
-              Apple Health will flow into Aithos.Fit automatically.
+              Apple Health will flow into Aithōs automatically.
             </DialogDescription>
           </DialogHeader>
           <ol className="space-y-3 py-2">
@@ -650,7 +650,7 @@ export default function ConnectionsPage() {
               Choose source for {pickerMetric ? METRIC_LABEL[pickerMetric] : ""}
             </DialogTitle>
             <DialogDescription>
-              Aithos.Fit will use this provider's reading whenever multiple wearables report this metric.
+              Aithōs will use this provider's reading whenever multiple wearables report this metric.
               You can change it later under Connections.
             </DialogDescription>
           </DialogHeader>

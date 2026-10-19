@@ -1390,12 +1390,12 @@ export function ProgressSharePublicView() {
             Progress Photos
           </div>
           <div style={{ color: C.t4, fontSize: 13, fontFamily: "var(--font-sans)" }}>
-            Progress photo sharing is available in the Aithos.Fit mobile app.
+            Progress photo sharing is available in the Aithōs mobile app.
           </div>
         </div>
       )}
 
-      {/* ── Aithos.Fit footer ── */}
+      {/* ── Aithōs footer ── */}
       <div
         data-testid="volt-footer"
         style={{
@@ -1429,7 +1429,7 @@ export function ProgressSharePublicView() {
           }}
         >
           Tracked with{" "}
-          <span style={{ color: C.volt, fontWeight: 700 }}>Aithos.Fit</span>
+          <span style={{ color: C.volt, fontWeight: 700 }}>Aithōs</span>
         </span>
       </div>
     </div>

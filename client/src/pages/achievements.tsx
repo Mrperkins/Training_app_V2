@@ -265,7 +265,7 @@ const D = {
   muted: C.t4,
   volt: C.volt,
   sans: "var(--font-sans)",
-  disp: "'Rajdhani',var(--font-sans)",
+  disp: "var(--font-sans)",
 };
 
 const categoryColor: Record<AchievementCategory, string> = {

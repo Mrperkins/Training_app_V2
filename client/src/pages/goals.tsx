@@ -323,7 +323,7 @@ export default function GoalsPage() {
 
   return (
     <div style={{ background: V.bg, minHeight: "100vh", color: V.white, paddingBottom: 80 }}>
-      <title>Goals · Aithos.Fit</title>
+      <title>Goals · Aithōs</title>
       <meta name="description" content="Track your training, body composition, and cardio goals with auto-generated milestones." />
 
       <header style={{

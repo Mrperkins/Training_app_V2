@@ -269,7 +269,7 @@ export default function CoachTriage() {
                         fontSize: 9, fontWeight: 700, color: C.orchid,
                         marginBottom: 4, textTransform: "uppercase", letterSpacing: 1.5,
                       }}>
-                        <Sparkles style={{ width: 10, height: 10, strokeWidth: 1.6 }} /> Aithos.Fit (on behalf of Coach)
+                        <Sparkles style={{ width: 10, height: 10, strokeWidth: 1.6 }} /> Aithōs (on behalf of Coach)
                       </div>
                     )}
                     <p>{m.body}</p>
@@ -363,7 +363,7 @@ export default function CoachTriage() {
           AI <span style={{ color: C.volt }}>TRIAGE</span>
         </h1>
         <p style={{ fontSize: 11, color: C.t4, marginTop: 6, lineHeight: 1.5 }}>
-          Aithos.Fit classifies every message; you only see what truly needs you.
+          Aithōs classifies every message; you only see what truly needs you.
         </p>
       </div>
 

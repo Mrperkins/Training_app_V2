@@ -855,7 +855,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
 
   const handleShareSummary = async () => {
     const volDisplay = Math.round(weightUnit === "kg" ? totals.totalVolume / 2.20462262185 : totals.totalVolume).toLocaleString();
-    const text = `Just crushed my workout! ${durationMin} min | ${volDisplay} ${weightUnit} | ${totals.totalReps} reps #Aithos.Fit`;
+    const text = `Just crushed my workout! ${durationMin} min | ${volDisplay} ${weightUnit} | ${totals.totalReps} reps #Aithōs`;
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: "Workout summary copied to clipboard!" });
@@ -3337,7 +3337,7 @@ export default function Workout() {
             </>
           )}
 
-          {/* Bottom spacer: clears the floating "Ask Aithos.Fit anything" pill so the
+          {/* Bottom spacer: clears the floating "Ask Aithōs anything" pill so the
               true last element on screen (Up Next preview when mid-workout, or
               the Finish Workout button when allDone) is never covered. Height
               is derived from the shared CHAT_PILL_* constants so it stays in
@@ -4073,7 +4073,7 @@ function WorkoutChatBar({
           <Ic n="cpu" sz={16} col={C.volt} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={{ color: C.t1, fontSize: 13, fontWeight: 600 }}>Ask Aithos.Fit anything</p>
+          <p style={{ color: C.t1, fontSize: 13, fontWeight: 600 }}>Ask Aithōs anything</p>
           <p style={{ color: C.t4, fontSize: 10 }}>Swaps · form cues · pacing · questions</p>
         </div>
         <Ic n="chevD" sz={14} col={C.t4} sx={{ transform: "rotate(180deg)" }} />
@@ -4362,7 +4362,7 @@ function PostWorkoutRating({
             <p style={{ fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
               How was that session?
             </p>
-            <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Your honest feedback trains Aithos.Fit to optimize your next workout.</p>
+            <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Your honest feedback trains Aithōs to optimize your next workout.</p>
             {/* Task #402 — Pain shortcut from the post-workout rating screen.
                 If anything hurt during/after, route the athlete into the
                 structured triage flow rather than burying it in tags. */}
@@ -4450,7 +4450,7 @@ function PostWorkoutRating({
               </div>
             </div>
             <p style={{ fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
-              Tell Aithos.Fit a bit more
+              Tell Aithōs a bit more
             </p>
             <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Select anything that applies. This helps calibrate your next session.</p>
           </div>
@@ -4552,7 +4552,7 @@ function PostWorkoutRating({
           <div>
             <Label style={{ marginBottom: 8 }}>Post-Workout Analysis</Label>
             <p style={{ fontFamily: "var(--font-display)", fontSize: 30, letterSpacing: 1, lineHeight: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
-              Aithos.Fit<br/><span style={{ color: C.volt }}>Insights</span>
+              Aithōs<br/><span style={{ color: C.volt }}>Insights</span>
             </p>
           </div>
 
@@ -4826,7 +4826,7 @@ function ComprehensiveWorkoutSummary(props: {
 
   const handleShare = async () => {
     const prText = (summary?.prExercises?.length ?? 0) > 0 ? ` ${summary!.prExercises.length} PR${summary!.prExercises.length > 1 ? "s" : ""}!` : "";
-    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${volDisplay(totalVolume)} ${weightUnit} | ${totalReps} reps${prText} #Aithos.Fit`;
+    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${volDisplay(totalVolume)} ${weightUnit} | ${totalReps} reps${prText} #Aithōs`;
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: "Workout summary copied to clipboard!" });
@@ -4996,7 +4996,7 @@ function ComprehensiveWorkoutSummary(props: {
           <p style={{ fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700, marginBottom: 4 }}>
             How was that session?
           </p>
-          <p style={{ color: C.t4, fontSize: 11, marginBottom: 14 }}>Rate 0–10 and leave a note. Your feedback trains Aithos.Fit to optimize your next session.</p>
+          <p style={{ color: C.t4, fontSize: 11, marginBottom: 14 }}>Rate 0–10 and leave a note. Your feedback trains Aithōs to optimize your next session.</p>
 
           {feedbackSubmitted ? (
             <div className="space-y-3" data-testid="section-feedback-submitted">

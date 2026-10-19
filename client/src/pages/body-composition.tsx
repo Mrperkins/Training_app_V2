@@ -926,9 +926,9 @@ function OverviewTab({
           </Arc>
           <div style={{ flex: 1 }}>
             <div style={{
-              fontFamily: "var(--font-display)",
-              fontSize: 24, color: scoreColor, letterSpacing: 1, lineHeight: 1,
-            }} data-testid="text-score-label">{scoreLabel.toUpperCase()}</div>
+              fontFamily: "var(--font-sans)",
+              fontSize: 20, fontWeight: 500, color: scoreColor, letterSpacing: "-0.01em", lineHeight: 1.1,
+            }} data-testid="text-score-label">{scoreLabel}</div>
             <div style={{ fontSize: 11, color: C.t3, marginTop: 4, lineHeight: 1.4 }}>
               {score == null
                 ? "Log a few check-ins to unlock your composition score."

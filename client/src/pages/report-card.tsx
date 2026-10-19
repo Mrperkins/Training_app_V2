@@ -285,15 +285,17 @@ export default function ReportCardPage() {
 
         <GradeCard
           title="Body Comp"
-          grade={data.weightChange > 0 ? "C" : data.weightChange < 0 ? "B" : "A"}
+          // No weigh-ins → no grade. A weight change alone isn't good or bad
+          // (it depends on the athlete's goal), so it's shown, not graded.
+          grade="—"
           icon={Scale}
           testId="card-body-comp"
         >
           <p className="text-2xl font-black tabular-nums" data-testid="text-weight-change">
-            {data.weightChange > 0 ? "+" : ""}{data.weightChange} lbs
+            {data.weightChange == null ? "—" : `${data.weightChange > 0 ? "+" : ""}${data.weightChange} lbs`}
           </p>
           <p className="text-[10px] text-muted-foreground mt-0.5">
-            weight change
+            {data.weightChange == null ? "no weigh-ins this period" : "weight change"}
           </p>
         </GradeCard>
       </div>

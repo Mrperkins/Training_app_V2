@@ -52,7 +52,7 @@ type BiomarkerTriagePayload = {
   } | null;
 };
 
-  // Aithos.Fit button + pill primitives (file-local — keeps prop surface simple)
+  // Aithōs button + pill primitives (file-local — keeps prop surface simple)
   function VoltBtn({ style, children, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
     return (
       <button

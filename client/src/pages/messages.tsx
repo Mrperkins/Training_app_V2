@@ -189,7 +189,7 @@ function ThreadView({ threadId, onBack }: { threadId: number; onBack: () => void
                         fontSize: 9, fontWeight: 700, color: C.orchid,
                         marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.15em",
                       }}>
-                        <Sparkles className="h-2.5 w-2.5" /> Aithos.Fit (on behalf of Coach)
+                        <Sparkles className="h-2.5 w-2.5" /> Aithōs (on behalf of Coach)
                       </div>
                     )}
                     <p>{m.body}</p>
@@ -399,7 +399,7 @@ function Inbox({
       setComposer("");
       queryClient.invalidateQueries({ queryKey: ["/api/client/messages"] });
       toast({
-        title: data.autoReplied ? "Aithos.Fit (on behalf of Coach) replied" : "Sent to coach",
+        title: data.autoReplied ? "Aithōs (on behalf of Coach) replied" : "Sent to coach",
         description: data.autoReplied ? "Tap the thread to read." : "Your coach will get back to you.",
       });
       setLocation(`/messages/${data.thread.id}`);
@@ -414,17 +414,17 @@ function Inbox({
       <div className="max-w-lg mx-auto pb-24">
         <div style={{ padding: "16px 20px 12px", borderBottom: `1px solid ${C.seam}` }}>
           <h1 style={{
-            fontFamily: "var(--font-display)",
-            fontWeight: 700,
-            fontSize: 30,
-            letterSpacing: "0.04em",
+            fontFamily: "var(--font-sans)",
+            fontSize: 26,
+            fontWeight: 500,
+            letterSpacing: "-0.02em",
             color: C.t1,
             display: "flex",
             alignItems: "center",
             gap: 8,
           }}>
-            <MessageCircle style={{ width: 24, height: 24, color: C.volt }} />
-            MESSAGES
+            <MessageCircle style={{ width: 22, height: 22, color: C.volt }} />
+            Messages
           </h1>
           <p style={{ fontSize: 11, color: C.t4, marginTop: 4 }}>
             Talk to your coach. Aithos AI replies instantly to common questions.

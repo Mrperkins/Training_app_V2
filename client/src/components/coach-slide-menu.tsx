@@ -126,7 +126,7 @@ export function CoachDesktopSidebar() {
             <Ic n="bolt" sz={14} col="#000" />
           </div>
           <div style={{ display: "flex", flexDirection: "column", lineHeight: 1 }}>
-            <span style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithos.Fit</span>
+            <span style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithōs</span>
             <span style={{ color: C.t4, fontSize: 8, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", marginTop: 2 }}>Coach</span>
           </div>
         </div>
@@ -229,7 +229,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
               <Ic n="bolt" sz={14} col="#000" />
             </div>
             <div style={{ display: "flex", flexDirection: "column", lineHeight: 1 }}>
-              <span style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithos.Fit</span>
+              <span style={{ fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700, letterSpacing: 3, color: C.t1 }}>Aithōs</span>
               <span style={{ color: C.t4, fontSize: 8, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", marginTop: 2 }}>Coach</span>
             </div>
           </div>

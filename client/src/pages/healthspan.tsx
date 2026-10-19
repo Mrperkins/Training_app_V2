@@ -420,8 +420,8 @@ export default function HealthspanPage() {
           <ArrowLeft size={20} />
         </button>
         <HeartPulse size={20} color={TEAL} />
-        <div style={{ fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 0.5, color: C.t1 }}>
-          HEALTHSPAN
+        <div style={{ fontFamily: "var(--font-sans)", fontSize: 20, fontWeight: 500, letterSpacing: "-0.01em", color: C.t1 }}>
+          Healthspan
         </div>
       </div>
 

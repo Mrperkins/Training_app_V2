@@ -184,7 +184,7 @@ export default function MicroSessionPage() {
   return (
     <div className="pb-24 max-w-lg mx-auto">
       <div className="px-4 pt-4 flex items-center gap-2">
-        <h1 className="text-lg font-black uppercase tracking-tight" data-testid="text-page-title">Micro Session</h1>
+        <h1 className="text-2xl font-medium tracking-tight" data-testid="text-page-title">Micro session</h1>
         <Badge className="ml-auto bg-amber-500/15 text-amber-400 border-0 text-[10px] font-bold uppercase tracking-wider">
           <Zap className="h-3 w-3 mr-1" />AI
         </Badge>

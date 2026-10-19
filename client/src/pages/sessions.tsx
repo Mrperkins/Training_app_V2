@@ -494,14 +494,14 @@ export default function SessionsPage() {
               style={{
                 fontFamily: "var(--font-display)",
                 fontWeight: 700,
-                fontSize: 36,
+                fontSize: 26,
                 lineHeight: 0.95,
                 letterSpacing: "-0.01em",
                 color: C.t1,
                 marginTop: 6,
               }}
             >
-              SESSIONS
+              Sessions
             </h1>
           </div>
           <button

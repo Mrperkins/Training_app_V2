@@ -738,7 +738,7 @@ function ClientAppShell({
             <VoltClientHeader user={user} onMenu={() => setMenuOpen(true)} showBack={showBack} />
           </header>
         )}
-        <main className={hideNav ? "" : "pb-20"}>
+        <main className={`aithos-shell ${hideNav ? "" : "pb-20"}`}>
           <ErrorBoundary>
             <Router />
           </ErrorBoundary>

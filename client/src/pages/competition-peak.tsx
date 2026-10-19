@@ -95,7 +95,7 @@ const D = {
   red: C.crimson,
   gold: "#F5C842",
   sans: "var(--font-sans)",
-  disp: "'Rajdhani',var(--font-sans)",
+  disp: "var(--font-sans)",
 };
 
 // ─── Phase color map ──────────────────────────────────────────────────

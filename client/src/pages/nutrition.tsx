@@ -885,7 +885,7 @@ function DietitianTab({
 
   return (
     <div className="space-y-3">
-      {/* Inline toolbar — replaces the old "Aithos.Fit DIETITIAN" sub-header
+      {/* Inline toolbar — replaces the old "Aithōs DIETITIAN" sub-header
           so /nutrition uses the same shared app header as every other
           page. The Preferences toggle and Reset-chat affordances live
           here directly above the chat transcript. */}
@@ -3580,7 +3580,7 @@ export default function NutritionPage() {
         </div>
       </div>
 
-      {/* Tab bar — Aithos.Fit premium sticky, full-bleed */}
+      {/* Tab bar — Aithōs premium sticky, full-bleed */}
       <div
         data-testid="nav-nutrition-tabs"
         className="nutrition-tabs-strip"

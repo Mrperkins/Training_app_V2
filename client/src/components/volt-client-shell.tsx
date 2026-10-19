@@ -408,7 +408,7 @@ export function VoltClientHeader({
 
 /**
  * Task #396 — AI Notifications Inbox bell. Polls unread count every 30s and
- * surfaces a tiny Aithos.Fit-yellow badge when any unread/non-dismissed insight
+ * surfaces a tiny Aithōs-yellow badge when any unread/non-dismissed insight
  * exists. Self-hides for affiliate-only accounts (the query 401s anyway and
  * just degrades to count=0). Tappable target is the entire 30×30 circle for
  * thumb-friendliness.

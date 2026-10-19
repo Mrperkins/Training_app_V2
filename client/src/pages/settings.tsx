@@ -2,7 +2,7 @@
 // /api/me/account, /api/me/change-password, /api/me/export, /api/me, and the
 // existing Stripe portal endpoint. The UI deliberately uses the standard
 // shadcn primitives (Card / Button / Input / Switch) so it inherits the
-// Aithos.Fit dark-only theme tokens without any per-page color work.
+// Aithōs dark-only theme tokens without any per-page color work.
 import { SKINS } from "@/lib/skins";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";

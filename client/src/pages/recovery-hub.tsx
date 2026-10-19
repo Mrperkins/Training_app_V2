@@ -200,7 +200,7 @@ function ToolSetup({
             color: sel.length > 0 ? C.void : C.t4,
             boxShadow: sel.length > 0 ? `0 4px 24px ${tint(C.volt, 25)}` : "none",
           }}
-        >{saving ? "SAVING…" : "SAVE MY TOOLS →"}</button>
+        >{saving ? "Saving…" : "Save my tools"}</button>
       </div>
     </div>
   );
@@ -1272,7 +1272,7 @@ export default function RecoveryHub() {
               <Heart size={15} color={C.volt} />
             </div>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>Aithos.Fit Recovery Coach</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>Aithōs Recovery Coach</div>
               <div style={{ fontSize: 10, color: C.volt }}>● PT · S&amp;C · Recovery Specialist</div>
             </div>
           </div>

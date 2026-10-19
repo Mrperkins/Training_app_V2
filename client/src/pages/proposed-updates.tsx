@@ -95,7 +95,7 @@ function ChangeRow({
           >
             <Icon size={14} />
           </span>
-          <span className="text-sm font-semibold text-white">{change.label}</span>
+          <span className="text-sm font-semibold text-foreground">{change.label}</span>
           {change.severity === "safety" && (
             <Badge variant="outline" className="text-[10px] uppercase tracking-wide" style={{ borderColor: "#EF4444", color: "#EF4444" }}>
               Safety
@@ -112,7 +112,7 @@ function ChangeRow({
           </span>
         </div>
         <p className="text-xs text-zinc-400 leading-relaxed">{change.rationale}</p>
-        <p className="text-[10px] text-zinc-600 mt-1 uppercase tracking-wide">{change.sourceEngine}</p>
+        {/* sourceEngine is an internal engine id (e.g. calculateTDEE) — not shown to athletes. */}
       </div>
     </div>
   );
@@ -172,7 +172,7 @@ function ProposalCard({
     <Card style={{ background: C.ink2, borderColor: "rgba(255,255,255,0.08)" }} data-testid={`card-proposal-${proposal.id}`}>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base text-white">
+          <CardTitle className="text-base text-foreground">
             {proposal.triggerLabel || "Plan updates proposed"}
           </CardTitle>
           <span className="text-xs text-zinc-500">{ts}</span>
@@ -232,7 +232,7 @@ function HistoryCard({ proposal }: { proposal: PlanProposal }) {
     <Card style={{ background: C.ink2, borderColor: "rgba(255,255,255,0.06)" }} data-testid={`card-history-${proposal.id}`}>
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-sm text-white">
+          <CardTitle className="text-sm text-foreground">
             {proposal.triggerLabel || "Plan updates"}{" "}
             <span className="text-xs uppercase tracking-wide ml-1" style={{ color: statusColor }}>
               {proposal.status}
@@ -315,7 +315,7 @@ export default function ProposedUpdatesPage() {
   const isLoading = pendingQ.isLoading;
 
   return (
-    <div className="min-h-screen" style={{ background: C.ink, color: "#fff" }}>
+    <div className="min-h-screen" style={{ background: C.ink, color: C.t1 }}>
       <div className="max-w-3xl mx-auto px-4 py-6">
         <div className="flex items-center gap-3 mb-6">
           <Link href="/" data-testid="link-back-home">

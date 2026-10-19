@@ -1907,7 +1907,7 @@ function CoachKpiStrip({ kpis, loading }: { kpis: CoachKpis | undefined; loading
 // the displayed number is auditable.
 function ChurnSparkline({ values, accent }: { values: number[]; accent: string }) {
   // Inline SVG sparkline — no chart lib, keeps the panel light and matches
-  // the rest of the Aithos.Fit primitives. We render a polyline + faint baseline
+  // the rest of the Aithōs primitives. We render a polyline + faint baseline
   // and a dot on the latest sample so the trend reads cleanly even when
   // every sample is zero.
   const W = 100;

@@ -119,7 +119,7 @@ const LIFETIME = {
   id: "lifetime" as const,
   name: "Lifetime Pass",
   price: 249,
-  description: "One-time payment for Aithos.Fit Pro features. No subscription, no surprise renewals.",
+  description: "One-time payment for Aithōs Pro features. No subscription, no surprise renewals.",
   note: "Includes all Pro features permanently. Elite features (AI Video Coach + Spotter) require an active monthly/yearly plan to cover ongoing API costs.",
 };
 
@@ -210,7 +210,7 @@ export default function Pricing() {
               <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
                 <Zap className="h-4 w-4 text-primary-foreground" fill="currentColor" />
               </div>
-              <span className="font-display text-xl tracking-wider">Aithos.Fit</span>
+              <span className="font-display text-xl tracking-wider">Aithōs</span>
             </div>
             <div className="flex items-center gap-3">
               <a href="/login-choice" data-testid="button-login-pricing">
@@ -500,14 +500,14 @@ export default function Pricing() {
               <div className="w-6 h-6 rounded-md gradient-primary flex items-center justify-center">
                 <Zap className="h-3 w-3 text-primary-foreground" fill="currentColor" />
               </div>
-              <span className="font-display text-base tracking-wider">Aithos.Fit</span>
+              <span className="font-display text-base tracking-wider">Aithōs</span>
             </div>
             <div className="flex items-center gap-6 text-xs text-muted-foreground">
               <a href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</a>
               <a href="/terms" className="hover:text-foreground transition-colors">Terms of Service</a>
             </div>
             <p className="text-xs text-muted-foreground">
-              &copy; {new Date().getFullYear()} Aithos.Fit. All rights reserved.
+              &copy; {new Date().getFullYear()} Aithōs. All rights reserved.
             </p>
           </div>
         </footer>

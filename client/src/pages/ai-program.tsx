@@ -90,7 +90,7 @@ const MUSCLE_WEAK_POINTS = [
 
 const GOAL_INFO: Record<string, { label: string; icon: typeof Target; desc: string; color: string }> = {
   strength: { label: "Strength", icon: Crown, desc: "Maximize 1RM on big lifts", color: "text-red-400" },
-  hypertrophy: { label: "Hypertrophy", icon: Shield, desc: "Build maximum muscle size", color: "text-purple-400" },
+  hypertrophy: { label: "Hypertrophy", icon: Shield, desc: "Build maximum muscle size", color: "text-primary" },
   recomp: { label: "Recomposition", icon: Activity, desc: "Build muscle & lose fat", color: "text-cyan-400" },
   fat_loss: { label: "Fat Loss", icon: Zap, desc: "Lean out while keeping muscle", color: "text-orange-400" },
   general_fitness: { label: "General Fitness", icon: Heart, desc: "Well-rounded conditioning", color: "text-green-400" },
@@ -120,7 +120,7 @@ function ExperienceStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDa
 
   return (
     <div className="space-y-3">
-      <h3 className="text-lg font-bold text-white">What's your training experience?</h3>
+      <h3 className="text-lg font-bold text-foreground">What's your training experience?</h3>
       <p className="text-sm text-[var(--t3)]">This helps us set the right intensity and volume</p>
       <div className="space-y-2 mt-4">
         {levels.map(({ value, label, desc, icon: Icon }) => (
@@ -128,19 +128,19 @@ function ExperienceStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDa
             key={value}
             className={`w-full text-left p-4 rounded-xl border transition-all ${
               quiz.experienceLevel === value
-                ? "border-purple-500/50 bg-purple-500/10"
+                ? "border-primary/50 bg-primary/10"
                 : "border-[var(--ink-5)] bg-[var(--ink-2)]/50 hover:border-[var(--ink-5)]"
             }`}
             onClick={() => setQuiz({ ...quiz, experienceLevel: value })}
             data-testid={`button-experience-${value}`}
           >
             <div className="flex items-center gap-3">
-              <Icon className="h-6 w-6 text-purple-400" />
+              <Icon className="h-6 w-6 text-primary" />
               <div>
-                <div className="font-bold text-white">{label}</div>
+                <div className="font-bold text-foreground">{label}</div>
                 <div className="text-xs text-[var(--t3)]">{desc}</div>
               </div>
-              {quiz.experienceLevel === value && <Check className="h-5 w-5 text-purple-400 ml-auto" />}
+              {quiz.experienceLevel === value && <Check className="h-5 w-5 text-primary ml-auto" />}
             </div>
           </button>
         ))}
@@ -152,7 +152,7 @@ function ExperienceStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDa
 function GoalsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) => void }) {
   return (
     <div className="space-y-3">
-      <h3 className="text-lg font-bold text-white">What's your primary goal?</h3>
+      <h3 className="text-lg font-bold text-foreground">What's your primary goal?</h3>
       <p className="text-sm text-[var(--t3)]">We'll optimize your program for this</p>
       <div className="space-y-2 mt-4">
         {Object.entries(GOAL_INFO).map(([key, { label, icon: Icon, desc, color }]) => (
@@ -160,7 +160,7 @@ function GoalsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
             key={key}
             className={`w-full text-left p-4 rounded-xl border transition-all ${
               quiz.primaryGoal === key
-                ? "border-purple-500/50 bg-purple-500/10"
+                ? "border-primary/50 bg-primary/10"
                 : "border-[var(--ink-5)] bg-[var(--ink-2)]/50 hover:border-[var(--ink-5)]"
             }`}
             onClick={() => setQuiz({ ...quiz, primaryGoal: key as QuizData["primaryGoal"] })}
@@ -169,10 +169,10 @@ function GoalsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
             <div className="flex items-center gap-3">
               <Icon className={`h-5 w-5 ${color}`} />
               <div>
-                <div className="font-bold text-white">{label}</div>
+                <div className="font-bold text-foreground">{label}</div>
                 <div className="text-xs text-[var(--t3)]">{desc}</div>
               </div>
-              {quiz.primaryGoal === key && <Check className="h-5 w-5 text-purple-400 ml-auto" />}
+              {quiz.primaryGoal === key && <Check className="h-5 w-5 text-primary ml-auto" />}
             </div>
           </button>
         ))}
@@ -184,7 +184,7 @@ function GoalsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
 function ScheduleStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) => void }) {
   return (
     <div className="space-y-4">
-      <h3 className="text-lg font-bold text-white">How much time do you have?</h3>
+      <h3 className="text-lg font-bold text-foreground">How much time do you have?</h3>
       <p className="text-sm text-[var(--t3)]">We'll fit your program to your schedule</p>
 
       <div>
@@ -195,7 +195,7 @@ function ScheduleStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData
               key={d}
               className={`flex-1 py-3 rounded-xl text-center font-bold transition-all ${
                 quiz.daysPerWeek === d
-                  ? "bg-purple-500/20 border border-purple-500/50 text-purple-300"
+                  ? "bg-primary/15 border border-primary/50 text-primary"
                   : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
               }`}
               onClick={() => setQuiz({ ...quiz, daysPerWeek: d })}
@@ -241,7 +241,7 @@ function EquipmentStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDat
 
   return (
     <div className="space-y-3">
-      <h3 className="text-lg font-bold text-white">What equipment do you have?</h3>
+      <h3 className="text-lg font-bold text-foreground">What equipment do you have?</h3>
       <p className="text-sm text-[var(--t3)]">Select all that apply</p>
       <div className="grid grid-cols-3 gap-2 mt-4">
         {EQUIPMENT_OPTIONS.map(eq => (
@@ -249,7 +249,7 @@ function EquipmentStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDat
             key={eq}
             className={`p-3 rounded-xl text-center text-xs font-medium transition-all ${
               quiz.equipment.includes(eq)
-                ? "bg-purple-500/20 border border-purple-500/50 text-purple-300"
+                ? "bg-primary/15 border border-primary/50 text-primary"
                 : "bg-[var(--ink-2)] border border-[var(--ink-5)] text-[var(--t3)] hover:border-[var(--ink-5)]"
             }`}
             onClick={() => toggle(eq)}
@@ -274,7 +274,7 @@ function LiftsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
 
   return (
     <div className="space-y-4">
-      <h3 className="text-lg font-bold text-white">Current strength levels</h3>
+      <h3 className="text-lg font-bold text-foreground">Current strength levels</h3>
       <p className="text-sm text-[var(--t3)]">Enter approximate 1RM in lbs (optional)</p>
       <div className="grid grid-cols-2 gap-3 mt-4">
         {[
@@ -290,7 +290,7 @@ function LiftsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
               placeholder="lbs"
               value={quiz.currentLifts[key] || ""}
               onChange={(e) => updateLift(key, e.target.value)}
-              className="bg-[var(--ink-2)] border-[var(--ink-5)] text-white mt-1"
+              className="bg-[var(--ink-2)] border-[var(--ink-5)] text-foreground mt-1"
               data-testid={`input-lift-${key}`}
             />
           </div>
@@ -303,7 +303,7 @@ function LiftsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
 function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) => void }) {
   return (
     <div className="space-y-4">
-      <h3 className="text-lg font-bold text-white">Cardio & Conditioning</h3>
+      <h3 className="text-lg font-bold text-foreground">Cardio & Conditioning</h3>
       <p className="text-sm text-[var(--t3)]">Include cardiovascular training in your program?</p>
 
       <div className="flex gap-3 mt-4">
@@ -387,7 +387,7 @@ function CardioStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) 
               placeholder="e.g. 42"
               value={quiz.currentVo2max || ""}
               onChange={(e) => setQuiz({ ...quiz, currentVo2max: e.target.value ? Number(e.target.value) : undefined })}
-              className="bg-[var(--ink-2)] border-[var(--ink-5)] text-white mt-1"
+              className="bg-[var(--ink-2)] border-[var(--ink-5)] text-foreground mt-1"
               data-testid="input-vo2max"
             />
           </div>
@@ -408,7 +408,7 @@ function DetailsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData)
 
   return (
     <div className="space-y-4">
-      <h3 className="text-lg font-bold text-white">Any weak points or limitations?</h3>
+      <h3 className="text-lg font-bold text-foreground">Any weak points or limitations?</h3>
       <p className="text-sm text-[var(--t3)]">Help us customize your program further</p>
 
       <div>
@@ -437,7 +437,7 @@ function DetailsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData)
           placeholder="e.g. Lower back pain, bad knees..."
           value={quiz.injuries}
           onChange={(e) => setQuiz({ ...quiz, injuries: e.target.value })}
-          className="bg-[var(--ink-2)] border-[var(--ink-5)] text-white mt-1"
+          className="bg-[var(--ink-2)] border-[var(--ink-5)] text-foreground mt-1"
           data-testid="input-injuries"
         />
       </div>
@@ -456,17 +456,17 @@ function ProgramPreview({ program, onSave, saving }: {
     <div className="space-y-4" data-testid="section-program-preview">
       <div className="relative overflow-hidden rounded-2xl bg-[var(--ink-2)] p-6">
         <div className="absolute inset-0 opacity-20">
-          <div className="absolute top-4 right-4 w-32 h-32 rounded-full bg-purple-500/30 blur-3xl" />
+          <div className="absolute top-4 right-4 w-32 h-32 rounded-full bg-primary/20 blur-3xl" />
         </div>
         <div className="relative z-10">
           <div className="flex items-center gap-2 mb-1">
             <Sparkles className="h-4 w-4 text-amber-400" />
             <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">AI Generated</span>
           </div>
-          <h2 className="text-xl font-black text-white mb-1" data-testid="text-program-name">{program.programName}</h2>
+          <h2 className="text-xl font-black text-foreground mb-1" data-testid="text-program-name">{program.programName}</h2>
           <p className="text-xs text-[var(--t3)] leading-relaxed mb-3" data-testid="text-program-desc">{program.description}</p>
           <div className="flex gap-2">
-            <Badge variant="outline" className="text-[10px] border-purple-500/30 text-purple-300">
+            <Badge variant="outline" className="text-[10px] border-primary/30 text-primary">
               {program.totalWeeks} Weeks
             </Badge>
             <Badge variant="outline" className="text-[10px] border-cyan-500/30 text-cyan-300">
@@ -490,7 +490,7 @@ function ProgramPreview({ program, onSave, saving }: {
               data-testid={`button-day-${idx}`}
             >
               <div>
-                <div className="text-sm font-bold text-white">Day {workout.dayNumber}: {workout.dayLabel}</div>
+                <div className="text-sm font-bold text-foreground">Day {workout.dayNumber}: {workout.dayLabel}</div>
                 <div className="text-[10px] text-[var(--t4)]">{workout.exercises.length} exercises</div>
               </div>
               {expandedDay === idx ? <ChevronLeft className="h-4 w-4 text-[var(--t4)] rotate-90" /> : <ChevronRight className="h-4 w-4 text-[var(--t4)] rotate-90" />}
@@ -501,7 +501,7 @@ function ProgramPreview({ program, onSave, saving }: {
                 {workout.exercises.map((ex, i) => (
                   <div key={i} className="bg-white/5 rounded-lg p-3" data-testid={`exercise-${idx}-${i}`}>
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-xs font-bold text-white">{ex.name}</span>
+                      <span className="text-xs font-bold text-foreground">{ex.name}</span>
                       <Badge variant="outline" className="text-[8px] px-1.5 py-0 h-4 border-[var(--ink-5)] text-[var(--t3)]">
                         {ex.equipment}
                       </Badge>
@@ -525,13 +525,13 @@ function ProgramPreview({ program, onSave, saving }: {
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-3">
               <Heart className="h-4 w-4 text-emerald-400" />
-              <span className="text-sm font-bold text-white">Cardio Sessions</span>
+              <span className="text-sm font-bold text-foreground">Cardio Sessions</span>
             </div>
             <div className="space-y-2">
               {program.cardioSessions.map((s, i) => (
                 <div key={i} className="bg-white/5 rounded-lg p-3" data-testid={`cardio-session-${i}`}>
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-white">{s.dayLabel}</span>
+                    <span className="text-xs font-bold text-foreground">{s.dayLabel}</span>
                     <Badge variant="outline" className="text-[8px] border-emerald-500/30 text-emerald-300">{s.type}</Badge>
                   </div>
                   <div className="text-[10px] text-[var(--t3)]">{s.modality} · {s.durationMin} min</div>
@@ -548,7 +548,7 @@ function ProgramPreview({ program, onSave, saving }: {
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
               <TrendingUp className="h-4 w-4 text-amber-400" />
-              <span className="text-sm font-bold text-white">Progression Plan</span>
+              <span className="text-sm font-bold text-foreground">Progression Plan</span>
             </div>
             <p className="text-xs text-[var(--t3)] leading-relaxed" data-testid="text-progression">{program.progressionNotes}</p>
           </CardContent>
@@ -682,7 +682,7 @@ export default function AIProgramBuilder() {
             <Brain className="h-8 w-8 text-[var(--volt)]" />
             <span className="text-xs uppercase tracking-[0.18em] text-[var(--t3)]">AI Working</span>
           </div>
-          <h3 className="text-lg font-bold text-white">Building Your Program</h3>
+          <h3 className="text-lg font-bold text-foreground">Building Your Program</h3>
           <p className="text-sm text-[var(--t3)] text-center max-w-xs">
             AI is designing a custom {quiz.daysPerWeek}-day {GOAL_INFO[quiz.primaryGoal]?.label.toLowerCase()} program tailored to your profile...
           </p>
@@ -735,7 +735,7 @@ export default function AIProgramBuilder() {
             <Brain className="h-6 w-6 text-black" />
           </div>
           <div>
-            <h2 className="text-lg font-black text-white">AI Program Builder</h2>
+            <h2 className="text-lg font-black text-foreground">AI Program Builder</h2>
             <p className="text-[10px] text-[var(--t3)]">Personalized training, powered by AI</p>
           </div>
         </div>
@@ -759,7 +759,7 @@ export default function AIProgramBuilder() {
           </Button>
         )}
         <Button
-          className={`flex-1 bg-[var(--ink-2)] text-white font-bold ${step === 0 ? "w-full" : ""}`}
+          className={`flex-1 bg-[var(--ink-2)] text-foreground font-bold ${step === 0 ? "w-full" : ""}`}
           onClick={handleNext}
           disabled={!canAdvance()}
           data-testid="button-next-step"
