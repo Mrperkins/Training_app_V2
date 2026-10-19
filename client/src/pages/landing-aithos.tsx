@@ -626,7 +626,7 @@ function Evidence() {
     <Section id="evidence" pad="150px 0" bg={C.bg2}>
       <SecHead no="04 / Evidence" label="The outcomes"
         title={<>After twelve<br/>weeks.</>}
-        intro="Representative twelve-week outcomes drawn from platform telemetry, not self-report — measured against each athlete's own baseline."/>
+        intro="Illustrative example of a twelve-week block: the signals every plan is measured against, tracked from each athlete's own baseline. Example figures, not results from real athletes."/>
       <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: 64, alignItems: 'start' }}>
         <div>
           {rows.map((r, i) => (
@@ -645,22 +645,13 @@ function Evidence() {
         </div>
         <div style={{ position: 'sticky', top: 110, display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div style={{ padding: 30, background: C.surf, border: `1px solid ${C.line}`, borderRadius: 6 }}>
-            <Kicker color={C.t3}>The verdict</Kicker>
-            <div style={{ fontFamily: FF.sans, fontSize: 24, color: C.t1, lineHeight: 1.35, marginTop: 16, fontWeight: 500, letterSpacing: '-0.01em' }}>
-              "The only platform that produces an audit trail my insurance carrier will accept."
-            </div>
-            <Rule color={C.line} my={20}/>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ width: 38, height: 38, borderRadius: 38, background: C.surf3, border: `1px solid ${C.line}`,
-                display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="user" size={17} color={C.t2}/></div>
-              <div>
-                <div style={{ fontFamily: FF.sans, fontSize: 13, color: C.t1, fontWeight: 600 }}>Dr. Karena Park</div>
-                <Mono color={C.t3} size={10} style={{ letterSpacing: '0.1em' }}>PT · APEX PERFORMANCE · NYC</Mono>
-              </div>
+            <Kicker color={C.t3}>How it's measured</Kicker>
+            <div style={{ fontFamily: FF.sans, fontSize: 20, color: C.t1, lineHeight: 1.4, marginTop: 16, fontWeight: 500, letterSpacing: '-0.01em' }}>
+              Every number comes from what the athlete logs or syncs — workouts, wearables, check-ins and food — compared with their own starting point. Nothing is estimated from a survey.
             </div>
           </div>
           <div style={{ padding: 28, background: C.surf, border: `1px solid ${C.line}`, borderRadius: 6 }}>
-            <Kicker color={C.t3}>1RM index · 12-week trajectory</Kicker>
+            <Kicker color={C.t3}>1RM index · 12-week trajectory · illustrative</Kicker>
             <div style={{ fontFamily: FF.sans, fontSize: 40, fontWeight: 800, color: C.t1, marginTop: 12, letterSpacing: '-0.03em' }}>108.4
               <span style={{ fontFamily: FF.mono, fontSize: 13, color: C.green, marginLeft: 10, fontWeight: 400 }}>+8.4%</span></div>
             <div style={{ marginTop: 14 }}><Spark data={TRAJ} w={300} h={80} color={C.t1} fill/></div>

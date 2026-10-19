@@ -20,6 +20,10 @@ const INTEGRATIONS: IntegrationCheck[] = [
   { name: "Twilio (SMS)", envVars: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"] },
   { name: "Web Push (VAPID)", envVars: ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"] },
   { name: "Anthropic (AI)", envVars: ["ANTHROPIC_API_KEY"] },
+  // The in-workout coach, post-workout debrief, AI program builder and the
+  // photo/video analysers run on OpenAI — without it half the team is silent.
+  { name: "OpenAI (AI)", envVars: ["OPENAI_API_KEY"] },
+  { name: "Google sign-in", envVars: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] },
   { name: "Telehealth partner", envVars: ["TELEHEALTH_PARTNER_URL"] },
 ];
 

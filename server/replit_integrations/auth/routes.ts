@@ -109,6 +109,15 @@ export function registerAuthRoutes(app: Express): void {
     });
   });
 
+  // Which sign-in methods this server offers, so the login screen never
+  // shows a button that leads to an error page.
+  app.get("/api/auth/providers", (_req, res) => {
+    res.json({
+      email: true,
+      google: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+    });
+  });
+
   // Google OAuth — only register routes if credentials are configured
   if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
     // Initiate Google OAuth flow

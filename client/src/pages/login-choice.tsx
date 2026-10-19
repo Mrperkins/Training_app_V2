@@ -11,7 +11,18 @@
  * auth flow always matches the marketing surface. Behaviour is unchanged.
  */
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+
+// Hide "Continue with Google" when the server has no Google credentials.
+function useGoogleEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/auth/providers").then(r => (r.ok ? r.json() : null)).then(d => { if (alive) setOn(!!d?.google); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return on;
+}
 import { Dumbbell, Briefcase, Eye, EyeOff, Loader2 } from "lucide-react";
 
 type Mode = "choose" | "login" | "register";
@@ -173,6 +184,7 @@ function AuthForm({
   onSwitchMode: (m: "login" | "register") => void;
 }) {
   const isRegister = mode === "register";
+  const googleEnabled = useGoogleEnabled();
 
   const [intent, setIntent] = useState<Intent>("athlete");
   const [email, setEmail] = useState("");
@@ -371,6 +383,7 @@ function AuthForm({
         )}
       </div>
 
+      {googleEnabled && (
       <a
         href={`/api/auth/google${isRegister ? `?intent=${intent}` : ""}`}
         data-testid="link-google-auth"
@@ -387,12 +400,14 @@ function AuthForm({
         <GoogleIcon />
         Continue with Google
       </a>
+      )}
 
     </form>
   );
 }
 
 export default function LoginChoice() {
+  const googleEnabled = useGoogleEnabled();
   const params = new URLSearchParams(window.location.search);
   const pickRole = params.get("pick") === "role";
 
@@ -540,6 +555,7 @@ export default function LoginChoice() {
           </button>
         </div>
 
+        {googleEnabled && (<>
         <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 24 }}>
           <div style={{ flex: 1, height: 1, background: C.line }} />
           <span style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3, textTransform: "uppercase", letterSpacing: "0.2em" }}>or sign in with</span>
@@ -562,6 +578,7 @@ export default function LoginChoice() {
           <GoogleIcon />
           Continue with Google
         </a>
+        </>)}
       </div>
     </Shell>
   );

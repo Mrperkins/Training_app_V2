@@ -37,9 +37,16 @@ and skips any that don't — so create what you have and re-run the build.
 plus one `STRIPE_PRICE_*` secret per tier you sell (full list in `.env.example`,
 e.g. `STRIPE_PRICE_COACH_SOLO_MONTHLY`). Missing price IDs just hide that tier.
 
-**Optional but recommended:** `RESEND_API_KEY` (email), `ANTHROPIC_API_KEY` and
-`OPENAI_API_KEY` (AI features — the deploy also aliases these to the
-`AI_INTEGRATIONS_*` names some modules read), `MAGIC_LINK_SECRET` (client
+**Required for the AI coaching team:** `ANTHROPIC_API_KEY` **and**
+`OPENAI_API_KEY`. The team chat, Nutritionist, Recovery Coach and daily read
+run on Anthropic; the in-workout coach, post-workout debrief, AI program
+builder and photo/video analysis run on OpenAI. With either missing, part of
+the team replies "couldn't be reached". (The deploy aliases both to the
+`AI_INTEGRATIONS_*` names some modules read.) The boot log lists both under
+`[env]` so you can confirm.
+
+**Optional but recommended:** `RESEND_API_KEY` (email — also needed for
+password-reset and invite emails), `MAGIC_LINK_SECRET` (client
 invites; falls back to SESSION_SECRET), `TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN`
 (SMS), `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` (web push).
 

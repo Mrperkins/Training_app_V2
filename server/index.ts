@@ -65,8 +65,15 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
+      // Response bodies carry athletes' health data (biometrics, food logs,
+      // pain reports, chat). Never write them to production logs — only the
+      // error message on failures. Full bodies stay available in development.
       if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+        if (process.env.NODE_ENV !== "production") {
+          logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+        } else if (res.statusCode >= 400 && typeof capturedJsonResponse.message === "string") {
+          logLine += ` :: ${capturedJsonResponse.message.slice(0, 200)}`;
+        }
       }
 
       log(logLine);
