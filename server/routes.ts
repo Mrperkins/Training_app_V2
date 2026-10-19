@@ -3633,7 +3633,12 @@ export async function registerRoutes(
           scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n");
         }
       }
-      const system = `You are Aithos AI, an elite personal traer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${toneModifier ? `\n\n${toneModifier}` : ""}`;
+      let teamCtxWorkout = "";
+      try {
+        const { buildTeamSystemPrompt } = await import("./team-brain");
+        teamCtxWorkout = await buildTeamSystemPrompt(userId, "head", { channel: "workout" });
+      } catch { /* best-effort: the session still works without the brief */ }
+      const system = `${teamCtxWorkout ? `${teamCtxWorkout}\n\n` : ""}IN-SESSION INSTRUCTIONS: You are standing next to the athlete during a live workout. Be direct, precise, and energizing. Keep responses under 3 sentences. Respect today's team plan (load ceiling, pain flags) when giving load or exercise advice.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${!teamCtxWorkout && toneModifier ? `\n\n${toneModifier}` : ""}`;
       const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
 
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
@@ -3750,11 +3755,9 @@ export async function registerRoutes(
       // Generate AI insight
       let insight = "";
       try {
-        const { buildMemoryContext: buildMemCtx } = await import("./coaching-memory-service");
-        const memCtx = await buildMemCtx(userId);
-        const pwProfile = await storage.getUserProfile(userId);
-        const pwTone = buildToneModifier(pwProfile?.motivationStyle, pwProfile?.coachStyle);
-        const sys = `${memCtx ? memCtx + "\n\n" : ""}You are Aithos AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.${pwTone ? `\n\n${pwTone}` : ""}`;
+        const { buildTeamSystemPrompt } = await import("./team-brain");
+        const teamCtx = await buildTeamSystemPrompt(userId, "head", { channel: "none" });
+        const sys = `${teamCtx}\n\nPOST-WORKOUT TEAM DEBRIEF: The athlete just finished and rated a session. Write the team's debrief as three short labeled lines — "Head Coach:" what this means for the next session; "Recovery Coach:" the recovery adjustment for the next 24 hours; "Nutritionist:" what to eat or drink now. Be specific to the data given and to today's team plan. No generic motivational filler.`;
         const feedbackText = ratingFeedbackText || ratingNote || "none";
         const scoreLabel = ratingScore !== undefined ? ` (score: ${ratingScore}/10)` : "";
         const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
@@ -3764,6 +3767,14 @@ export async function registerRoutes(
           max_completion_tokens: 500,
         });
         insight = c.choices?.[0]?.message?.content?.trim() || "Session logged. Rest up and come back strong.";
+        // Post the debrief into the athlete's team thread so the chat — and
+        // every specialist reading the shared log — knows about this session.
+        if (c.choices?.[0]?.message?.content) {
+          storage.addCoachAgentMessage({
+            userId, role: "assistant", specialist: "head", action: null,
+            content: `Session debrief — ${sessionStats.sessionLabel ?? "today's workout"}:\n${insight}`,
+          }).catch(() => { /* best-effort */ });
+        }
       } catch (err) {
         console.error("insight generation failed:", err);
         insight = "Session logged. Rest up and come back strong.";
@@ -8382,7 +8393,15 @@ HEALTHSPAN PROGRAMMING BIAS (mandatory for longevity pathway):
 - Rationale: ${bias.cardioWeek.rationale} ${bias.resistanceBias.rationale}`;
       }
 
-      const prompt = `You are an expert strength and conditioning coach. Based on the following client profile, create a complete training program.
+      // What the rest of the team knows (PT pain flags, recovery trend, nutrition,
+      // recent conversations) so the program respects it instead of ignoring it.
+      let teamBlockProgram = "";
+      try {
+        const { buildTeamBrief } = await import("./team-brain");
+        const brief = await buildTeamBrief(userId, { channel: "none" });
+        if (brief) teamBlockProgram = `\n\nWHAT THE REST OF THE COACHING TEAM KNOWS (respect every pain/injury flag and recovery constraint here; program around them):\n${brief}`;
+      } catch { /* best-effort */ }
+      const prompt = `You are the Head Coach on the athlete's Aithōs coaching team. Based on the following client profile and what your teammates know, create a complete training program.
 
 CLIENT PROFILE:
 - Experience: ${quiz.experienceLevel}
@@ -8396,7 +8415,7 @@ ${quiz.cardioDaysPerWeek ? `- Cardio Days/Week: ${quiz.cardioDaysPerWeek}` : ""}
 ${quiz.currentLifts ? `- Current Lifts (lbs): Bench ${quiz.currentLifts.benchPress || "unknown"}, Squat ${quiz.currentLifts.squat || "unknown"}, Deadlift ${quiz.currentLifts.deadlift || "unknown"}, OHP ${quiz.currentLifts.ohp || "unknown"}` : ""}
 ${quiz.currentVo2max ? `- Current VO2max: ${quiz.currentVo2max}` : ""}
 ${quiz.weakPoints?.length ? `- Weak Points: ${quiz.weakPoints.join(", ")}` : ""}
-${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}${healthspanBiasBlock}${assessmentBlock}
+${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}${healthspanBiasBlock}${assessmentBlock}${teamBlockProgram}
 
 Generate a ${quiz.daysPerWeek}-day program for 8 weeks. For each training day, specify exercises with sets, reps, and RPE.
 
@@ -10148,9 +10167,11 @@ Use evidence-based exercise selection. Include compound movements first, then is
         f: acc.f + (l.fatG || 0),
       }), { cal: 0, p: 0, c: 0, f: 0 });
 
-      const { buildMemoryContext: buildMemCtxDiet } = await import("./coaching-memory-service");
-      const memCtxDiet = await buildMemCtxDiet(userId);
-      const systemPrompt = `${memCtxDiet ? memCtxDiet + "\n\n" : ""}You are Aithos AI Dietitian — a world-class sports nutritionist and registered dietitian. Your name is "Aithos Dietitian." You specialize in performance nutrition for strength athletes and bodybuilders.
+      // Shared team brain: same brief, same plan for today, and what the athlete
+      // told the other specialists — so the Nutritionist acts as part of the team.
+      const { buildTeamSystemPrompt } = await import("./team-brain");
+      const teamCtxDiet = await buildTeamSystemPrompt(userId, "nutrition", { channel: "nutrition" });
+      const systemPrompt = `${teamCtxDiet}\n\nNUTRITIONIST INSTRUCTIONS: You specialise in performance nutrition. You are not a registered dietitian or a medical provider; for medical nutrition therapy (diabetes management, eating disorders, kidney disease, allergies) refer the athlete to a licensed professional.
 
 USER PROFILE:
 - Goal: ${goalLine}
@@ -10180,7 +10201,7 @@ Be conversational but precise. Max 3 sentences for casual replies. For plans and
 
 EXPLICIT PLAN REQUEST: The athlete is asking for a meal plan. You MUST emit a complete 7-day plan inside a single \`\`\`mealplan\`\`\` JSON fence. The "days" array MUST contain exactly 7 entries with day names "Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday" in that order. Each day MUST include Breakfast, Lunch, Dinner and Snacks. Every day's macros must sum to roughly today's pathway-adjusted calorie target.` : ""}${requestShopping ? `
 
-EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You MUST emit it inside a single \`\`\`shoppinglist\`\`\` JSON fence with categories Produce, Protein, Grains, Other (each an array of {name, qty}). Aggregate quantities sensibly across the week.` : ""}${(() => { const t = buildToneModifier(profile?.motivationStyle, profile?.coachStyle); return t ? `\n\n${t}` : ""; })()}`;
+EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You MUST emit it inside a single \`\`\`shoppinglist\`\`\` JSON fence with categories Produce, Protein, Grains, Other (each an array of {name, qty}). Aggregate quantities sensibly across the week.` : ""}`;
 
       // Persist user turn first so it shows up even on AI failure.
       // Wizard generation passes `silent: true` to skip persistence so its
@@ -17083,9 +17104,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         return res.json({ text: fallback, source: "fallback" });
       }
 
-      const { buildMemoryContext: buildMemCtxBriefing } = await import("./coaching-memory-service");
-      const memCtxBriefing = await buildMemCtxBriefing(userId);
-      const sys = `${memCtxBriefing ? memCtxBriefing + "\n\n" : ""}You are Aithos AI — the intelligence layer of a $100/month elite fitness platform. You write the first thing a serious athlete reads when they open the app. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
+      const { buildTeamSystemPrompt } = await import("./team-brain");
+      const teamCtxBriefing = await buildTeamSystemPrompt(userId, "head", { channel: "none" });
+      const sys = `${teamCtxBriefing}\n\nDAILY READ: You write, on behalf of the whole team, the first thing the athlete reads when they open the app. It must agree with today's team plan. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
       const userMsg = [
         `Athlete: ${firstName}. Pathway: ${pathway}.`,
         `Streak: ${streak} days.`,
@@ -17098,7 +17119,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
 
       try {
         const r = await anthropic.messages.create({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 240,
           system: sys,
           messages: [{ role: "user", content: userMsg }],
@@ -18418,13 +18439,14 @@ Return ONLY valid JSON with this exact structure:
           }
         }
 
-        const { buildMemoryContext: buildMemCtxMicro } = await import("./coaching-memory-service");
-        memCtxMicro = await buildMemCtxMicro(userId);
+        const { buildTeamBrief } = await import("./team-brain");
+        const b = await buildTeamBrief(userId, { channel: "none", includeTeamLog: false });
+        memCtxMicro = b ? `WHAT THE COACHING TEAM KNOWS (respect pain flags and today's plan):\n${b}` : "";
       } catch (ctxErr) {
         console.warn("[micro-session] context enrichment failed, using defaults:", ctxErr instanceof Error ? ctxErr.message : ctxErr);
       }
 
-      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are Aithos AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
+      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are the Head Coach on the athlete's Aithōs team building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
       const usr = `Build a ${input.durationMinutes}-minute ${input.intent} micro-session.\nEquipment available: ${input.equipment.join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;
@@ -20692,8 +20714,8 @@ async function registerWearableAndBillingRoutes(
           content: m.content,
         }));
 
-        const { buildMemoryContext: buildMemCtxRecovery } = await import("./coaching-memory-service");
-        const memCtxRecovery = await buildMemCtxRecovery(userId);
+        const { buildTeamSystemPrompt } = await import("./team-brain");
+        const teamCtxRecovery = await buildTeamSystemPrompt(userId, "recovery", { channel: "recovery" });
         const baseSystem = buildCoachSystemPrompt({
           readiness: ctx.readiness,
           hrvMs: ctx.hrv,
@@ -20706,7 +20728,7 @@ async function registerWearableAndBillingRoutes(
           trainingGoal: ctx.trainingGoal,
           cyclePhase: ctx.cyclePhase,
         });
-        const system = memCtxRecovery ? `${memCtxRecovery}\n\n${baseSystem}` : baseSystem;
+        const system = `${teamCtxRecovery}\n\nRECOVERY COACH INSTRUCTIONS:\n${baseSystem}`;
 
         let assistantText = "";
         try {
@@ -22973,7 +22995,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         message: z.string().max(2000).optional().default(""),
         image: z.string().optional(),
         mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]).optional(),
-        focus: z.enum(["trainer", "nutrition", "recovery", "pt", "longevity"]).optional(),
+        focus: z.enum(["trainer", "nutrition", "recovery", "pt", "longevity", "form"]).optional(),
       }).refine((d) => (d.message && d.message.trim().length > 0) || !!d.image, {
         message: "Provide a message or an image.",
       }).parse(req.body);

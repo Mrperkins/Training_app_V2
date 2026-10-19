@@ -1,4 +1,4 @@
-// Page: Aithos Coach — the unified conversational coach.
+// Page: Your Coaching Team — the shared team conversation.
 //
 // One chat thread that routes across every persona and PROPOSES actuating
 // changes. Proposed actions render a confirm card; tapping "Apply" executes
@@ -36,14 +36,20 @@ const IMG_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 // Coach launcher: named destinations -> routes.
 const NAV_ROUTES: Record<string, string> = {
   home: "/", workout: "/workout", nutrition: "/nutrition", recovery: "/recovery-hub",
-  progress: "/analytics", records: "/records", power_profile: "/power-profile",
+  progress: "/progress", records: "/progress", power_profile: "/power-profile",
   sleep: "/sleep", assessments: "/assessments", recovery_coach: "/recovery-coach",
   profile: "/profile", programs: "/programs",
 };
 
 type CoachAction = { kind: string; summary: string; params: Record<string, any> };
 type Attach = { base64: string; mediaType: string; preview: string };
-type Msg = { id?: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; image?: { data: string; mediaType: string } | null };
+type Msg = { id?: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; image?: { data: string; mediaType: string } | null; specialist?: string | null };
+
+// Who on the team led an assistant reply (server: team-brain TEAM_ROLES).
+const ROLE_TITLE: Record<string, string> = {
+  head: "Head Coach", trainer: "Head Coach", nutrition: "Nutritionist", recovery: "Recovery Coach",
+  pt: "Physical Therapist", longevity: "Longevity Coach", form: "Form Coach",
+};
 
 const SUGGESTIONS = [
   "I want to build muscle — where do I start?",
@@ -55,14 +61,21 @@ const SUGGESTIONS = [
 // In-chat specialist chips. Tapping one asks the ONE unified coach to answer
 // through a given lens (server maps these to COACH_FOCUS_STEER). Sticky until
 // tapped again or another is chosen.
-type CoachFocus = "trainer" | "nutrition" | "recovery" | "pt" | "longevity";
+type CoachFocus = "trainer" | "nutrition" | "recovery" | "pt" | "form" | "longevity";
 const SPECIALISTS: { key: CoachFocus; label: string }[] = [
-  { key: "trainer", label: "Trainer" },
+  { key: "trainer", label: "Head Coach" },
   { key: "nutrition", label: "Nutritionist" },
-  { key: "recovery", label: "Recovery" },
-  { key: "pt", label: "Physio" },
-  { key: "longevity", label: "Longevity" },
+  { key: "recovery", label: "Recovery Coach" },
+  { key: "pt", label: "Physical Therapist" },
+  { key: "form", label: "Form Coach" },
+  { key: "longevity", label: "Longevity Coach" },
 ];
+const initialFocus = (): CoachFocus | null => {
+  try {
+    const f = new URLSearchParams(window.location.search).get("focus");
+    return SPECIALISTS.some((s) => s.key === f) ? (f as CoachFocus) : null;
+  } catch { return null; }
+};
 
 export default function CoachAgentPage() {
   const { toast } = useToast();
@@ -74,7 +87,7 @@ export default function CoachAgentPage() {
   const [attach, setAttach] = useState<Attach | null>(null);
   const [recording, setRecording] = useState(false);
   const [live, setLive] = useState<"idle" | "connecting" | "live">("idle");
-  const [specialist, setSpecialist] = useState<CoachFocus | null>(null);
+  const [specialist, setSpecialist] = useState<CoachFocus | null>(initialFocus);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const recRef = useRef<MediaRecorder | null>(null);
@@ -84,12 +97,12 @@ export default function CoachAgentPage() {
 
   const { data: liveCap } = useQuery<{ configured: boolean }>({ queryKey: ["/api/coach-agent/realtime/capability"] });
 
-  type HistoryRow = { id: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; imageBase64?: string | null; imageMediaType?: string | null };
+  type HistoryRow = { id: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; imageBase64?: string | null; imageMediaType?: string | null; specialist?: string | null };
   const { data: history } = useQuery<{ messages: HistoryRow[] }>({ queryKey: ["/api/coach-agent/history"] });
   useEffect(() => {
     if (history?.messages) {
       setMsgs(history.messages.map((m) => ({
-        id: m.id, role: m.role, content: m.content, action: m.action ?? null,
+        id: m.id, role: m.role, content: m.content, action: m.action ?? null, specialist: m.specialist ?? null,
         image: m.imageBase64 ? { data: m.imageBase64, mediaType: m.imageMediaType || "image/jpeg" } : null,
       })));
     }
@@ -113,9 +126,9 @@ export default function CoachAgentPage() {
         ...(specialist ? { focus: specialist } : {}),
       });
       const turn = await res.json();
-      setMsgs((m) => [...m, { role: "assistant", content: turn.reply, action: turn.action }]);
+      setMsgs((m) => [...m, { role: "assistant", content: turn.reply, action: turn.action, specialist: turn.specialist }]);
     } catch (e: any) {
-      setMsgs((m) => [...m, { role: "assistant", content: "Something went wrong reaching the coach. Try again." }]);
+      setMsgs((m) => [...m, { role: "assistant", content: "Something went wrong reaching your team. Try again." }]);
     } finally {
       setPending(false);
     }
@@ -269,8 +282,8 @@ export default function CoachAgentPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Sparkles size={22} color={D.volt} />
           <div>
-            <div style={{ fontSize: 20, fontWeight: 700, fontFamily: D.disp, letterSpacing: 1, textTransform: "uppercase" }}>Aithos Coach</div>
-            <div style={{ fontSize: 12, color: D.t4 }}>Your trainer, dietitian, PT &amp; recovery coach — in one chat</div>
+            <div style={{ fontSize: 20, fontWeight: 700, fontFamily: D.disp, letterSpacing: 1, textTransform: "uppercase" }}>Your Coaching Team</div>
+            <div style={{ fontSize: 12, color: D.t4 }}>Head Coach, Nutritionist, Recovery Coach and PT. One conversation, one plan.</div>
           </div>
         </div>
         {msgs.length > 0 && (
@@ -284,7 +297,7 @@ export default function CoachAgentPage() {
       <div ref={scrollRef} style={{ flex: 1, overflowY: "auto", padding: "8px 16px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
         {msgs.length === 0 && (
           <div style={{ marginTop: 24 }}>
-            <p style={{ fontSize: 14, color: D.t2, marginBottom: 14 }}>Ask me anything, or tell me what you want to change — I can set your goal, start a recovery path, plan your training, and more.</p>
+            <p style={{ fontSize: 14, color: D.t2, marginBottom: 14 }}>Ask the team anything, or tell us what you want to change. The right specialist answers, and everyone sees the conversation, so you never repeat yourself.</p>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {SUGGESTIONS.map((s) => (
                 <button key={s} onClick={() => send(s)} data-testid="chip-suggestion" style={{ textAlign: "left", padding: "10px 13px", borderRadius: 10, background: D.card, border: `1px solid ${D.border}`, color: D.t2, fontSize: 13, cursor: "pointer" }}>{s}</button>
@@ -294,6 +307,11 @@ export default function CoachAgentPage() {
         )}
         {msgs.map((m, i) => (
           <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "88%" }}>
+            {m.role === "assistant" && (
+              <div data-testid="msg-specialist" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", color: D.t3, margin: "0 0 4px 4px" }}>
+                {ROLE_TITLE[m.specialist || "head"] ?? "Your team"}
+              </div>
+            )}
             <div
               data-testid={`msg-${m.role}`}
               style={{
@@ -330,7 +348,7 @@ export default function CoachAgentPage() {
             )}
           </div>
         ))}
-        {pending && <div style={{ alignSelf: "flex-start", color: D.t4, fontSize: 13, padding: "6px 4px" }}>Coach is thinking…</div>}
+        {pending && <div style={{ alignSelf: "flex-start", color: D.t4, fontSize: 13, padding: "6px 4px" }}>Your team is thinking…</div>}
       </div>
 
       {/* Live voice banner */}
@@ -388,7 +406,7 @@ export default function CoachAgentPage() {
         </div>
         {specialist && (
           <p style={{ fontSize: 11, color: D.t3, margin: "0 0 8px 2px" }} data-testid="text-specialist-hint">
-            Answering as your {SPECIALISTS.find((s) => s.key === specialist)?.label.toLowerCase()} — same coach, same context.
+            Your {SPECIALISTS.find((s) => s.key === specialist)?.label} leads the next reply. The rest of the team still sees everything.
           </p>
         )}
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -408,7 +426,7 @@ export default function CoachAgentPage() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") send(draft); }}
-            placeholder={recording ? "Listening…" : "Message your coach…"}
+            placeholder={recording ? "Listening…" : "Message your team…"}
             data-testid="input-coach-message"
             style={{ flex: 1, padding: "11px 14px", borderRadius: 10, background: D.card, border: `1px solid ${D.border}`, color: D.t1, fontSize: 14 }}
           />

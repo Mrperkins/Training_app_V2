@@ -336,6 +336,31 @@ function AddSupplementSheet({ open, onClose }) {
 // ───────────────────────────────────────────────────────────────────
 // SCREENS
 // ───────────────────────────────────────────────────────────────────
+// The coaching team speaking on a screen: each line is attributed to the
+// specialist who owns it, all drawn from the same daily team plan.
+function TeamVoice({ title = "Your team today", lines, actions = [], testId }) {
+  const { K, T } = useKit();
+  const shown = lines.filter(l => l && l.text);
+  return (
+    <Panel testId={testId}>
+      <Label>{title}</Label>
+      <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
+        {shown.map(l => (
+          <div key={l.role}>
+            <div style={{ fontFamily: K.font.mono, fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: T.accent }}>{l.role}</div>
+            <Body size={13} color={T.t1} style={{ marginTop: 3 }}>{l.text}</Body>
+          </div>
+        ))}
+      </div>
+      {actions.length > 0 && (
+        <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+          {actions.map((a, i) => <Btn key={a.label} primary={i === 0} onClick={a.onClick} testId={a.testId}>{a.label}</Btn>)}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 function Frame({ active, kicker, title, sub, children }) {
   const { K, T } = useKit();
   const { Screen, Header } = K;
@@ -413,10 +438,24 @@ export function HomeScreen() {
           actions={[{ label: "Build with AI", onClick: () => go("/ai-program") }, { label: "Browse programs", onClick: () => go("/programs") }]} />
       )}
 
-      {D.aiRead && (
-        <Panel>
-          <Label>Today's read</Label>
-          <Body size={13} color={T.t1} style={{ marginTop: 6 }}>{D.aiRead}</Body>
+      {D.live.anyData && D.synthesis ? (
+        <TeamVoice testId="card-team-today"
+          lines={[
+            { role: "Head Coach", text: D.synthesis.training?.note },
+            { role: "Nutritionist", text: D.synthesis.nutrition?.note },
+            { role: "Recovery Coach", text: D.synthesis.recovery?.note },
+          ]}
+          actions={[{ label: "Talk to your team", onClick: () => go("/aithos-coach"), testId: "button-talk-team" }]} />
+      ) : (
+        <Panel testId="card-team-intro">
+          <Label>Your coaching team</Label>
+          <Body size={13} color={T.t1} style={{ marginTop: 8 }}>
+            Your Head Coach, Nutritionist, Recovery Coach and Physical Therapist work from one shared plan and one conversation. Tell them your goal and they'll take it from there.
+          </Body>
+          <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+            <Btn primary onClick={() => go("/aithos-coach")} testId="button-talk-team">Talk to your team</Btn>
+            <Btn onClick={() => go("/coach-hub")}>Meet the team</Btn>
+          </div>
         </Panel>
       )}
 
@@ -435,8 +474,8 @@ export function HomeScreen() {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <Panel onClick={() => go("/coach-hub")} testId="card-today-coach-team">
           <Icon name="sparkle" size={16} color={T.accent} />
-          <div style={{ color: T.t1, fontSize: 14, fontWeight: 500, marginTop: 10 }}>Your Coaching Team</div>
-          <Body size={12} style={{ marginTop: 2 }}>Trainer, nutritionist, PT and more</Body>
+          <div style={{ color: T.t1, fontSize: 14, fontWeight: 500, marginTop: 10 }}>Meet your team</div>
+          <Body size={12} style={{ marginTop: 2 }}>Who does what, and how they share one plan</Body>
         </Panel>
         <Panel onClick={() => go("/profile?pathway=change")}>
           <Label>Pathway</Label>
@@ -453,7 +492,7 @@ export function RecoveryScreen() {
   const D = useAithosData();
   const { T } = useKit();
   const [, go] = useLocation();
-  const note = D.synthesis?.training?.note;
+  const rec = D.live.anyData ? D.synthesis?.recovery : null;
   return (
     <Frame active="recovery" kicker={`Recovery · ${D.kickerShort}`} title={D.live.recovery ? `${D.readinessLabel}.` : "Recovery"}
       sub={D.live.recovery ? undefined : "Nothing logged yet."}>
@@ -484,21 +523,20 @@ export function RecoveryScreen() {
               )}
             </Panel>
           )}
-          {note && (
-            <Panel pad={20}>
-              <Label>Today's guidance</Label>
-              <Body size={14} color={T.t1} style={{ marginTop: 8 }}>{note}</Body>
-            </Panel>
-          )}
         </>
       )}
+      <TeamVoice title="Recovery Coach" testId="card-team-recovery"
+        lines={rec?.note ? [{ role: "Today", text: rec.note + (rec.modalities?.length ? ` (${rec.modalities.join(", ")})` : "") }] : [{ role: "Today", text: "Tell your Recovery Coach how you slept and how you feel. They share it with the rest of the team." }]}
+        actions={[{ label: "Ask your Recovery Coach", onClick: () => go("/aithos-coach?focus=recovery"), testId: "button-ask-recovery" }]} />
       <Panel>
-        <Label>Keep it current</Label>
+        <Label>Recovery tools</Label>
         <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
           <Btn onClick={() => go("/recovery")}>Daily check-in</Btn>
           <Btn onClick={() => go("/sleep")}>Log sleep</Btn>
+          <Btn onClick={() => go("/recovery/tools")} testId="button-recovery-routines">Routines &amp; tools</Btn>
+          <Btn onClick={() => go("/pain-report")}>Report pain</Btn>
+          <Btn onClick={() => go("/recovery-coach")}>Rehab paths</Btn>
           <Btn onClick={() => go("/connections")}>Wearables</Btn>
-          <Btn onClick={() => go("/recovery-coach")}>Recovery coach</Btn>
         </div>
       </Panel>
     </Frame>
@@ -561,6 +599,11 @@ export function TrainScreen() {
             ))}
           </div>
         </Panel>
+      )}
+      {D.live.anyData && D.synthesis?.training?.note && (
+        <TeamVoice title="Head Coach" testId="card-team-train"
+          lines={[{ role: "Today", text: D.synthesis.training.note }]}
+          actions={[{ label: "Ask your Head Coach", onClick: () => go("/aithos-coach?focus=trainer") }, { label: "Form check", onClick: () => go("/video-coach") }]} />
       )}
       <div style={{ display: "flex", gap: 8 }}>
         <Btn onClick={() => go("/programs")} style={{ flex: 1 }}>Programs</Btn>
@@ -719,6 +762,13 @@ export function NutritionScreen() {
         {!D.targetsConfigured && <Body size={12} style={{ marginTop: 14 }}>Add your height, weight and goal to get personalised calorie and macro targets.</Body>}
       </Panel>
 
+      <TeamVoice title="Nutritionist" testId="card-team-nutrition"
+        lines={[{ role: "Today", text: D.live.anyData && D.synthesis?.nutrition?.note ? D.synthesis.nutrition.note + (D.synthesis.hydration?.note ? ` ${D.synthesis.hydration.note}` : "") : "Ask for a meal plan, a shopping list, or what to eat around today's session. Your Nutritionist works from the same plan as your Head Coach." }]}
+        actions={[
+          { label: "Ask your Nutritionist", onClick: () => go("/aithos-coach?focus=nutrition"), testId: "button-ask-nutrition" },
+          { label: "Meal plan & shopping list", onClick: () => go("/nutrition/tools?tab=plan"), testId: "button-meal-plan" },
+          { label: "Snap a meal photo", onClick: () => go("/nutrition/tools") },
+        ]} />
       <Panel>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <Label>Meals</Label>

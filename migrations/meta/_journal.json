@@ -15,6 +15,13 @@
       "when": 1783345966683,
       "tag": "0001_reconcile_profile_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792399620818,
+      "tag": "0002_team_chat_specialist",
+      "breakpoints": true
     }
   ]
 }

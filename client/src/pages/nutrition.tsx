@@ -3374,6 +3374,11 @@ export default function NutritionPage() {
     (a, l) => ({ cal: a.cal + l.calories, p: a.p + (l.proteinG ?? 0), c: a.c + (l.carbsG ?? 0), f: a.f + (l.fatG ?? 0) }),
     { cal: 0, p: 0, c: 0, f: 0 },
   );
+  // No personal targets yet → generic starter numbers, always labelled as such
+  // (never shown as if they were this athlete's prescription).
+  const targetsAreEstimate = profile?.recommendedCalories == null
+    && !(targets?.mode === "recomp" && targets.recomp)
+    && !(targets?.mode === "postpartum_lactating" && targets.postpartum);
   let targetCal = profile?.recommendedCalories ?? 2000;
   let targetP   = profile?.recommendedProteinG ?? 165;
   let targetC   = profile?.recommendedCarbsG ?? 250;
@@ -3558,10 +3563,10 @@ export default function NutritionPage() {
               overflow: "hidden",
             }}
           >
-            <NutritionHeroKpi val={Math.round(totals.cal)} sub={`/${targetCal} kcal`} color={C.volt} borderRight testId="kpi-calories" />
-            <NutritionHeroKpi val={Math.round(totals.p)} sub={`/${targetP}g P`} color={C.sapphire} borderRight testId="kpi-protein" />
-            <NutritionHeroKpi val={Math.round(totals.c)} sub={`/${targetC}g C`} color={C.amber} borderRight testId="kpi-carbs" />
-            <NutritionHeroKpi val={Math.round(totals.f)} sub={`/${targetF}g F`} color={C.orchid} borderRight={false} testId="kpi-fat" />
+            <NutritionHeroKpi val={Math.round(totals.cal)} sub={`/${targetCal} kcal${targetsAreEstimate ? " est." : ""}`} color={C.volt} borderRight testId="kpi-calories" />
+            <NutritionHeroKpi val={Math.round(totals.p)} sub={`/${targetP}g P${targetsAreEstimate ? " est." : ""}`} color={C.sapphire} borderRight testId="kpi-protein" />
+            <NutritionHeroKpi val={Math.round(totals.c)} sub={`/${targetC}g C${targetsAreEstimate ? " est." : ""}`} color={C.amber} borderRight testId="kpi-carbs" />
+            <NutritionHeroKpi val={Math.round(totals.f)} sub={`/${targetF}g F${targetsAreEstimate ? " est." : ""}`} color={C.orchid} borderRight={false} testId="kpi-fat" />
           </div>
 
           {/* Date nav */}
@@ -3801,6 +3806,11 @@ export default function NutritionPage() {
               </div>
             )}
 
+            {targetsAreEstimate && (
+              <div className="mb-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-foreground" data-testid="banner-targets-estimate">
+                These are generic starter targets, not yours yet. Add your height, weight and goal in your profile and your Nutritionist will set personal targets.
+              </div>
+            )}
             {/* Calories remaining bar */}
             <div className="mb-3" data-testid="row-remaining-calories">
               <div className="mb-1 flex items-center justify-between text-[11px]">

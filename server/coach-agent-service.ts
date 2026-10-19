@@ -5,11 +5,11 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { storage } from "./storage";
-import { buildMemoryContext } from "./coaching-memory-service";
 import {
-  PROPOSE_ACTION_TOOL, buildCoachSystemPrompt, validateProposedAction,
+  PROPOSE_ACTION_TOOL, TEAM_CHAT_TOOL_RULES, validateProposedAction,
   buildAnthropicMessages, buildToneModifier, type CoachAction,
 } from "@shared/coach-agent";
+import { buildTeamBrief, buildTeamSystemPrompt, routeSpecialist, TEAM_ROLES, type TeamRole } from "./team-brain";
 
 const anthropic = new Anthropic({
   apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
@@ -18,32 +18,23 @@ const anthropic = new Anthropic({
 
 const COACH_MODEL = "claude-sonnet-4-6";
 
-/** Compose the athlete context block: coaching-memory + a couple of live signals. */
+/** The shared team brief (memory, live signals, today's plan, team log). */
 async function buildAthleteContext(userId: string): Promise<string> {
   const parts: string[] = [];
-  try {
-    const mem = await buildMemoryContext(userId);
-    if (mem) parts.push(mem);
-  } catch { /* best-effort */ }
-  try {
-    const profile = await storage.getUserProfile(userId);
-    if (profile?.pathway) parts.push(`- current_pathway: ${profile.pathway}`);
-    if (Array.isArray(profile?.trainingDayPattern)) {
-      const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-      const on = (profile!.trainingDayPattern as boolean[]).map((b, i) => b ? days[i] : null).filter(Boolean);
-      if (on.length) parts.push(`- training_days: ${on.join(", ")}`);
-    }
-  } catch { /* best-effort */ }
+  try { parts.push(await buildTeamBrief(userId, { channel: "team" })); } catch { /* best-effort */ }
   try {
     const active = await storage.getActiveRehabProtocol(userId);
     if (active) parts.push(`- active_recovery_path: ${active.region} (${active.phase} phase)`);
   } catch { /* best-effort */ }
-  return parts.join("\n");
+  return parts.filter(Boolean).join("\n");
 }
 
 export interface CoachAgentTurn {
   reply: string;
   action: CoachAction | null;
+  /** Which team member led this reply. */
+  specialist: TeamRole;
+  specialistTitle: string;
 }
 
 // Optional per-turn "specialist" steer from the in-chat coach-hub chips. The
@@ -52,6 +43,7 @@ export interface CoachAgentTurn {
 // "Nutritionist" visibly makes the one brain wear that hat.
 export const COACH_FOCUS_STEER: Record<string, string> = {
   trainer: "For this reply, foreground your strength & conditioning coaching expertise (training, load, technique).",
+  head: "For this reply, foreground your strength & conditioning coaching expertise (training, load, technique).",
   nutrition: "For this reply, foreground your sports-dietitian expertise (fuelling, macros, food choices).",
   recovery: "For this reply, foreground your recovery-coach expertise (readiness, sleep, HRV, load management).",
   pt: "For this reply, foreground your physical-therapist expertise (pain, mobility, rehab), staying within non-clinical coaching bounds.",
@@ -67,7 +59,7 @@ export async function buildRealtimeInstructions(userId: string): Promise<string>
   const tone = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
   const ctx = await buildAthleteContext(userId);
   return [
-    "You are Aithos Coach — the athlete's single unified voice coach, drawing on strength & conditioning, sports nutrition, physical therapy/recovery, and performance science. Speak naturally and concisely, like a coach on the phone.",
+    "You are the athlete's Aithōs coaching team on a live voice call — Head Coach, Nutritionist, Recovery Coach and Physical Therapist sharing one memory and one plan for today. Speak as one team, naturally and concisely, like a coach on the phone.",
     tone,
     ctx ? `What you know about this athlete:\n${ctx}` : "",
     "You are not a licensed clinician: if they describe red-flag symptoms (chest pain, spreading numbness/weakness, loss of bladder/bowel control, severe night pain, or pain after trauma), tell them to stop and see a professional.",
@@ -98,11 +90,16 @@ export async function runCoachAgentTurn(
   const history = await storage.getCoachAgentMessages(userId, 20);
   const messages = buildAnthropicMessages(history) as any;
 
-  const profile = await storage.getUserProfile(userId);
-  const tone = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
-  let system = buildCoachSystemPrompt(await buildAthleteContext(userId), tone);
+  // The team decides who leads this reply (explicit chip wins, else topic).
+  const specialist = routeSpecialist(userMessage || "", focus);
+  let system = await buildTeamSystemPrompt(userId, specialist, { channel: "team" });
+  try {
+    const active = await storage.getActiveRehabProtocol(userId);
+    if (active) system += `\n- active_recovery_path: ${active.region} (${active.phase} phase)`;
+  } catch { /* best-effort */ }
+  system += `\n\n${TEAM_CHAT_TOOL_RULES}`;
   const steer = focus ? COACH_FOCUS_STEER[focus] : undefined;
-  if (steer) system += `\n\n${steer} You remain one unified coach — don't announce a handoff.`;
+  if (steer) system += `\n\n${steer}`;
 
   let reply = "";
   let action: CoachAction | null = null;
@@ -127,12 +124,13 @@ export async function runCoachAgentTurn(
     }
   } catch (err) {
     console.error("[coach-agent] Claude call failed:", (err as Error).message);
-    reply = "I'm having trouble reaching my coaching brain right now. Try again in a moment.";
+    reply = "Your team couldn't be reached just now. Try again in a moment.";
   }
 
   await storage.addCoachAgentMessage({
     userId, role: "assistant", content: reply,
     action: action ? (action as unknown as Record<string, unknown>) : null,
+    specialist,
   });
-  return { reply, action };
+  return { reply, action, specialist, specialistTitle: TEAM_ROLES[specialist].title };
 }

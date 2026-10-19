@@ -200,8 +200,13 @@ function Router() {
       <Route path="/progress">{() => <AithosScreen screen="progress" />}</Route>
       <Route path="/dashboard-classic"><Redirect to="/" /></Route>
       <Route path="/today-lite"><Redirect to="/" /></Route>
-      <Route path="/recovery-hub-classic"><Redirect to="/recovery-hub" /></Route>
-      <Route path="/nutrition-classic"><Redirect to="/nutrition" /></Route>
+      {/* Specialist workspaces reached from the Nutrition / Recovery tabs:
+          the Nutritionist's meal plans, shopping list, photo logging and chat,
+          and the Recovery Coach's routines, tools and pain tracking. */}
+      <Route path="/nutrition/tools" component={NutritionPage} />
+      <Route path="/recovery/tools" component={RecoveryHub} />
+      <Route path="/recovery-hub-classic"><Redirect to="/recovery/tools" /></Route>
+      <Route path="/nutrition-classic"><Redirect to="/nutrition/tools" /></Route>
       <Route path="/records"><Redirect to="/progress" /></Route>
       <Route path="/goals" component={GoalsPage} />
       <Route path="/commitment-contract" component={CommitmentContractPage} />
@@ -347,10 +352,10 @@ function ClientBottomNav() {
   const [location] = useLocation();
   const tabs: Array<{ href: string; icon: Parameters<typeof AIcon>[0]["name"]; label: string; match: string[]; testId: string }> = [
     { href: "/", icon: "home", label: "Today", match: ["/", "/dashboard-classic", "/customize-plan"], testId: "nav-today" },
-    { href: "/recovery-hub", icon: "pulse", label: "Recovery", match: ["/recovery-hub", "/recovery-score", "/recovery", "/sleep"], testId: "nav-recovery" },
+    { href: "/recovery-hub", icon: "pulse", label: "Recovery", match: ["/recovery-hub", "/recovery-score", "/recovery", "/recovery/tools", "/sleep"], testId: "nav-recovery" },
     { href: "/train", icon: "dumbbell", label: "Train", match: ["/train", "/programs", "/workout", "/program-builder", "/ai-program", "/import-program", "/exercises", "/video-coach", "/ai-spotter"], testId: "nav-train" },
     { href: "/progress", icon: "chart", label: "Progress", match: ["/progress", "/analytics", "/records", "/body-composition", "/volume"], testId: "nav-progress" },
-    { href: "/nutrition", icon: "plate", label: "Nutrition", match: ["/nutrition", "/supplements"], testId: "nav-nutrition" },
+    { href: "/nutrition", icon: "plate", label: "Nutrition", match: ["/nutrition", "/nutrition/tools", "/supplements"], testId: "nav-nutrition" },
   ];
   return (
     <nav

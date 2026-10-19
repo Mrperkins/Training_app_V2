@@ -980,6 +980,9 @@ export const coachAgentMessages = pgTable("coach_agent_messages", {
   // Optional image attachment on a user turn (base64 payload + media type).
   imageBase64: text("image_base64"),
   imageMediaType: text("image_media_type"),
+  // Which team member led an assistant turn (head | nutrition | recovery |
+  // pt | longevity | form). Null on user turns and on pre-team history.
+  specialist: text("specialist"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 export const insertCoachAgentMessageSchema = createInsertSchema(coachAgentMessages).omit({ id: true, createdAt: true });
