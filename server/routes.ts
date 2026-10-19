@@ -3771,7 +3771,7 @@ export async function registerRoutes(
         // every specialist reading the shared log — knows about this session.
         if (c.choices?.[0]?.message?.content) {
           storage.addCoachAgentMessage({
-            userId, role: "assistant", specialist: "head", action: null,
+            userId, role: "assistant", specialist: "head", source: "debrief", action: null,
             content: `Session debrief — ${sessionStats.sessionLabel ?? "today's workout"}:\n${insight}`,
           }).catch(() => { /* best-effort */ });
         }
@@ -10084,7 +10084,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
       }
       return { ...m, content: stripFences(m.content) || m.content, proposedPlan, proposedShop };
     });
-    res.json({ messages });
+    // One team conversation: also show what the athlete discussed with the
+    // Nutritionist in the team chat (negative ids keep keys unique).
+    const { teamChatTurnsFor } = await import("./team-brain");
+    const fromTeam = (await teamChatTurnsFor(userId, ["nutrition"])).map(t => ({
+      id: -t.id, userId, role: t.role, content: t.content, createdAt: t.createdAt,
+      hasPlan: false, hasShop: false, proposedPlan: null, proposedShop: null, fromTeamChat: true,
+    }));
+    const merged = [...messages, ...fromTeam].sort((a: any, b: any) =>
+      new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime());
+    res.json({ messages: merged });
   });
 
   // DELETE — clear the transcript (used by "Reset chat")
@@ -10206,11 +10215,13 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       // Persist user turn first so it shows up even on AI failure.
       // Wizard generation passes `silent: true` to skip persistence so its
       // internal prompts never leak into Dietitian Chat history.
+      const teamBrain = await import("./team-brain");
       if (!silent) {
         await storage.appendDietitianMessage({
           userId, role: "user", content: userTurn,
           hasPlan: false, hasShop: false,
         });
+        await teamBrain.mirrorToTeamThread(userId, "user", userTurn, "nutrition", "dietitian");
       }
 
       // Build the API replay. Prefer the client-supplied transcript when
@@ -10224,12 +10235,16 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         apiMsgs = parsed.data.messages;
       } else {
         const history = await storage.getDietitianMessages(userId, 20);
-        apiMsgs = history.map(m => ({
-          role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
-          content: m.content,
-        }));
+        const teamTurns = await teamBrain.teamChatTurnsFor(userId, ["nutrition"], 20);
+        const { normalizeTurns } = await import("@shared/team");
+        const mergedHistory = [
+          ...history.map(m => ({ at: new Date(m.createdAt ?? 0).getTime(), role: m.role === "assistant" ? ("assistant" as const) : ("user" as const), content: m.content })),
+          ...teamTurns.map(t => ({ at: new Date(t.createdAt).getTime(), role: t.role, content: t.content })),
+        ].sort((a, b) => a.at - b.at);
+        apiMsgs = normalizeTurns(mergedHistory.map(({ role, content }) => ({ role, content }))) as typeof apiMsgs;
         if (silent) {
           apiMsgs.push({ role: "user", content: userTurn });
+          apiMsgs = normalizeTurns(apiMsgs) as typeof apiMsgs;
         }
       }
 
@@ -10258,6 +10273,10 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         proposedShop: (shopJson as object | null) ?? null,
       });
 
+      if (saved) {
+        const extra = [planJson ? "I've proposed a 7-day meal plan — review it in your Meal plan." : "", shopJson ? "A shopping list is ready to review." : ""].filter(Boolean).join(" ");
+        await teamBrain.mirrorToTeamThread(userId, "assistant", [cleanReply === "(no response)" ? "" : cleanReply, extra].filter(Boolean).join("\n\n"), "nutrition", "dietitian");
+      }
       res.json({
         message: saved ? { ...saved, content: cleanReply } : null,
         proposedPlan: planJson,
@@ -20687,7 +20706,14 @@ async function registerWearableAndBillingRoutes(
       try {
         const userId = getUserId(req);
         const rows = await storage.getRecoveryChatMessages(userId, 50);
-        res.json(rows);
+        // One team conversation: include the athlete's team-chat exchanges
+        // with the Recovery Coach and PT (negative ids keep keys unique).
+        const { teamChatTurnsFor } = await import("./team-brain");
+        const fromTeam = (await teamChatTurnsFor(userId, ["recovery", "pt"])).map(t => ({
+          id: -t.id, userId, role: t.role, content: t.content, createdAt: t.createdAt, fromTeamChat: true,
+        }));
+        res.json([...rows, ...fromTeam].sort((a: any, b: any) =>
+          new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime()));
       } catch (e: any) {
         res.status(500).json({ message: e.message });
       }
@@ -20706,13 +20732,17 @@ async function registerWearableAndBillingRoutes(
         await storage.appendRecoveryChatMessage({
           userId, role: "user", content: parsed.data.content,
         });
+        const teamBrainRec = await import("./team-brain");
+        await teamBrainRec.mirrorToTeamThread(userId, "user", parsed.data.content, "recovery", "recovery");
 
         const ctx = await loadHubContext(userId);
         const history = await storage.getRecoveryChatMessages(userId, 20);
-        const messages = history.map(m => ({
-          role: m.role === "assistant" ? "assistant" as const : "user" as const,
-          content: m.content,
-        }));
+        const teamTurnsRec = await teamBrainRec.teamChatTurnsFor(userId, ["recovery", "pt"], 20);
+        const { normalizeTurns: normalizeRec } = await import("@shared/team");
+        const messages = normalizeRec([
+          ...history.map(m => ({ at: new Date(m.createdAt).getTime(), role: m.role === "assistant" ? "assistant" as const : "user" as const, content: m.content })),
+          ...teamTurnsRec.map(t => ({ at: new Date(t.createdAt).getTime(), role: t.role, content: t.content })),
+        ].sort((a, b) => a.at - b.at).map(({ role, content }) => ({ role, content }))) as Array<{ role: "user" | "assistant"; content: string }>;
 
         const { buildTeamSystemPrompt } = await import("./team-brain");
         const teamCtxRecovery = await buildTeamSystemPrompt(userId, "recovery", { channel: "recovery" });
@@ -20751,6 +20781,7 @@ async function registerWearableAndBillingRoutes(
         const saved = await storage.appendRecoveryChatMessage({
           userId, role: "assistant", content: assistantText,
         });
+        await teamBrainRec.mirrorToTeamThread(userId, "assistant", assistantText, "recovery", "recovery");
         res.json({ message: saved, passiveOnly: ctx.passiveOnly });
       } catch (e: any) {
         res.status(500).json({ message: e.message });

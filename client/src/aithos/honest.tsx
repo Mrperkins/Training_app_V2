@@ -336,6 +336,8 @@ function AddSupplementSheet({ open, onClose }) {
 // ───────────────────────────────────────────────────────────────────
 // SCREENS
 // ───────────────────────────────────────────────────────────────────
+const NO_TARGETS_NOTE = "You don't have personal targets yet. Add your height, weight and goal and I'll set them. Until then, log what you eat so the whole team can see it.";
+
 // The coaching team speaking on a screen: each line is attributed to the
 // specialist who owns it, all drawn from the same daily team plan.
 function TeamVoice({ title = "Your team today", lines, actions = [], testId }) {
@@ -442,7 +444,7 @@ export function HomeScreen() {
         <TeamVoice testId="card-team-today"
           lines={[
             { role: "Head Coach", text: D.synthesis.training?.note },
-            { role: "Nutritionist", text: D.synthesis.nutrition?.note },
+            { role: "Nutritionist", text: D.targetsConfigured ? D.synthesis.nutrition?.note : NO_TARGETS_NOTE },
             { role: "Recovery Coach", text: D.synthesis.recovery?.note },
           ]}
           actions={[{ label: "Talk to your team", onClick: () => go("/aithos-coach"), testId: "button-talk-team" }]} />
@@ -763,7 +765,7 @@ export function NutritionScreen() {
       </Panel>
 
       <TeamVoice title="Nutritionist" testId="card-team-nutrition"
-        lines={[{ role: "Today", text: D.live.anyData && D.synthesis?.nutrition?.note ? D.synthesis.nutrition.note + (D.synthesis.hydration?.note ? ` ${D.synthesis.hydration.note}` : "") : "Ask for a meal plan, a shopping list, or what to eat around today's session. Your Nutritionist works from the same plan as your Head Coach." }]}
+        lines={[{ role: "Today", text: !D.targetsConfigured ? NO_TARGETS_NOTE : D.live.anyData && D.synthesis?.nutrition?.note ? D.synthesis.nutrition.note + (D.synthesis.hydration?.note ? ` ${D.synthesis.hydration.note}` : "") : "Ask for a meal plan, a shopping list, or what to eat around today's session. Your Nutritionist works from the same plan as your Head Coach." }]}
         actions={[
           { label: "Ask your Nutritionist", onClick: () => go("/aithos-coach?focus=nutrition"), testId: "button-ask-nutrition" },
           { label: "Meal plan & shopping list", onClick: () => go("/nutrition/tools?tab=plan"), testId: "button-meal-plan" },

@@ -118,10 +118,9 @@ function ToolSetup({
           position: "absolute", left: 0, top: 0, bottom: 0, width: 3,
           background: `linear-gradient(180deg, transparent, ${C.volt}, transparent)`,
         }} />
-        <div style={{ position: "relative", padding: "52px 20px 24px" }}>
+        <div style={{ position: "relative", padding: "20px 20px 20px" }}>
           <Label color={C.t5} style={{ marginBottom: 6 }}>One-time setup</Label>
-          <div style={{ fontFamily: "var(--font-display)", fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: .88 }}>WHAT TOOLS</div>
-          <div style={{ fontFamily: "var(--font-display)", fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: .88, marginBottom: 12 }}>DO YOU HAVE?</div>
+          <div style={{ fontFamily: "var(--font-sans)", fontSize: 26, color: C.t1, letterSpacing: "-0.02em", lineHeight: 1.15, fontWeight: 500, marginBottom: 8 }}>What recovery tools do you have?</div>
           <div style={{ fontSize: 13, color: C.t4, lineHeight: 1.6 }}>
             Your plan will only include exercises you can actually do. Select everything available to you.
           </div>
@@ -635,24 +634,7 @@ export default function RecoveryHub() {
               >
                 {new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}
               </div>
-              <div
-                data-testid="text-display-title-line1"
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontSize: 52, color: C.t1,
-                  letterSpacing: 1.5, lineHeight: 0.88,
-                  fontWeight: 700, textTransform: "uppercase",
-                }}
-              >YOUR</div>
-              <div
-                data-testid="text-display-title-line2"
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontSize: 52, color: C.volt,
-                  letterSpacing: 1.5, lineHeight: 0.88,
-                  fontWeight: 700, textTransform: "uppercase",
-                }}
-              >RECOVERY</div>
+              <div data-testid="text-display-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, color: C.t1, letterSpacing: "-0.02em", lineHeight: 1.15, fontWeight: 500 }}>Recovery Coach&apos;s workspace</div>
             </div>
             <div style={{ marginTop: 22, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
               <Arc pct={(readinessScore ?? 0) / 100} size={80} stroke={6} color={recColor} glow>
@@ -1320,7 +1302,7 @@ export default function RecoveryHub() {
                 borderRadius: "16px 16px 16px 4px", padding: "12px 16px",
                 fontSize: 13, color: C.t2, lineHeight: 1.6, marginBottom: 12,
               }} data-testid="text-coach-greeting">
-                I'm your Aithos.Fit Recovery Coach. {readinessScore != null
+                I'm your Recovery Coach. Everything here is shared with the rest of your team. {readinessScore != null
                   ? `I can see your readiness is ${readinessScore} today — ${rec?.label.toLowerCase()} is the call.`
                   : "Tell me how you're feeling and I'll build the right session."}
                 {" "}Ask me anything about mobility, soft tissue, breathwork, or recovery protocols.
@@ -1347,6 +1329,9 @@ export default function RecoveryHub() {
                   padding: "10px 14px",
                   border: msg.role === "user" ? "none" : `1px solid ${C.seam}`,
                 }}>
+                  {(msg as { fromTeamChat?: boolean }).fromTeamChat && (
+                    <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", opacity: 0.7, marginBottom: 2 }} data-testid="tag-from-team-chat">From your team chat</div>
+                  )}
                   <div style={{
                     fontSize: 13, lineHeight: 1.7,
                     color: msg.role === "user" ? C.void : C.t2,

@@ -102,34 +102,100 @@ async function describeLiveSignals(userId: string): Promise<string> {
     } else {
       out.push(`- eaten today: nothing logged yet`);
     }
+    if (!p?.recommendedCalories) {
+      out.push(`- nutrition targets: not set yet (no height/weight/goal on file) — don't quote calorie or macro targets; suggest setting them in the profile`);
+    }
     if (ctx.activeSupplements?.length) out.push(`- supplements: ${ctx.activeSupplements.filter((s: any) => s.isActive !== false).map((s: any) => s.name).slice(0, 8).join(", ")}`);
     if (ctx.recentPainReports?.length) out.push(`- pain reports in last 14 days: ${ctx.recentPainReports.length}`);
     if (ctx.cyclePhase) out.push(`- cycle phase: ${ctx.cyclePhase}`);
+    // Specialist tool results the whole team should know about.
+    const lab: any = ctx.latestLabReport;
+    if (lab && lab.status === "confirmed") {
+      const changes = (lab.changeSummary?.items ?? []).slice(0, 4)
+        .map((i: any) => `${i.label} ${i.from ?? "—"} → ${i.to ?? "—"}`).join("; ");
+      out.push(`- latest lab (${String(lab.type).replace(/_/g, " ")}${lab.testDate ? `, ${lab.testDate}` : ""})${changes ? `: ${changes}` : ""}`);
+    }
+    try {
+      const audits = (await storage.getVideoAuditsForAthlete(userId))
+        .filter((a: any) => (a.status === "ready" || a.status === "sent") && a.reportJson)
+        .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const a: any = audits[0];
+      if (a) {
+        const r = a.coachReportJson ?? a.reportJson;
+        const cues = Array.isArray(r?.cues) ? r.cues.slice(0, 2).join("; ") : "";
+        out.push(`- latest form check (${a.exerciseName}, ${new Date(a.createdAt).toDateString()}): ${clip(String(r?.summary ?? ""), 160)}${cues ? ` Cues: ${cues}` : ""}`);
+      }
+    } catch { /* best-effort */ }
     return out.length ? `LIVE SIGNALS:\n${out.join("\n")}` : "";
   } catch {
     return "";
   }
 }
 
-/** What the athlete recently discussed with the rest of the team. */
+const SOURCE_FOR_CHANNEL: Partial<Record<TeamChannel, string | null>> = {
+  team: null, nutrition: "dietitian", recovery: "recovery",
+};
+const FAILURE_RE = /^Your team couldn't be reached|^Connection issue|^I had trouble responding/;
+const titleOf = (s?: string | null) => TEAM_ROLES[(s as TeamRole) || "head"]?.title ?? "Head Coach";
+
+/**
+ * What the athlete recently discussed with the team. Every conversation —
+ * team chat, the Nutritionist's and Recovery Coach's workspace chats, and the
+ * post-workout debrief — lives in ONE stored thread (coach_agent_messages);
+ * the calling channel's own turns are skipped because they are already in its
+ * model history.
+ */
 async function describeTeamLog(userId: string, exclude: TeamChannel): Promise<string> {
-  type Turn = { at: number; who: string; role: string; text: string };
-  const turns: Turn[] = [];
-  const add = (rows: any[], who: (r: any) => string) => {
-    for (const r of rows) turns.push({ at: new Date(r.createdAt).getTime() || 0, who: who(r), role: r.role, text: String(r.content || "") });
-  };
-  try {
-    if (exclude !== "team") add(await storage.getCoachAgentMessages(userId, 8), (r) => TEAM_ROLES[(r.specialist as TeamRole) || "head"]?.title ?? "Head Coach");
-  } catch { /* table may be missing on old DBs */ }
-  try { if (exclude !== "nutrition") add(await storage.getDietitianMessages(userId, 6), () => "Nutritionist"); } catch { /* */ }
-  try { if (exclude !== "recovery") add(await storage.getRecoveryChatMessages(userId, 6), () => "Recovery Coach"); } catch { /* */ }
+  let rows: any[] = [];
+  try { rows = await storage.getCoachAgentMessages(userId, 30); } catch { return ""; }
+  const skip = exclude in SOURCE_FOR_CHANNEL ? SOURCE_FOR_CHANNEL[exclude] : undefined;
   const since = Date.now() - 14 * 24 * 60 * 60 * 1000;
-  const recent = turns.filter((t) => t.at >= since && t.text.trim() && !/^Your team couldn't be reached|^Connection issue|^I had trouble responding/.test(t.text)).sort((a, b) => a.at - b.at || (a.role === "user" ? -1 : 1)).slice(-10);
+  const recent = rows
+    .filter((r) => (skip === undefined || (r.source ?? null) !== skip))
+    .filter((r) => new Date(r.createdAt).getTime() >= since && String(r.content || "").trim() && !FAILURE_RE.test(r.content))
+    .slice(-12);
   if (!recent.length) return "";
+  const where = (src?: string | null) => (src === "dietitian" ? " (meal-plan chat)" : src === "recovery" ? " (recovery chat)" : src === "debrief" ? " (post-workout debrief)" : "");
   return [
-    "RECENT CONVERSATIONS WITH THE REST OF THE TEAM (oldest first) — build on these; don't ask the athlete to repeat themselves:",
-    ...recent.map((t) => `- [${new Date(t.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}] ${t.role === "user" ? `Athlete → ${t.who}` : t.who}: ${clip(t.text.replace(/\s+/g, " "), 220)}`),
+    "RECENT CONVERSATIONS WITH THE TEAM (oldest first) — build on these; don't ask the athlete to repeat themselves:",
+    ...recent.map((r) => {
+      const d = new Date(r.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const who = titleOf(r.specialist);
+      const text = clip(String(r.content).replace(/\s+/g, " "), 220);
+      return r.role === "user" ? `- [${d}] Athlete → ${who}${where(r.source)}: ${text}` : `- [${d}] ${who}${where(r.source)}: ${text}`;
+    }),
   ].join("\n");
+}
+
+/** Record a specialist-workspace turn in the one shared team thread. */
+export async function mirrorToTeamThread(
+  userId: string, role: "user" | "assistant", content: string, specialist: TeamRole, source: "dietitian" | "recovery" | "debrief",
+): Promise<void> {
+  const text = content.trim();
+  if (!text || FAILURE_RE.test(text)) return;
+  try {
+    await storage.addCoachAgentMessage({ userId, role, content: text, specialist, source, action: null });
+  } catch (e) {
+    console.error("[team] mirror failed:", (e as Error).message);
+  }
+}
+
+/**
+ * Team-chat exchanges led by the given specialists (user turn + reply), so a
+ * specialist workspace shows — and its model sees — what the athlete already
+ * discussed with that specialist in the team chat.
+ */
+export async function teamChatTurnsFor(userId: string, specialists: TeamRole[], limit = 40): Promise<Array<{ id: number; role: "user" | "assistant"; content: string; createdAt: Date; specialist: string | null }>> {
+  let rows: any[] = [];
+  try { rows = await storage.getCoachAgentMessages(userId, limit); } catch { return []; }
+  const out: any[] = [];
+  rows.forEach((r, i) => {
+    if (r.source || r.role !== "assistant" || !specialists.includes(r.specialist) || FAILURE_RE.test(r.content)) return;
+    const prev = rows[i - 1];
+    if (prev && prev.role === "user" && !prev.source) out.push(prev);
+    out.push(r);
+  });
+  return out.map((r) => ({ id: r.id, role: r.role, content: r.content, createdAt: r.createdAt, specialist: r.specialist ?? null }));
 }
 
 export interface TeamBriefOptions {

@@ -693,3 +693,38 @@ html[data-mode="light"] {
   --border: 216 13% 88%; --input: 216 13% 88%; --ring: 212 47% 45%;
   color-scheme: light;
 }
+
+
+/* ── Specialist workspaces (/nutrition/tools, /recovery/tools) ───────────
+   These pages predate the Aithōs screens. Bring their type in line: section
+   headings become small tracked labels (like the tab screens' labels),
+   display numerals and display-font text use the app's sans face. */
+.aithos-tools .font-bebas.tracking-wide,
+.aithos-tools .font-bebas[class*="tracking-wide"] {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px !important;
+  line-height: 1.4;
+  letter-spacing: 0.14em !important;
+  font-weight: 500;
+  color: hsl(var(--muted-foreground)) !important;
+}
+.aithos-tools .font-bebas:not(.tracking-wide):not([class*="tracking-"]) {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.aithos-tools .font-bebas[class*="tracking-[0.15em]"] {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: 0.02em !important;
+  font-size: 14px !important;
+}
+.aithos-tools [style*="var(--font-display)"] {
+  font-family: var(--font-sans) !important;
+  letter-spacing: -0.01em !important;
+}
+.aithos-tools h1, .aithos-tools h2, .aithos-tools h3 {
+  font-family: var(--font-sans);
+  letter-spacing: -0.01em;
+}

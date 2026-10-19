@@ -203,8 +203,8 @@ function Router() {
       {/* Specialist workspaces reached from the Nutrition / Recovery tabs:
           the Nutritionist's meal plans, shopping list, photo logging and chat,
           and the Recovery Coach's routines, tools and pain tracking. */}
-      <Route path="/nutrition/tools" component={NutritionPage} />
-      <Route path="/recovery/tools" component={RecoveryHub} />
+      <Route path="/nutrition/tools">{() => <div className="aithos-tools"><NutritionPage /></div>}</Route>
+      <Route path="/recovery/tools">{() => <div className="aithos-tools"><RecoveryHub /></div>}</Route>
       <Route path="/recovery-hub-classic"><Redirect to="/recovery/tools" /></Route>
       <Route path="/nutrition-classic"><Redirect to="/nutrition/tools" /></Route>
       <Route path="/records"><Redirect to="/progress" /></Route>

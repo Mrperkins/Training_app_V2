@@ -1012,6 +1012,9 @@ function DietitianTab({
         ))}
       </div>
 
+      <p className="px-1 text-[11px]" style={{ color: C.t3 }} data-testid="text-shared-thread-note">
+        Part of your team conversation: your Head Coach and Recovery Coach see this chat, and what you tell them shows up here.
+      </p>
       {/* Messages */}
       <div
         className="flex min-h-[280px] flex-col gap-3 p-3"
@@ -1075,6 +1078,9 @@ function DietitianTab({
                     }
                 }
               >
+                {(msg as { fromTeamChat?: boolean }).fromTeamChat && (
+                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider opacity-70" data-testid="tag-from-team-chat">From your team chat</div>
+                )}
                 <div className="whitespace-pre-wrap" data-testid={`text-msg-${msg.id}`}>{msg.content}</div>
                 {showPlanCard && (
                   <div
@@ -1207,7 +1213,7 @@ function DietitianTab({
           value={chatInput}
           onChange={e => setChatInput(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
-          placeholder="Ask your dietitian anything…"
+          placeholder="Ask your Nutritionist anything…"
           rows={1}
           className="min-h-[40px] resize-none border-0 bg-transparent text-sm focus-visible:ring-0"
           data-testid="input-chat"
@@ -3506,28 +3512,7 @@ export default function NutritionPage() {
               >
                 {todayHeroLabel}
               </div>
-              <div
-                data-testid="text-display-title-line1"
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontSize: 52, color: C.t1,
-                  letterSpacing: 1.5, lineHeight: 0.88,
-                  fontWeight: 700, textTransform: "uppercase",
-                }}
-              >
-                YOUR
-              </div>
-              <div
-                data-testid="text-display-title-line2"
-                style={{
-                  fontFamily: "var(--font-display)",
-                  fontSize: 52, color: C.volt,
-                  letterSpacing: 1.5, lineHeight: 0.88,
-                  fontWeight: 700, textTransform: "uppercase",
-                }}
-              >
-                NUTRITION
-              </div>
+              <div data-testid="text-display-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, color: C.t1, letterSpacing: "-0.02em", lineHeight: 1.15, fontWeight: 500 }}>Nutritionist&apos;s workspace</div>
             </div>
             {dayTypeLabel && (
               <div
@@ -3616,7 +3601,7 @@ export default function NutritionPage() {
         <style>{`.nutrition-tabs-strip::-webkit-scrollbar{display:none}`}</style>
         {[
           { id: "today" as const, label: "Dashboard" },
-          { id: "chat"  as const, label: "Dietitian" },
+          { id: "chat"  as const, label: "Ask" },
           { id: "plan"  as const, label: "Meal Plan" },
           { id: "shop"  as const, label: "Shop" },
           { id: "supplements" as const, label: "Supplements" },

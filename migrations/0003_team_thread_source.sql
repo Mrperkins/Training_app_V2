@@ -1,0 +1,1 @@
+ALTER TABLE "coach_agent_messages" ADD COLUMN "source" text;

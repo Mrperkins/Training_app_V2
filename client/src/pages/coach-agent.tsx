@@ -43,7 +43,9 @@ const NAV_ROUTES: Record<string, string> = {
 
 type CoachAction = { kind: string; summary: string; params: Record<string, any> };
 type Attach = { base64: string; mediaType: string; preview: string };
-type Msg = { id?: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; image?: { data: string; mediaType: string } | null; specialist?: string | null };
+type Msg = { id?: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; image?: { data: string; mediaType: string } | null; specialist?: string | null; source?: string | null };
+
+const SOURCE_LABEL: Record<string, string> = { dietitian: "Meal plan chat", recovery: "Recovery chat", debrief: "Session debrief" };
 
 // Who on the team led an assistant reply (server: team-brain TEAM_ROLES).
 const ROLE_TITLE: Record<string, string> = {
@@ -97,12 +99,12 @@ export default function CoachAgentPage() {
 
   const { data: liveCap } = useQuery<{ configured: boolean }>({ queryKey: ["/api/coach-agent/realtime/capability"] });
 
-  type HistoryRow = { id: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; imageBase64?: string | null; imageMediaType?: string | null; specialist?: string | null };
+  type HistoryRow = { id: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; imageBase64?: string | null; imageMediaType?: string | null; specialist?: string | null; source?: string | null };
   const { data: history } = useQuery<{ messages: HistoryRow[] }>({ queryKey: ["/api/coach-agent/history"] });
   useEffect(() => {
     if (history?.messages) {
       setMsgs(history.messages.map((m) => ({
-        id: m.id, role: m.role, content: m.content, action: m.action ?? null, specialist: m.specialist ?? null,
+        id: m.id, role: m.role, content: m.content, action: m.action ?? null, specialist: m.specialist ?? null, source: m.source ?? null,
         image: m.imageBase64 ? { data: m.imageBase64, mediaType: m.imageMediaType || "image/jpeg" } : null,
       })));
     }
@@ -282,7 +284,7 @@ export default function CoachAgentPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Sparkles size={22} color={D.volt} />
           <div>
-            <div style={{ fontSize: 20, fontWeight: 700, fontFamily: D.disp, letterSpacing: 1, textTransform: "uppercase" }}>Your Coaching Team</div>
+            <div style={{ fontSize: 22, fontWeight: 500, fontFamily: D.sans, letterSpacing: "-0.02em" }}>Your Coaching Team</div>
             <div style={{ fontSize: 12, color: D.t4 }}>Head Coach, Nutritionist, Recovery Coach and PT. One conversation, one plan.</div>
           </div>
         </div>
@@ -307,11 +309,15 @@ export default function CoachAgentPage() {
         )}
         {msgs.map((m, i) => (
           <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "88%" }}>
-            {m.role === "assistant" && (
+            {m.role === "assistant" ? (
               <div data-testid="msg-specialist" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", color: D.t3, margin: "0 0 4px 4px" }}>
-                {ROLE_TITLE[m.specialist || "head"] ?? "Your team"}
+                {ROLE_TITLE[m.specialist || "head"] ?? "Your team"}{m.source && SOURCE_LABEL[m.source] ? ` · ${SOURCE_LABEL[m.source]}` : ""}
               </div>
-            )}
+            ) : m.source && SOURCE_LABEL[m.source] ? (
+              <div data-testid="msg-user-source" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", color: D.t3, margin: "0 4px 4px 0", textAlign: "right" }}>
+                To {ROLE_TITLE[m.specialist || "head"]} · {SOURCE_LABEL[m.source]}
+              </div>
+            ) : null}
             <div
               data-testid={`msg-${m.role}`}
               style={{

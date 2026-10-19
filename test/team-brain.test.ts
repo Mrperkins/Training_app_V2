@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routeSpecialist, teamPreamble, TEAM_ROLES } from "../shared/team";
+import { routeSpecialist, teamPreamble, TEAM_ROLES, normalizeTurns } from "../shared/team";
 
 test("explicit focus decides who leads", () => {
   assert.equal(routeSpecialist("anything", "nutrition"), "nutrition");
@@ -30,4 +30,24 @@ test("every specialist shares the same team rules", () => {
     assert.match(p, /not a licensed clinician/i);
     assert.match(p, /Never invent/);
   }
+});
+
+test("merged team thread becomes valid alternating model turns", () => {
+  const out = normalizeTurns([
+    { role: "assistant", content: "Session debrief: nice work." }, // team-posted first
+    { role: "user", content: "knee is sore" },
+    { role: "user", content: "also slept badly" },                 // mirrored from another chat
+    { role: "assistant", content: "Noted." },
+    { role: "assistant", content: "" },
+    { role: "user", content: "what should I eat?" },
+  ]);
+  assert.deepEqual(out.map(t => t.role), ["user", "assistant", "user"]);
+  assert.equal(out[0].content, "knee is sore\n\nalso slept badly");
+});
+
+test("image blocks survive merging", () => {
+  const img = [{ type: "text", text: "look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "x" } }];
+  const out = normalizeTurns([{ role: "user", content: "hi" }, { role: "user", content: img }]);
+  assert.equal(out.length, 1);
+  assert.ok(Array.isArray(out[0].content) && (out[0].content as any[]).length === 3);
 });

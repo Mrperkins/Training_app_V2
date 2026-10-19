@@ -10,6 +10,7 @@ import {
   buildAnthropicMessages, buildToneModifier, type CoachAction,
 } from "@shared/coach-agent";
 import { buildTeamBrief, buildTeamSystemPrompt, routeSpecialist, TEAM_ROLES, type TeamRole } from "./team-brain";
+import { normalizeTurns } from "@shared/team";
 
 const anthropic = new Anthropic({
   apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
@@ -76,10 +77,14 @@ export async function runCoachAgentTurn(
   mediaType?: string,
   focus?: string,
 ): Promise<CoachAgentTurn> {
-  // Persist the user's message first (with any attached image).
+  // The team decides who leads this reply (explicit chip wins, else topic).
+  const specialist = routeSpecialist(userMessage || "", focus);
+
+  // Persist the user's message first (with any attached image), tagged with
+  // the specialist it was addressed to so the shared log reads naturally.
   await storage.addCoachAgentMessage({
     userId, role: "user", content: userMessage || (image ? "(image attached)" : ""),
-    action: null,
+    action: null, specialist,
     imageBase64: image ?? null,
     imageMediaType: image ? (mediaType ?? "image/jpeg") : null,
   });
@@ -88,10 +93,10 @@ export async function runCoachAgentTurn(
   // to the last ~20 to bound tokens; only the newest image-bearing turn is sent
   // as multimodal content (buildAnthropicMessages handles that).
   const history = await storage.getCoachAgentMessages(userId, 20);
-  const messages = buildAnthropicMessages(history) as any;
+  // The thread also holds mirrored specialist-workspace turns and team
+  // debriefs, so normalise it into strictly alternating model turns.
+  const messages = normalizeTurns(buildAnthropicMessages(history) as any) as any;
 
-  // The team decides who leads this reply (explicit chip wins, else topic).
-  const specialist = routeSpecialist(userMessage || "", focus);
   let system = await buildTeamSystemPrompt(userId, specialist, { channel: "team" });
   try {
     const active = await storage.getActiveRehabProtocol(userId);

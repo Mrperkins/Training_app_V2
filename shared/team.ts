@@ -44,3 +44,30 @@ export function routeSpecialist(message: string, focus?: string | null): TeamRol
   if (has(/\b(vo2|longevity|healthspan|apo ?b|cholesterol|biomarker|blood ?work|lab)/)) return "longevity";
   return "head";
 }
+
+
+/** A chat turn as sent to a model: text, or an array of content blocks. */
+export interface ModelTurn { role: "user" | "assistant"; content: unknown }
+
+/**
+ * Make a merged team transcript safe to send to a chat model: drop leading
+ * assistant turns (the thread can start with a team-posted debrief) and
+ * merge consecutive same-role turns (mirrored chats can interleave).
+ */
+export function normalizeTurns<T extends ModelTurn>(turns: T[]): ModelTurn[] {
+  const toBlocks = (c: unknown): any[] => (Array.isArray(c) ? c : [{ type: "text", text: String(c ?? "") }]);
+  const out: ModelTurn[] = [];
+  for (const t of turns) {
+    if (!out.length && t.role === "assistant") continue;
+    const text = typeof t.content === "string" ? t.content.trim() : t.content;
+    if (typeof text === "string" && !text) continue;
+    const prev = out[out.length - 1];
+    if (prev && prev.role === t.role) {
+      if (typeof prev.content === "string" && typeof text === "string") prev.content = `${prev.content}\n\n${text}`;
+      else prev.content = [...toBlocks(prev.content), ...toBlocks(text)];
+    } else {
+      out.push({ role: t.role, content: text });
+    }
+  }
+  return out;
+}
