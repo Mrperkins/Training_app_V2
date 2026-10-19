@@ -261,6 +261,10 @@ export function buildSkinVars(def: SkinDef, skinMode: SkinMode): Record<string, 
     "--destructive": hexToHslTriple(p.alert),
     "--destructive-foreground": hexToHslTriple(isLight ? "#FFFFFF" : p.bg),
     "--border": hexToHslTriple(isLight ? "#DCDFE4" : mix1(p.t1, 12, p.bg)),
+    // Tailwind's `border-card-border` reads --card-border. It was never set
+    // here, so every shadcn <Card> kept index.css's dark default and rendered
+    // a near-black outline on light skins — the hard-bordered "legacy" look.
+    "--card-border": hexToHslTriple(isLight ? "#E3E6EB" : mix1(p.t1, 12, p.bg)),
     "--input": hexToHslTriple(isLight ? "#DCDFE4" : mix1(p.t1, 12, p.bg)),
     "--ring": hexToHslTriple(p.accent),
     "--chart-1": hexToHslTriple(p.accent),

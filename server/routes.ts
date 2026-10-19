@@ -27,6 +27,7 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
   const block = message.content.find(b => b.type === "text");
   return block?.text ?? "";
 }
+import { applyAiQuota } from "./hardening";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
@@ -297,6 +298,7 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
   await setupAuth(app);
+  applyAiQuota(app);
   registerAuthRoutes(app);
 
   // Task #413 — Equipment-aware swap engine. Add biomechanical metadata

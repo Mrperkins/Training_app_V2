@@ -190,19 +190,19 @@ function Router() {
       </Route>
       <Route path="/activity" component={ActivityPage} />
       <Route path="/recovery" component={Recovery} />
-      <Route path="/volume" component={Volume} />
+      <Route path="/volume"><Redirect to="/progress" /></Route>
       <Route path="/cardio" component={Cardio} />
       <Route path="/creatine" component={CreatinePage} />
       <Route path="/recomp" component={RecompQuest} />
       <Route path="/ai-program" component={AIProgramBuilder} />
-      <Route path="/analytics" component={Analytics} />
+      <Route path="/analytics"><Redirect to="/progress" /></Route>
       <Route path="/train">{() => <AithosScreen screen="workout" />}</Route>
       <Route path="/progress">{() => <AithosScreen screen="progress" />}</Route>
-      <Route path="/dashboard-classic" component={Dashboard} />
-      <Route path="/today-lite" component={TodayPage} />
-      <Route path="/recovery-hub-classic" component={RecoveryHub} />
-      <Route path="/nutrition-classic" component={NutritionPage} />
-      <Route path="/records" component={RecordsPage} />
+      <Route path="/dashboard-classic"><Redirect to="/" /></Route>
+      <Route path="/today-lite"><Redirect to="/" /></Route>
+      <Route path="/recovery-hub-classic"><Redirect to="/recovery-hub" /></Route>
+      <Route path="/nutrition-classic"><Redirect to="/nutrition" /></Route>
+      <Route path="/records"><Redirect to="/progress" /></Route>
       <Route path="/goals" component={GoalsPage} />
       <Route path="/commitment-contract" component={CommitmentContractPage} />
       <Route path="/nutrition">{() => <AithosScreen screen="nutrition" />}</Route>
@@ -214,7 +214,7 @@ function Router() {
       <Route path="/micro-session" component={MicroSession} />
       <Route path="/video-coach" component={VideoCoach} />
       <Route path="/program-builder" component={ProgramBuilder} />
-      <Route path="/recovery-score" component={RecoveryScore} />
+      <Route path="/recovery-score"><Redirect to="/recovery" /></Route>
       <Route path="/recovery-hub">{() => <AithosScreen screen="recovery" />}</Route>
       <Route path="/sleep" component={Sleep} />
       <Route path="/healthspan" component={Healthspan} />
@@ -226,11 +226,7 @@ function Router() {
       <Route path="/coach-feedback/:id" component={CoachFeedback} />
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/supplements/print" component={SupplementsPrintPage} />
-      <Route path="/supplements">
-        {/* The tabbed nutrition page (with the supplements tab) lives at
-            /nutrition-classic now that /nutrition renders the Aithos screen. */}
-        <Redirect to="/nutrition-classic?tab=supplements" />
-      </Route>
+      <Route path="/supplements"><Redirect to="/nutrition" /></Route>
       <Route path="/profile" component={ProfilePage} />
       <Route path="/affiliate" component={AffiliatePage} />
       <Route path="/affiliate/admin" component={AffiliateAdminPage} />

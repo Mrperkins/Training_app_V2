@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Link } from "wouter";
 
 export default function TermsPage() {
-  const lastUpdated = "February 22, 2026";
+  const lastUpdated = "October 19, 2026";
 
   return (
     <div className="min-h-screen bg-background">
@@ -180,7 +180,7 @@ export default function TermsPage() {
               </p>
               <div className="bg-muted/50 p-4 rounded-md text-sm">
                 <p className="font-medium">Aithos.Fit Support</p>
-                <p className="text-muted-foreground">support@volt.com</p>
+                <p className="text-muted-foreground">support@aithos.fit</p>
               </div>
             </div>
           </div>

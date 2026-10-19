@@ -58,10 +58,7 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Progress",
     items: [
       { label: "Activity Feed", href: "/activity", icon: "activity" },
-      { label: "Analytics", href: "/analytics", icon: "trend" },
       { label: "Body Comp", href: "/body", icon: "ruler" },
-      { label: "Volume", href: "/volume", icon: "bar" },
-      { label: "Personal Records", href: "/records", icon: "trophy" },
       { label: "Nutrition", href: "/nutrition", icon: "drop" },
       { label: "Goals", href: "/goals", icon: "check" },
       { label: "Lab Uploads", href: "/lab-uploads", icon: "plus" },
@@ -79,7 +76,6 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Recovery",
     items: [
       { label: "Daily Check-in", href: "/recovery", icon: "heart" },
-      { label: "Recovery Score", href: "/recovery-score", icon: "activity" },
       { label: "Sleep", href: "/sleep", icon: "activity" },
       { label: "Healthspan", href: "/healthspan", icon: "heart" },
       { label: "Cardio", href: "/cardio", icon: "activity" },

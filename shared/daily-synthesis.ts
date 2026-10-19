@@ -196,6 +196,11 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
     }
   } else {
     drivers.push(signals.readinessVerdict === "green" ? "readiness:green" : "readiness:unknown");
+    if (signals.readinessVerdict !== "green" && !signals.painOutcome) {
+      // No recovery signal was measured. Don't assert "you're clear" — that
+      // would be a readiness claim with nothing behind it.
+      trainingNote = "No recovery data yet, so there's no adjustment — train as programmed and let how you feel guide the load.";
+    }
     if (signals.painOutcome === "train_around") {
       flags.push("Training around pain");
       trainingNote += ` We've swapped exercises around your ${signals.painLocationLabel ?? "reported"} pain.`;
@@ -286,7 +291,7 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
   }
 
   // ── Headline ────────────────────────────────────────────────────────────
-  const headline = buildHeadline(directive, signals, kcalDelta);
+  const headline = buildHeadline(directive, signals, kcalDelta, drivers);
 
   return {
     date,
@@ -301,7 +306,7 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
   };
 }
 
-function buildHeadline(directive: TrainingDirective, s: DailySynthesisSignals, kcalDelta: number): string {
+function buildHeadline(directive: TrainingDirective, s: DailySynthesisSignals, kcalDelta: number, drivers: string[] = []): string {
   if (directive === "rest") {
     return s.painOutcome === "see_professional" || s.painOutcome === "rest"
       ? "Rest & recover today — pain takes priority."
@@ -314,6 +319,11 @@ function buildHeadline(directive: TrainingDirective, s: DailySynthesisSignals, k
       : "Dial training back ~15% today and bank the recovery.";
   }
   // full
+  // Nothing was measured (only the "readiness:unknown" placeholder driver):
+  // say so rather than declaring the athlete green.
+  if (drivers.length === 1 && drivers[0] === "readiness:unknown" && kcalDelta === 0) {
+    return "Not enough data yet — log sleep, HRV or a workout for a personalised read.";
+  }
   if (kcalDelta >= 400) return "Green to train — but eat more, your energy is running low.";
   if (s.cyclePhase === "follicular" || s.cyclePhase === "ovulatory") return "Green across the board — great day to push for PRs.";
   return "All systems go — train as programmed.";
