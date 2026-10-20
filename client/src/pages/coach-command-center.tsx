@@ -12,7 +12,7 @@ import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
-import { COACH_TIERS } from "@shared/schema";
+import { CoachDataNotice } from "@/components/coach-data-notice";
 import { CoachEmptyState } from "@/components/coach-empty-state";
 
 interface CoachAlert {
@@ -112,15 +112,6 @@ interface ProgressionSuggestion {
   reasoning: string;
   confidence: number;
   status: string;
-}
-
-interface BillingStatus {
-  billingTier: string;
-  activeClients: number;
-  activeCap: number;
-  extraSeats: number;
-  activeWindowDays: number;
-  totalClients: number;
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -389,7 +380,6 @@ function buildAlertGroups(
 function computeStats(
   clients: CoachClientRow[],
   sessions: CoachSessionRow[],
-  billing: BillingStatus | null | undefined,
 ) {
   const today = new Date();
   // Trained Today: clients whose most recent workout was today
@@ -405,29 +395,12 @@ function computeStats(
     return isSameDay(t, today) && t.getTime() >= now;
   }).length;
 
-  // 30-Day Retention: % of clients who logged a workout in the last 30 days,
-  // out of clients who joined 30+ days ago. If denominator is 0, fall back to
-  // overall % active in last 30 days.
-  let retentionPct = 0;
-  const longTenured = clients.filter((c) => c.joinedAt && daysSince(c.joinedAt) >= 30);
-  const denom = longTenured.length > 0 ? longTenured : clients;
-  if (denom.length > 0) {
-    const recent = denom.filter((c) => daysSince(c.lastWorkout) <= 30).length;
-    retentionPct = Math.round((recent / denom.length) * 100);
-  }
+  // Activity is an observed workout count, not subscription retention.
+  const retentionPct = clients.length === 0 ? 0 : Math.round(
+    clients.filter((c) => daysSince(c.lastWorkout) <= 30).length / clients.length * 100,
+  );
 
-  // MRR estimate: active client count × per-client implied rate (tier monthly $
-  // divided by tier active-client cap). Transparent estimate.
-  let mrr = 0;
-  if (billing) {
-    const tier = COACH_TIERS.find((t) => t.id === billing.billingTier);
-    if (tier && tier.activeClientCap > 0) {
-      const perClient = tier.monthlyCents / 100 / tier.activeClientCap;
-      mrr = Math.round((billing.activeClients ?? 0) * perClient);
-    }
-  }
-
-  return { trainedToday, sessionsLeftToday, retentionPct, mrr };
+  return { trainedToday, sessionsLeftToday, retentionPct };
 }
 
 // ── Style tokens ───────────────────────────────────────────────────────────
@@ -487,7 +460,7 @@ export default function CoachCommandCenter() {
   const { toast } = useToast();
 
   const briefingQuery = useQuery<CoachBriefing>({ queryKey: ["/api/coach/briefing"] });
-  const alertsQuery = useQuery<CoachAlert[]>({ queryKey: ["/api/coach/alerts"] });
+  const alertsQuery = useQuery<CoachAlert[]>({ queryKey: ["/api/coach/alerts"], staleTime: 30_000, refetchOnWindowFocus: true });
   // Task #299 — recent state-machine transitions for the coach's roster.
   // Last 30 days, 100 row cap, includes both applied and blocked rows so
   // the coach can audit what the engine wanted to do.
@@ -505,9 +478,8 @@ export default function CoachCommandCenter() {
     pathway: string | null;
     initialKey: string;
   }>>({ queryKey: ["/api/coach/state-machine/transitions"] });
-  const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"] });
-  const sessionsQuery = useQuery<CoachSessionRow[]>({ queryKey: ["/api/coach/sessions"] });
-  const billingQuery = useQuery<BillingStatus>({ queryKey: ["/api/coach/billing/status"] });
+  const clientsQuery = useQuery<CoachClientRow[]>({ queryKey: ["/api/coach/clients"], staleTime: 30_000, refetchOnWindowFocus: true });
+  const sessionsQuery = useQuery<CoachSessionRow[]>({ queryKey: ["/api/coach/sessions"], staleTime: 30_000, refetchOnWindowFocus: true });
   // Task #273 — business KPIs for the strip + persisted churn-risk snapshots
   // for the at-risk top-3 section. Both refresh on the same cadence as the
   // other coach data (no special interval).
@@ -527,6 +499,14 @@ export default function CoachCommandCenter() {
       return res.json();
     },
   });
+
+  const dataSources = [
+    ["Roster", clientsQuery], ["Alerts", alertsQuery], ["Schedule", sessionsQuery],
+    ["Briefing", briefingQuery], ["Business overview", kpisQuery],
+    ["Client risk", churnRiskQuery], ["Wearable sync", wearableSyncQuery],
+    ["Progression approvals", suggestionsQuery], ["Recent transitions", transitionsQuery],
+  ] as const;
+  const failedSources = dataSources.filter(([, query]) => query.isError);
 
   // Selection state
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
@@ -550,8 +530,8 @@ export default function CoachCommandCenter() {
     [clientsQuery.data, alertsQuery.data, wearableSyncQuery.data],
   );
   const stats = useMemo(
-    () => computeStats(clientsQuery.data ?? [], sessionsQuery.data ?? [], billingQuery.data),
-    [clientsQuery.data, sessionsQuery.data, billingQuery.data],
+    () => computeStats(clientsQuery.data ?? [], sessionsQuery.data ?? []),
+    [clientsQuery.data, sessionsQuery.data],
   );
   const allRowsByKey = useMemo(() => {
     const map = new Map<string, AlertRow>();
@@ -576,12 +556,9 @@ export default function CoachCommandCenter() {
   // Active / At-risk chips
   const clientCount = clientsQuery.data?.length ?? 0;
   const activeCount = (clientsQuery.data ?? []).filter((c) => daysSince(c.lastWorkout) <= 14).length;
-  const atRiskCount =
-    groups.find((g) => g.key === "missed")!.rows.length +
-    groups.find((g) => g.key === "never")!.rows.length +
-    // Task #266: orange/red/hard_stop biomarker tiers count toward at-risk —
-    // these clients warrant volume reductions or referral.
-    groups.find((g) => g.key === "biomarker")!.rows.length;
+  const atRiskCount = new Set(groups
+    .filter((group) => ["missed", "never", "biomarker"].includes(group.key))
+    .flatMap((group) => group.rows.map((row) => row.clientUserId))).size;
 
   // Week strip
   const today = useMemo(() => new Date(), []);
@@ -651,6 +628,7 @@ export default function CoachCommandCenter() {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "Pushed to client" });
     },
+    onError: () => toast({ title: "Approval failed", description: "The suggestion was not approved. Try again.", variant: "destructive" }),
   });
 
   const dismissOne = useMutation({
@@ -659,6 +637,7 @@ export default function CoachCommandCenter() {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "Dismissed" });
     },
+    onError: () => toast({ title: "Dismiss failed", description: "The suggestion is still pending. Try again.", variant: "destructive" }),
   });
 
   const bulkApprove = useMutation<{ approved?: number }, Error, number[]>({
@@ -670,6 +649,7 @@ export default function CoachCommandCenter() {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "Bulk approved", description: `${r?.approved ?? 0} pushed` });
     },
+    onError: () => toast({ title: "Bulk approval failed", description: "Reload approvals to check their current status before retrying.", variant: "destructive" }),
   });
 
   // Bulk action for floating bar
@@ -903,7 +883,7 @@ export default function CoachCommandCenter() {
     <div style={{ background: C.ink, minHeight: "100%" }}>
       <div
         className="mx-auto px-4 pt-5 pb-28"
-        style={{ maxWidth: 430, display: "flex", flexDirection: "column", gap: 18 }}
+        style={{ maxWidth: 1040, display: "flex", flexDirection: "column", gap: 18 }}
       >
         {/* Header */}
         <div data-testid="header-command-center">
@@ -924,6 +904,12 @@ export default function CoachCommandCenter() {
           </h1>
         </div>
 
+        {failedSources.length > 0 && <CoachDataNotice testId="error-command-center"
+          title="Some coach data couldn't load"
+          description={`Unavailable: ${failedSources.map(([name]) => name).join(", ")}. Counts and empty sections may be incomplete.`}
+          onRetry={() => { void Promise.allSettled(failedSources.map(([, query]) => query.refetch())); }}
+          retrying={failedSources.some(([, query]) => query.isFetching)} />}
+
         {/* Week Strip */}
         <WeekStrip
           days={weekDays}
@@ -937,23 +923,22 @@ export default function CoachCommandCenter() {
         {/* Stat row — 4 business stats */}
         <div
           data-testid="row-business-stats"
-          style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}
+          className="grid grid-cols-2 xl:grid-cols-4 gap-2"
         >
-          <StatCard label="Trained Today" value={String(stats.trainedToday)} color={C.volt} testId="stat-trained-today" />
-          <StatCard label="Sessions Left Today" value={String(stats.sessionsLeftToday)} color={C.t1} testId="stat-sessions-left" />
-          <StatCard label="30-Day Retention" value={`${stats.retentionPct}%`} color={stats.retentionPct >= 70 ? C.emerald : C.amber} testId="stat-retention" />
-          <StatCard label="MRR (est.)" value={`$${stats.mrr}`} color={C.t1} subnote="est." testId="stat-mrr" />
+          <StatCard label="Trained Today" value={clientsQuery.isPending || clientsQuery.isError ? "—" : String(stats.trainedToday)} color={C.volt} testId="stat-trained-today" />
+          <StatCard label="Sessions Left Today" value={sessionsQuery.isPending || sessionsQuery.isError ? "—" : String(stats.sessionsLeftToday)} color={C.t1} testId="stat-sessions-left" />
+          <StatCard label="Active in Last 30d" value={clientsQuery.isPending || clientsQuery.isError || clientCount === 0 ? "—" : `${stats.retentionPct}%`} color={stats.retentionPct >= 70 ? C.emerald : C.amber} testId="stat-retention" />
+          <StatCard label="Clients on Roster" value={clientsQuery.isPending || clientsQuery.isError ? "—" : String(clientCount)} color={C.t1} testId="stat-roster-size" />
         </div>
 
-        {/* Task #273 — Coach business KPI strip. Renders below the existing
-            Trained-Today / Sessions-Left / Retention / MRR row so this is a
-            second-tier "trailing" view: active client headroom, retention at
-            three windows, and weekly capacity utilization. */}
-        <CoachKpiStrip kpis={kpisQuery.data} loading={kpisQuery.isLoading} />
-
-        {/* Task #281 — Business Analytics: Churn 30/90, ARPA, LTV with an
-            editable gross-margin% input + a 6-period sparkline of churn. */}
-        <BusinessAnalyticsPanel kpis={kpisQuery.data} loading={kpisQuery.isLoading} />
+        <details style={{ ...cardStyle, padding: 16 }} data-testid="section-coach-business">
+          <summary className="min-h-11 py-3 cursor-pointer text-sm font-semibold" style={{ color: C.t2 }}>Business overview</summary>
+          <div className="space-y-3 pt-3">
+            {kpisQuery.isError ? <CoachDataNotice title="Business overview unavailable" description="Try again to load the latest metrics." onRetry={() => { void kpisQuery.refetch(); }} retrying={kpisQuery.isFetching} /> : <CoachKpiStrip kpis={kpisQuery.data} loading={kpisQuery.isLoading} />}
+            <p className="text-xs" style={{ color: C.t3 }}>Client activity and capacity are separate from payments. View Revenue for recorded client payments.</p>
+            <button type="button" onClick={() => setLocation("/coach/revenue")} className="min-h-11 text-sm font-semibold" style={{ color: C.volt }}>View Revenue</button>
+          </div>
+        </details>
 
         {/* Task #273 — At-risk top-3 from rule-based churn-risk scoring.
             Hidden when the coach has no scored snapshots yet (e.g., fresh
@@ -1823,7 +1808,6 @@ function CoachKpiStrip({ kpis, loading }: { kpis: CoachKpis | undefined; loading
       </div>
     );
   }
-  const mrrDisplay = kpis.mrrCents > 0 ? `$${(kpis.mrrCents / 100).toFixed(0)}` : "—";
   const utilColor = kpis.weeklySessionUtilizationPct >= 80
     ? C.emerald
     : kpis.weeklySessionUtilizationPct >= 50
@@ -1841,13 +1825,6 @@ function CoachKpiStrip({ kpis, loading }: { kpis: CoachKpis | undefined; loading
         color={C.t1}
         subnote={`of ${kpis.totalClients}`}
         testId="kpi-active-clients"
-      />
-      <StatCard
-        label="MRR (est.)"
-        value={mrrDisplay}
-        color={C.volt}
-        subnote={kpis.mrrCents > 0 ? "/mo" : "legacy"}
-        testId="kpi-mrr"
       />
       {/* Retention 30/60/90 — collapsed into one card; the 30d figure is the
           headline, with 60/90 as a smaller trailing pair so coaches can read
@@ -3031,3 +3008,4 @@ function BulkActionBar({
     </div>
   );
 }
+

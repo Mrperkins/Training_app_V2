@@ -1,3 +1,4 @@
+import { CoachDataNotice } from "@/components/coach-data-notice";
 /**
  * client/src/pages/coach-approvals.tsx
  *
@@ -128,6 +129,7 @@ export default function CoachApprovals() {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "AI scan complete", description: `${r?.emitted ?? 0} new suggestions` });
     },
+    onError: () => toast({ title: "Scan failed", description: "Check the current status and try again.", variant: "destructive" }),
   });
 
   const approveOne = useMutation({
@@ -136,6 +138,7 @@ export default function CoachApprovals() {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "Pushed to client" });
     },
+    onError: () => toast({ title: "Approval failed", description: "Check the current status and try again.", variant: "destructive" }),
   });
 
   const dismissOne = useMutation({
@@ -144,6 +147,7 @@ export default function CoachApprovals() {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "Dismissed" });
     },
+    onError: () => toast({ title: "Dismiss failed", description: "Check the current status and try again.", variant: "destructive" }),
   });
 
   const bulkApprove = useMutation<{ approved?: number }, Error, number[]>({
@@ -155,6 +159,7 @@ export default function CoachApprovals() {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
       toast({ title: "Bulk approved", description: `${r?.approved ?? 0} suggestions pushed` });
     },
+    onError: () => toast({ title: "Bulk approval failed", description: "Check the current status and try again.", variant: "destructive" }),
   });
 
   const saveEdit = useMutation({
@@ -169,6 +174,7 @@ export default function CoachApprovals() {
       setEditingId(null);
       toast({ title: "Suggestion updated" });
     },
+    onError: () => toast({ title: "Save failed", description: "Check the current status and try again.", variant: "destructive" }),
   });
 
   const suggestions = suggestionsQuery.data ?? [];
@@ -242,7 +248,9 @@ export default function CoachApprovals() {
           </button>
         )}
 
-        {suggestionsQuery.isLoading ? (
+        {suggestionsQuery.isError ? (
+          <CoachDataNotice testId="error-coach-approvals" title="Approvals unavailable" description="Pending suggestions could not be loaded. Retry before approving changes." onRetry={() => { void suggestionsQuery.refetch(); }} retrying={suggestionsQuery.isFetching} />
+        ) : suggestionsQuery.isLoading ? (
           <Skeleton className="h-32 rounded-xl" />
         ) : suggestions.length === 0 ? (
           <div style={{ ...cardSurface, padding: 24, textAlign: "center" }}>
@@ -561,3 +569,4 @@ export default function CoachApprovals() {
     </div>
   );
 }
+
