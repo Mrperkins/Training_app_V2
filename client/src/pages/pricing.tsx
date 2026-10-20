@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { AI_ALLOWANCES } from "@shared/ai-metering";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Dumbbell, Check, Zap, Video, Brain, Crown, ArrowLeft, Shield, Sparkles, Loader2 } from "lucide-react";
@@ -35,7 +36,7 @@ interface TierCard {
   borderClass: string;
 }
 
-const TIERS: TierCard[] = [
+const TIERS_BASE: TierCard[] = [
   {
     id: "free",
     name: "Free",
@@ -115,12 +116,20 @@ const TIERS: TierCard[] = [
   },
 ];
 
+// Every plan lists its AI coaching allowance (shared/ai-metering.ts) so the
+// meter never surprises anyone; extra credits are sold à la carte.
+const aiLine = (id: string) => {
+  const a = AI_ALLOWANCES[id] ?? AI_ALLOWANCES.free;
+  return `AI coaching team: ${a.daily} credits/day, ${a.weekly}/week`;
+};
+const TIERS: TierCard[] = TIERS_BASE.map((t) => ({ ...t, features: [...t.features, aiLine(t.id)] }));
+
 const LIFETIME = {
   id: "lifetime" as const,
   name: "Lifetime Pass",
   price: 249,
   description: "One-time payment for Aithōs Pro features. No subscription, no surprise renewals.",
-  note: "Includes all Pro features permanently. Elite features (AI Video Coach + Spotter) require an active monthly/yearly plan to cover ongoing API costs.",
+  note: `${aiLine("lifetime")}. Extra credits available any time. Includes all Pro features permanently. Elite features (AI Video Coach + Spotter) require an active monthly/yearly plan to cover ongoing API costs.`,
 };
 
 function fmt(n: number) {

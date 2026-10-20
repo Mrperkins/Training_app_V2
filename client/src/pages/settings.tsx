@@ -4,6 +4,7 @@
 // shadcn primitives (Card / Button / Input / Switch) so it inherits the
 // Aithōs dark-only theme tokens without any per-page color work.
 import { SKINS } from "@/lib/skins";
+import { AiUsagePanel } from "@/components/ai-usage";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -31,6 +32,7 @@ import {
 import {
   Ruler, Bell, Plug, UserCog, Database, CreditCard,
   Download, LogOut, Trash2, Loader2, ArrowLeft, ExternalLink,
+  Sparkles as SparklesIcon,
 } from "lucide-react";
 
 const NOTIFICATION_ROWS: Array<{ key: NotificationPrefKey; label: string; hint: string }> = [
@@ -550,6 +552,9 @@ export default function SettingsPage() {
       ) : (
         <>
           <UnitsAndDisplay prefs={prefs} />
+          <SectionCard icon={SparklesIcon} title="AI coaching usage" description="Your plan's AI allowance and extra credits." testId="section-ai-usage">
+            <AiUsagePanel />
+          </SectionCard>
           <NotificationsSection prefs={prefs} />
           <ConnectionsSection />
           <AccountSection />

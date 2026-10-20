@@ -33,6 +33,8 @@ async function buildAthleteContext(userId: string): Promise<string> {
 export interface CoachAgentTurn {
   reply: string;
   action: CoachAction | null;
+  /** True when the AI provider couldn't be reached (fallback text; not metered). */
+  degraded?: boolean;
   /** Which team member led this reply. */
   specialist: TeamRole;
   specialistTitle: string;
@@ -108,6 +110,7 @@ export async function runCoachAgentTurn(
 
   let reply = "";
   let action: CoachAction | null = null;
+  let degraded = false;
   try {
     const resp = await anthropic.messages.create({
       model: COACH_MODEL,
@@ -130,6 +133,7 @@ export async function runCoachAgentTurn(
   } catch (err) {
     console.error("[coach-agent] Claude call failed:", (err as Error).message);
     reply = "Your team couldn't be reached just now. Try again in a moment.";
+    degraded = true;
   }
 
   await storage.addCoachAgentMessage({
@@ -137,5 +141,5 @@ export async function runCoachAgentTurn(
     action: action ? (action as unknown as Record<string, unknown>) : null,
     specialist,
   });
-  return { reply, action, specialist, specialistTitle: TEAM_ROLES[specialist].title };
+  return { reply, action, degraded, specialist, specialistTitle: TEAM_ROLES[specialist].title };
 }

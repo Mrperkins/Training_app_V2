@@ -28,6 +28,7 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
   return block?.text ?? "";
 }
 import { applyAiQuota } from "./hardening";
+import { applyAiMeter } from "./ai-meter";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
@@ -299,6 +300,7 @@ export async function registerRoutes(
 ): Promise<Server> {
   await setupAuth(app);
   applyAiQuota(app);
+  applyAiMeter(app);
   registerAuthRoutes(app);
 
   // Task #413 — Equipment-aware swap engine. Add biomechanical metadata
@@ -3698,6 +3700,7 @@ export async function registerRoutes(
     } catch (e) {
       const message = e instanceof Error ? e.message : "Chat unavailable";
       console.error("workout chat error:", e);
+      res.locals.aiNoCharge = true; // failed AI call → not metered
       sse("error", { message });
       res.end();
     }
@@ -3752,9 +3755,13 @@ export async function registerRoutes(
         return res.json({ workoutLog: log, alertEmitted: false, idempotent: true });
       }
 
-      // Generate AI insight
+      // Generate AI insight — metered, but never blocks saving the rating:
+      // with no AI allowance left the session is logged with a plain note.
       let insight = "";
+      const { tryConsume } = await import("./ai-meter");
+      const canDebrief = await tryConsume(userId, "workout_debrief");
       try {
+        if (!canDebrief) throw new Error("ai_allowance_exhausted");
         const { buildTeamSystemPrompt } = await import("./team-brain");
         const teamCtx = await buildTeamSystemPrompt(userId, "head", { channel: "none" });
         const sys = `${teamCtx}\n\nPOST-WORKOUT TEAM DEBRIEF: The athlete just finished and rated a session. Write the team's debrief as three short labeled lines — "Head Coach:" what this means for the next session; "Recovery Coach:" the recovery adjustment for the next 24 hours; "Nutritionist:" what to eat or drink now. Be specific to the data given and to today's team plan. No generic motivational filler.`;
@@ -8755,6 +8762,58 @@ Use evidence-based exercise selection. Include compound movements first, then is
   // Goal is derived (never stored): 35 ml/kg bodyweight baseline, +500 ml on
   // a day the athlete completed a workout, floored at 2 L. Returns today's
   // entries + running total + goal so the dashboard ring renders in one call.
+  // ─── AI usage meter + à-la-carte credits (server/ai-meter.ts) ─────────
+  app.get("/api/ai/usage", isAuthenticated, async (req, res) => {
+    try {
+      const { getUsageSummary } = await import("./ai-meter");
+      res.json(await getUsageSummary(getUserId(req)));
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/ai/credits/checkout", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = z.object({ packId: z.string(), returnPath: z.string().max(200).optional() }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid pack" });
+      const { packById } = await import("@shared/ai-metering");
+      const pack = packById(parsed.data.packId);
+      if (!pack) return res.status(400).json({ message: "Unknown pack" });
+      const { createAiCreditCheckout } = await import("./stripe-service");
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await createAiCreditCheckout({
+        userId, packId: pack.id, credits: pack.credits, priceCents: pack.priceCents, label: pack.label,
+        origin, returnPath: parsed.data.returnPath,
+      });
+      if (!result.configured || !result.url) return res.status(503).json({ message: result.message ?? "Payments unavailable" });
+      res.json({ url: result.url });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // Success-page confirmation: credits the pack immediately even if the
+  // webhook is still in flight. Idempotent with the webhook (unique session).
+  app.post("/api/ai/credits/confirm", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const sessionId = String(req.body?.sessionId ?? "");
+      if (!sessionId.startsWith("cs_")) return res.status(400).json({ message: "Invalid session" });
+      const { retrieveCheckoutSession } = await import("./stripe-service");
+      const session = await retrieveCheckoutSession(sessionId);
+      if (!session || session.metadata?.kind !== "ai_credits" || session.metadata?.athleteUserId !== userId) {
+        return res.status(404).json({ message: "Purchase not found" });
+      }
+      if (session.payment_status !== "paid") return res.status(409).json({ message: "Payment not completed yet" });
+      const { packById } = await import("@shared/ai-metering");
+      const pack = packById(session.metadata.packId ?? "");
+      if (!pack) return res.status(400).json({ message: "Unknown pack" });
+      const { creditPurchase, getUsageSummary } = await import("./ai-meter");
+      const credited = await creditPurchase({
+        userId, packId: pack.id, credits: pack.credits,
+        amountCents: session.amount_total ?? pack.priceCents, stripeSessionId: session.id,
+      });
+      res.json({ credited, credits: pack.credits, usage: await getUsageSummary(userId) });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
   app.get("/api/hydration", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -20776,6 +20835,7 @@ async function registerWearableAndBillingRoutes(
         } catch (aiErr: any) {
           console.error("[recovery/chat] Anthropic call failed:", aiErr?.message || aiErr);
           assistantText = "Connection issue. Please try again.";
+          res.locals.aiNoCharge = true;
         }
 
         const saved = await storage.appendRecoveryChatMessage({
@@ -23032,6 +23092,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       }).parse(req.body);
       const { runCoachAgentTurn } = await import("./coach-agent-service");
       const turn = await runCoachAgentTurn(userId, parsed.message, parsed.image, parsed.mediaType, parsed.focus);
+      if ((turn as any).degraded) res.locals.aiNoCharge = true; // AI unreachable → not metered
       res.json(turn);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid message" });

@@ -25,8 +25,8 @@ test("sets security headers", async () => {
   s.close();
 });
 
-test("AI endpoints stop at the daily per-user cap", async () => {
-  const s = await boot({ AI_DAILY_LIMIT_PER_USER: "3" });
+test("AI endpoints stop at the per-user burst cap", async () => {
+  const s = await boot({ AI_BURST_LIMIT: "3" });
   const codes: number[] = [];
   for (let i = 0; i < 5; i++) codes.push((await fetch(`${s.base}/api/ai-program/generate`, { method: "POST" })).status);
   assert.deepEqual(codes, [200, 200, 200, 429, 429]);

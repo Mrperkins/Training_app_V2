@@ -3873,3 +3873,43 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 ]);
 export type PushSubscription = typeof pushSubscriptions.$inferSelect;
 export type InsertPushSubscription = typeof pushSubscriptions.$inferInsert;
+
+// ─── AI usage metering (see shared/ai-metering.ts) ──────────────────────────
+// One row per metered AI call. `source` says whether it was paid from the
+// plan's rolling daily/weekly allowance ("plan") or from purchased credits
+// ("purchased"); only plan spends count toward the allowance windows.
+export const aiUsageEvents = pgTable("ai_usage_events", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  feature: text("feature").notNull(),
+  credits: integer("credits").notNull(),
+  source: text("source").notNull(), // plan | purchased
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("ai_usage_events_user_time_idx").on(t.userId, t.createdAt),
+]);
+export type AiUsageEvent = typeof aiUsageEvents.$inferSelect;
+
+// Purchased (à-la-carte) credit balance. Never expires.
+export const aiCreditBalances = pgTable("ai_credit_balances", {
+  userId: text("user_id").primaryKey(),
+  credits: integer("credits").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export type AiCreditBalance = typeof aiCreditBalances.$inferSelect;
+
+// Credit-pack purchases. `stripeSessionId` is unique so a webhook retry and
+// the success-page confirm can both run without double-crediting.
+export const aiCreditPurchases = pgTable("ai_credit_purchases", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  packId: text("pack_id").notNull(),
+  credits: integer("credits").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  stripeSessionId: text("stripe_session_id").notNull(),
+  status: text("status").notNull().default("paid"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("ai_credit_purchases_session_idx").on(t.stripeSessionId),
+]);
+export type AiCreditPurchase = typeof aiCreditPurchases.$inferSelect;

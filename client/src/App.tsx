@@ -38,6 +38,7 @@ import NutritionPage from "@/pages/nutrition";
 import TodayPage from "@/pages/today";
 import { AIcon } from "@/components/aithos/atoms";
 import { AithosScreen } from "@/aithos/screens";
+import { AiLimitSheet } from "@/components/ai-usage";
 import ReportCardPage from "@/pages/report-card";
 import ProposedUpdatesPage from "@/pages/proposed-updates";
 import {
@@ -1035,6 +1036,7 @@ export default function App() {
           <TooltipProvider>
             <AppLayout />
             <Toaster />
+            <AiLimitSheet />
             {import.meta.env.DEV && <DevRoleSwitcher />}
           </TooltipProvider>
         </SkinProvider>

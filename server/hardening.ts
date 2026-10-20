@@ -76,30 +76,33 @@ export function applyHardening(app: Express) {
   app.use("/api", apiLimiter);
 }
 
-const aiCounts = new Map<string, { day: string; n: number }>();
+const aiBursts = new Map<string, number[]>();
 
 /**
- * Per-user daily cap on AI endpoints. Must be mounted AFTER setupAuth so
- * req.user is populated. Falls back to IP for unauthenticated callers.
+ * Burst guard on AI endpoints: at most AI_BURST_LIMIT requests per
+ * AI_BURST_WINDOW_SEC per user (per instance). This only stops scripts and
+ * runaway loops; the real budget is the credit meter in ai-meter.ts (daily +
+ * weekly allowances and purchased credits). Mount AFTER setupAuth.
  */
 export function applyAiQuota(app: Express) {
-  const cap = num(process.env.AI_DAILY_LIMIT_PER_USER, 60);
+  const cap = num(process.env.AI_BURST_LIMIT, 20);
+  const windowMs = num(process.env.AI_BURST_WINDOW_SEC, 300) * 1000;
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (!AI_ROUTES.some((r) => r.test(`${req.method} ${req.path}`))) return next();
     const who = userIdOf(req) ?? `ip:${ipKeyGenerator(req.ip ?? "")}`;
-    const day = new Date().toISOString().slice(0, 10);
-    const cur = aiCounts.get(who);
-    const n = cur && cur.day === day ? cur.n + 1 : 1;
-    if (n > cap) {
-      res.setHeader("Retry-After", "3600");
+    const now = Date.now();
+    const recent = (aiBursts.get(who) ?? []).filter((t) => t > now - windowMs);
+    if (recent.length >= cap) {
+      res.setHeader("Retry-After", String(Math.ceil((recent[0] + windowMs - now) / 1000)));
       return res.status(429).json({
-        message: `You've reached today's AI usage limit (${cap} requests). It resets tomorrow.`,
-        code: "ai_daily_limit",
+        message: "That's a lot of AI requests in a few minutes. Give it a moment and try again.",
+        code: "ai_burst_limit",
       });
     }
-    aiCounts.set(who, { day, n });
-    if (aiCounts.size > 50_000) {
-      for (const [k, v] of aiCounts) if (v.day !== day) aiCounts.delete(k);
+    recent.push(now);
+    aiBursts.set(who, recent);
+    if (aiBursts.size > 50_000) {
+      for (const [k, v] of aiBursts) if (!v.some((t) => t > now - windowMs)) aiBursts.delete(k);
     }
     next();
   });

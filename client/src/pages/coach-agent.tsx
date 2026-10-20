@@ -12,6 +12,8 @@ import { Sparkles, Send, ArrowRight, Trash2, Check, ImagePlus, Mic, Square, X, R
 import { C } from "@/lib/volt";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { AiUsageInline } from "@/components/ai-usage";
+import { isAiLimitError, openCredits } from "@/lib/ai-limit";
 
 const D = {
   bg: C.ink, card: C.ink2, card2: C.ink3, border: C.seam, volt: C.volt,
@@ -130,8 +132,15 @@ export default function CoachAgentPage() {
       const turn = await res.json();
       setMsgs((m) => [...m, { role: "assistant", content: turn.reply, action: turn.action, specialist: turn.specialist }]);
     } catch (e: any) {
-      setMsgs((m) => [...m, { role: "assistant", content: "Something went wrong reaching your team. Try again." }]);
+      if (isAiLimitError(e)) {
+        // The global sheet explains the limit; keep the message so they can resend later.
+        setDraft(t);
+        setMsgs((m) => m.slice(0, -1));
+      } else {
+        setMsgs((m) => [...m, { role: "assistant", content: "Something went wrong reaching your team. Try again." }]);
+      }
     } finally {
+      queryClient.invalidateQueries({ queryKey: ["/api/ai/usage"] });
       setPending(false);
     }
   };
@@ -286,6 +295,9 @@ export default function CoachAgentPage() {
           <div>
             <div style={{ fontSize: 22, fontWeight: 500, fontFamily: D.sans, letterSpacing: "-0.02em" }}>Your Coaching Team</div>
             <div style={{ fontSize: 12, color: D.t4 }}>Head Coach, Nutritionist, Recovery Coach and PT. One conversation, one plan.</div>
+            <button onClick={openCredits} data-testid="button-ai-usage" style={{ background: "none", border: "none", padding: 0, marginTop: 4, cursor: "pointer" }}>
+              <AiUsageInline />
+            </button>
           </div>
         </div>
         {msgs.length > 0 && (

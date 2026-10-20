@@ -17,8 +17,14 @@ This file is the go/no-go checklist for merging and deploying it.
 - AI team: `server/team-brain.ts` gives every athlete-facing AI surface the
   same brief (memory, live signals, today's plan, conversation log). One stored
   conversation across the team chat and the specialist workspace chats.
-- Hardening: helmet headers, login/signup throttle, API rate limit, per-user
-  daily AI quota (`AI_DAILY_LIMIT_PER_USER`, default 60).
+- Hardening: helmet headers, login/signup throttle, API rate limit, AI burst
+  guard (`AI_BURST_LIMIT` per `AI_BURST_WINDOW_SEC`, default 20 per 5 min).
+- AI usage meter (like Claude's limits): every AI feature costs credits; each
+  plan has rolling daily + weekly allowances (Free 5/15, Starter 20/60, Pro
+  40/150, Elite 80/300, Lifetime 25/100). When used up, AI features pause and
+  the rest of the app keeps working; athletes can buy credit packs
+  (50 / $2.99, 200 / $9.99, 500 / $19.99) via Stripe Checkout. Tune in
+  `shared/ai-metering.ts`. Video Coach keeps its own form-check allowance.
 - Privacy: production request logs no longer contain response bodies (they
   carried health data). Privacy/Terms updated to the real providers.
 - Login screen hides "Continue with Google" unless Google credentials exist.
@@ -31,10 +37,11 @@ This file is the go/no-go checklist for merging and deploying it.
 |---|---|---|
 | `0002_team_chat_specialist.sql` | `ALTER TABLE coach_agent_messages ADD COLUMN specialist text` | Additive, nullable. Old code ignores it. |
 | `0003_team_thread_source.sql` | `ALTER TABLE coach_agent_messages ADD COLUMN source text` | Additive, nullable. Old code ignores it. |
+| `0004_ai_metering.sql` | New tables `ai_usage_events`, `ai_credit_balances`, `ai_credit_purchases` | Additive. Old code ignores them. |
 
-Both run in the pipeline's `migrate` step before the new revision deploys.
+All run in the pipeline's `migrate` step before the new revision deploys.
 The pipeline's drift guard passes (`drizzle-kit generate` → "No schema changes").
-Because both changes are additive, rolling back the app does **not** require
+Because every change is additive, rolling back the app does **not** require
 rolling back the database.
 
 ## Verified before merge (2026-10-19, local production rehearsal)
@@ -82,6 +89,10 @@ email (Resend), SMS, wearable OAuth, and the coach side.
    - [ ] Start and finish a workout → post-workout debrief appears in the team chat
    - [ ] Log a meal and water on Nutrition
    - [ ] Google sign-in (if configured), Stripe test checkout (if launching paid)
+   - [ ] Settings → AI coaching usage shows the plan allowance; buy the 50-credit
+         pack with a Stripe test card → credits appear after the redirect
+   - [ ] Stripe webhook endpoint includes `checkout.session.completed` (credits
+         are also applied on the success redirect, so either path works)
 3. Watch Cloud Logging for 15 minutes.
 
 ## Rollback

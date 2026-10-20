@@ -29,6 +29,13 @@
       "when": 1792400659810,
       "tag": "0003_team_thread_source",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792455201378,
+      "tag": "0004_ai_metering",
+      "breakpoints": true
     }
   ]
 }

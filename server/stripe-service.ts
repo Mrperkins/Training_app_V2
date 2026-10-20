@@ -562,6 +562,21 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           const session = event.data.object;
           if (session.mode !== "payment") break;
 
+          // ── AI credit pack (à la carte) ────────────────────────────────
+          if (session.metadata?.kind === "ai_credits" && session.payment_status === "paid") {
+            const { packById } = await import("@shared/ai-metering");
+            const pack = packById(session.metadata.packId ?? "");
+            const userId = session.metadata.athleteUserId;
+            if (pack && userId) {
+              const { creditPurchase } = await import("./ai-meter");
+              await creditPurchase({
+                userId, packId: pack.id, credits: pack.credits,
+                amountCents: session.amount_total ?? pack.priceCents, stripeSessionId: session.id,
+              }, tx);
+            }
+            break;
+          }
+
           // ── Branch A: 1:1 coaching session payment ──────────────────────
           if (session.metadata?.kind === "coach_session") {
             // payment_intent on a Checkout session is string | Stripe.PaymentIntent | null
@@ -1203,6 +1218,53 @@ export async function createCommitmentContractCheckout(args: {
  * configured or the contract has no captured payment intent (dev/test
  * paths) so the caller can still mark the contract succeeded with a note.
  */
+/** One-time Checkout for an à-la-carte AI credit pack (shared/ai-metering.ts). */
+export async function createAiCreditCheckout(args: {
+  userId: string; packId: string; credits: number; priceCents: number; label: string; origin: string; returnPath?: string;
+}): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) {
+    return { configured: false, message: "Payments aren't set up on this server yet.", reason: "not_configured" } as CheckoutResult;
+  }
+  try {
+    const profile = await storage.getUserProfile(args.userId);
+    let customerId = profile?.stripeCustomerId || undefined;
+    if (!customerId) {
+      const customer = await stripe.customers.create({ metadata: { athleteUserId: args.userId } });
+      customerId = customer.id;
+      await storage.updateAthleteBilling(args.userId, { stripeCustomerId: customerId });
+    }
+    const back = args.returnPath && args.returnPath.startsWith("/") ? args.returnPath : "/settings";
+    const sep = back.includes("?") ? "&" : "?";
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      customer: customerId,
+      line_items: [{
+        price_data: {
+          currency: "usd",
+          product_data: {
+            name: `Aithōs AI credits — ${args.label}`,
+            description: "Extra AI coaching credits. Used only after your plan's daily or weekly allowance runs out. Never expire.",
+          },
+          unit_amount: args.priceCents,
+        },
+        quantity: 1,
+      }],
+      success_url: `${args.origin}${back}${sep}credits=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${args.origin}${back}${sep}credits=cancelled`,
+      metadata: { kind: "ai_credits", athleteUserId: args.userId, packId: args.packId, credits: String(args.credits) },
+      payment_intent_data: {
+        metadata: { kind: "ai_credits", athleteUserId: args.userId, packId: args.packId, credits: String(args.credits) },
+        description: `Aithōs AI credits — ${args.label}`,
+      },
+    });
+    return { configured: true, url: session.url || undefined, checkoutSessionId: session.id } as CheckoutResult;
+  } catch (e: any) {
+    log(`stripe: ai credit checkout error: ${e.message}`, "stripe");
+    return { configured: false, message: e.message, reason: "stripe_error" } as CheckoutResult;
+  }
+}
+
 export async function refundCommitmentStake(contract: { id: number; stripePaymentIntentId: string | null; stakeCents: number }): Promise<{ refundId: string | null; message?: string }> {
   const stripe = await getStripe();
   if (!stripe) return { refundId: null, message: "Stripe not configured" };
