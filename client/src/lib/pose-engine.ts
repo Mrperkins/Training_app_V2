@@ -74,30 +74,8 @@ export function usePoseEngine() {
     if (landmarkerRef.current) return;
     setLoading(true);
     try {
-      const { PoseLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm",
-      );
-      const modelAssetPath =
-        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
-      let landmarker: PoseLandmarkerT;
-      try {
-        landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath, delegate: "GPU" },
-          runningMode: "VIDEO",
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      } catch {
-        landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: { modelAssetPath, delegate: "CPU" },
-          runningMode: "VIDEO",
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      }
+      const { createPoseLandmarker } = await import("./mediapipe");
+      const landmarker: PoseLandmarkerT = await createPoseLandmarker({ runningMode: "VIDEO" });
       if (unmountedRef.current) {
         landmarker.close();
         return;

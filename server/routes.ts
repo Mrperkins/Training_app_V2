@@ -28,7 +28,7 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
   return block?.text ?? "";
 }
 import { applyAiQuota } from "./hardening";
-import { applyAiMeter } from "./ai-meter";
+import { applyAiMeter, tryConsume } from "./ai-meter";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
@@ -48,6 +48,7 @@ import { computeDosing, lbToKg, loadingDaysElapsedFromDate, SUPPLEMENT_CATALOG, 
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
 import { buildToneModifier } from "@shared/coach-agent";
 import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from "@shared/squat-anthropometry";
+import * as formEngine from "@shared/form-engine";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
   ensemble1RM,
@@ -14114,13 +14115,58 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
       // Validate request payload BEFORE touching the daily counter so a
       // malformed client request can't burn through the user's quota.
-      const { exercise, reps, frameData } = req.body;
+      //
+      // The client measures the set on-device (shared/form-engine.ts: reps,
+      // ROM, tempo, per-rep faults) and sends those metrics plus up to three
+      // keyframes captured at the bottom of reps. The AI explains and
+      // prioritises the measurements; the score is the measured one.
+      const { exercise, reps } = req.body;
       if (!exercise || typeof exercise !== "string" || reps === undefined || typeof reps !== "number") {
         return res.status(400).json({ message: "Exercise name (string) and reps (number) required" });
       }
+      const { sanitizeSummary, describeSummary, memoryLine } = await import("@shared/form-engine");
+      const metrics = sanitizeSummary(req.body.metrics);
       const MAX_FRAME_SIZE = 2 * 1024 * 1024;
-      if (frameData && (typeof frameData !== "string" || frameData.length > MAX_FRAME_SIZE)) {
-        return res.status(400).json({ message: "Frame data too large or invalid" });
+      const rawFrames: unknown[] = Array.isArray(req.body.keyframes)
+        ? req.body.keyframes
+        : (req.body.frameData ? [req.body.frameData] : []);
+      if (rawFrames.length > 3 || rawFrames.some((f) => typeof f !== "string" || f.length > MAX_FRAME_SIZE || !f.startsWith("data:image/"))) {
+        return res.status(400).json({ message: "Keyframes too large or invalid" });
+      }
+      const keyframes = rawFrames as string[];
+
+      // What we can say from the measurements alone. Used when there is
+      // nothing for the AI to add (no reps tracked), when AI isn't
+      // configured, or when the AI call fails — never invented feedback.
+      const measuredOnly = (note: string) => {
+        if (!metrics) return null;
+        const d = describeSummary(metrics);
+        return {
+          analysis: [d.lines.join(" "), note].filter(Boolean).join(" "),
+          score: metrics.score,
+          scoreNote: metrics.scoreNote,
+          goodPoints: d.goodPoints,
+          tips: d.tips,
+          aiUsed: false,
+        };
+      };
+      const remember = async () => {
+        if (!metrics || metrics.reps === 0) return;
+        try {
+          const localDate = typeof req.body.localDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.localDate) ? req.body.localDate : getUtcDateString();
+          await storage.upsertCoachingMemory(userId, "latest_form_check", memoryLine({ ...metrics, exercise }, localDate));
+        } catch { /* best-effort */ }
+      };
+
+      const aiConfigured = !!(process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY);
+      if (metrics && (metrics.reps === 0 || !aiConfigured || keyframes.length === 0)) {
+        await remember();
+        return res.json(measuredOnly(
+          metrics.reps === 0 ? "" : !aiConfigured ? "Coach commentary is unavailable right now, so these are your measured results." : "",
+        ));
+      }
+      if (!metrics && keyframes.length === 0) {
+        return res.status(400).json({ message: "Nothing to analyse — no measured reps or frames." });
       }
 
       // Daily per-user cap so a single account can't run up the OpenAI bill.
@@ -14154,6 +14200,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         && coach.billingStatus === "active";
 
       let overageCharged = false;
+      let servedFromDailyCounter = false;
       let coachPoolUsed = false;
       let coachPoolOverageCents = 0;
       // Quota response surfaced to the client. The semantics depend on the
@@ -14219,17 +14266,16 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
             });
           }
         } else {
+          servedFromDailyCounter = true;
           remainingAfter = Math.max(0, limit - newCount);
           usedAfter = newCount;
         }
       }
 
       // Task #268 — for squat-pattern lifts inject the athlete's
-      // leverage bucket so the single-frame OpenAI prompt also produces
-      // build-specific cues. We can't run per-rep angle analysis from
-      // one frame, so we pass the rules-based framing only (uses the
-      // unknown-anthropometry / no-rep branches in buildCoachingNote
-      // when measurements aren't recorded).
+      // leverage bucket so the prompt also produces
+      // build-specific cues (rules-based framing from recorded
+      // measurements; unknown-anthropometry branch when absent).
       let anthropometryFraming = "";
       if (isSquatPatternExercise(exercise)) {
         const { computeFemurTorsoRatio, bucketForFemurTorso, buildCoachingNote } =
@@ -14245,51 +14291,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         anthropometryFraming = `\n\nAthlete leverage context (use this; do NOT issue a generic "knees over toes" warning):\n${note}`;
       }
 
-      const prompt = `You are an expert strength coach analyzing a ${exercise} set of ${reps} reps from a video frame. Provide form feedback in JSON format with exactly these fields:
-- "analysis": A 2-3 sentence overall assessment of the lift technique
-- "score": A number from 1-10 rating the form quality
-- "goodPoints": An array of 1-3 specific things done well
-- "tips": An array of 1-3 specific actionable improvements
-
-Consider: range of motion, bar/body path, joint alignment, tempo control, and muscle engagement.${anthropometryFraming}
-Return ONLY valid JSON, no markdown.`;
-
-      const messages: any[] = [{ role: "user", content: [] as any[] }];
-
-      if (frameData && frameData.startsWith("data:image")) {
-        messages[0].content.push({
-          type: "image_url",
-          image_url: { url: frameData, detail: "low" },
-        });
-      }
-
-      messages[0].content.push({ type: "text", text: prompt });
-
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
-        messages,
-        max_tokens: 500,
-        temperature: 0.7,
-      });
-
-      const raw = completion.choices[0]?.message?.content || "";
-      let feedback;
-      try {
-        const cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
-        feedback = JSON.parse(cleaned);
-      } catch {
-        feedback = {
-          analysis: `Good effort on ${reps} reps of ${exercise}. Focus on maintaining consistent form throughout each rep.`,
-          score: 7,
-          goodPoints: ["Completed the set", "Maintained control"],
-          tips: ["Focus on full range of motion", "Control the eccentric phase"],
-        };
-      }
-
-      feedback.score = Math.max(1, Math.min(10, Math.round(feedback.score || 7)));
-      feedback.goodPoints = Array.isArray(feedback.goodPoints) ? feedback.goodPoints.slice(0, 3) : [];
-      feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
-      feedback.quota = {
+      const quota = {
         // `limitOut` is the cap that applied to this analysis: the athlete's
         // daily limit when served from the per-athlete counter, or the
         // coach's monthly pool cap when served from the coach pool.
@@ -14298,23 +14300,82 @@ Return ONLY valid JSON, no markdown.`;
         remaining: remainingAfter,
         resetsAt,
         overageCharged,
-        // When the analysis was served from the coach's pooled allowance,
-        // surface that fact so the UI can show "Used coach plan" instead of
-        // "1 less in your daily cap" — and report the per-analysis overage
-        // amount if the coach pool was exhausted and the coach was billed.
         coachPoolUsed,
         coachPoolOverageCents,
       };
 
-      res.json(feedback);
+      const measuredBlock = metrics ? [
+        `Measured on-device from pose tracking (trust these numbers; do not contradict them):`,
+        ...describeSummary(metrics).lines.map((l) => `- ${l}`),
+        `- Score from measured faults: ${metrics.score ?? "not scored"}${metrics.scoreNote ? ` (${metrics.scoreNote})` : ""}`,
+        `- Tracking quality: ${Math.round(metrics.trackingQuality * 100)}% of frames judgeable`,
+        metrics.faults.length
+          ? `- Faults: ${metrics.faults.map((f) => `${f.label} on reps ${f.reps.join(", ")}`).join("; ")}`
+          : "- Faults: none measured",
+        ...metrics.repDetails.slice(0, 12).map((r) =>
+          `- Rep ${r.index}: bottom ${r.bottomAngle}°, ROM ${r.romDeg}°, ${(r.eccentricMs / 1000).toFixed(1)}s lowering / ${(r.concentricMs / 1000).toFixed(1)}s lifting, torso ${r.torsoLeanAtBottom}° from vertical${r.faults.length ? `, faults: ${r.faults.map((f) => `${f.label} (${f.detail})`).join(", ")}` : ""}`),
+      ].join("\n") : "No on-device measurements were provided; judge only what is clearly visible.";
+
+      const frameNote = keyframes.length
+        ? `The attached image${keyframes.length > 1 ? "s are" : " is"} the camera frame at the bottom of ${keyframes.length > 1 ? "the first and last tracked reps" : "a tracked rep"}.`
+        : "";
+      const prompt = `You are the athlete's strength coach reviewing one set of ${exercise} (${reps} reps), filmed on their phone.
+
+${measuredBlock}
+
+${frameNote}
+
+Write feedback as JSON with exactly these fields:
+- "analysis": 2-3 sentences. Lead with the most important thing. Refer to specific reps when the data does.
+- "goodPoints": 0-3 short things that were genuinely good according to the measurements or clearly visible. Use an empty array rather than generic praise.
+- "tips": 0-3 short, specific cues, most important first, tied to the measured faults. Only add a fault that was not measured if it is clearly visible in the frames, and say so.
+
+Do not invent numbers. Do not give a score. Do not comment on things you can't see (e.g. grip, breathing).${anthropometryFraming}
+Return ONLY valid JSON, no markdown.`;
+
+      const content: any[] = keyframes.map((url) => ({ type: "image_url", image_url: { url, detail: "low" } }));
+      content.push({ type: "text", text: prompt });
+
+      let parsed: any = null;
+      try {
+        const completion = await openai.chat.completions.create({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content }],
+          max_tokens: 500,
+          temperature: 0.3,
+        });
+        const raw = completion.choices[0]?.message?.content || "";
+        parsed = JSON.parse(raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim());
+        if (!parsed || typeof parsed.analysis !== "string") parsed = null;
+      } catch (aiErr: any) {
+        console.error("[video-coach] AI analysis failed:", aiErr?.message);
+        parsed = null;
+      }
+
+      if (!parsed) {
+        // The athlete didn't get coach commentary, so give the form check back.
+        if (servedFromDailyCounter) await storage.refundVideoCoachUsage(userId, usageDate).catch(() => {});
+        await remember();
+        const fallback = measuredOnly("Coach commentary didn't come through, so these are your measured results. This check wasn't counted.");
+        if (fallback) return res.json({ ...fallback, quota: servedFromDailyCounter ? { ...quota, used: Math.max(0, quota.used - 1), remaining: quota.remaining + 1 } : quota });
+        return res.status(502).json({ message: "Form analysis is unavailable right now. Your check wasn't counted." });
+      }
+
+      await remember();
+      const strings = (v: any) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).slice(0, 3) : []);
+      res.json({
+        analysis: parsed.analysis.slice(0, 600),
+        // The score is measured, never the model's guess.
+        score: metrics ? metrics.score : null,
+        scoreNote: metrics?.scoreNote ?? "Not scored — no on-device measurements.",
+        goodPoints: strings(parsed.goodPoints),
+        tips: strings(parsed.tips),
+        aiUsed: true,
+        quota,
+      });
     } catch (e: any) {
       console.error("Video coach analysis error:", e);
-      res.json({
-        analysis: `Set completed with ${req.body?.reps || 0} reps of ${req.body?.exercise || "exercise"}. Keep working on your form consistency.`,
-        score: 7,
-        goodPoints: ["Set completed successfully", "Good effort"],
-        tips: ["Focus on controlled movement", "Maintain proper breathing"],
-      });
+      res.status(500).json({ message: "Form analysis failed. Please try again." });
     }
   });
 
@@ -14347,6 +14408,17 @@ Return ONLY valid JSON, no markdown.`;
       } catch { return "(angle parse failed)"; }
     })();
     const dur = angles?.durationSec ?? null;
+    const engine = angles?.summary?.engine ?? null;
+    const engineBlock = engine
+      ? `\n\nMeasured rep by rep with the on-device form engine (trust these; do not contradict them):\n${[
+          ...formEngine.describeSummary(engine).lines.map((l: string) => `- ${l}`),
+          engine.faults.length
+            ? `- Faults: ${engine.faults.map((f: any) => `${f.label} on reps ${f.reps.join(", ")}`).join("; ")}`
+            : "- Faults: none measured",
+          ...engine.repDetails.slice(0, 12).map((r: any) => `- Rep ${r.index}: bottom ${r.bottomAngle}°, ROM ${r.romDeg}°, ${(r.eccentricMs / 1000).toFixed(1)}s lowering / ${(r.concentricMs / 1000).toFixed(1)}s lifting${r.faults.length ? `, ${r.faults.map((f: any) => f.label).join(", ")}` : ""}`),
+          `- Tracking quality: ${Math.round((engine.trackingQuality ?? 0) * 100)}% of sampled frames`,
+        ].join("\n")}`
+      : "";
     const minKnee = angles?.summary?.minKnee ?? null;
     const minHip = angles?.summary?.minHip ?? null;
     const tempoCadence = angles?.summary?.cadenceSec ?? null;
@@ -14364,7 +14436,7 @@ Joint angle data extracted via MediaPipe Pose:
 - Min hip angle: ${minHip ?? "?"}°
 - Estimated cadence: ${tempoCadence ?? "?"}s/rep
 - Frame samples:
-${sample}${anthroBlock}
+${sample}${engineBlock}${anthroBlock}
 
 Return ONLY valid JSON (no markdown) with this exact shape:
 {
@@ -14375,7 +14447,7 @@ Return ONLY valid JSON (no markdown) with this exact shape:
   "confidence": 78,
   "summary": "2-3 sentence overall verdict for the trainer"
 }
-Be technical, specific, and identify 2-3 actionable issues a real lifter might have. Confidence 0-100 reflects the data quality.`;
+Be technical and specific. Base issues on the measurements above; don't invent problems the data doesn't show, and use fewer cues rather than generic ones. Confidence 0-100 reflects the data quality (tracking quality, reps tracked).`;
   }
 
   app.post("/api/form-audits", isAuthenticated, async (req, res) => {
@@ -14395,6 +14467,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       // the rules-based coaching note alongside the raw frames. Only
       // squat-pattern lifts trigger the analysis; bench / rows / overhead
       // pressing fall through to the generic flow.
+      if (parsed.data.angleSeriesJson?.summary && "engine" in parsed.data.angleSeriesJson.summary) {
+        parsed.data.angleSeriesJson.summary.engine = formEngine.sanitizeSummary(parsed.data.angleSeriesJson.summary.engine);
+      }
       const athleteProfile = await storage.getUserProfile(userId);
       const isSquat = isSquatPatternExercise(parsed.data.exerciseName);
       const frames = parsed.data.angleSeriesJson?.frames as SquatFrameSample[] | undefined;
@@ -14462,13 +14537,18 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
           const cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
           let report: any;
           try { report = JSON.parse(cleaned); } catch {
+            // Unreadable AI output: fall back to what was measured, never to
+            // generic cues presented as analysis.
+            const engine = (enrichedAngleSeries as any)?.summary?.engine;
+            if (!engine) throw new Error("AI report unreadable and no measurements to fall back on");
+            const d = formEngine.describeSummary(engine);
             report = {
-              tempo: "Tempo data unavailable.",
-              barPath: "Bar path data unavailable.",
-              depthRom: "ROM data unavailable.",
-              cues: ["Confirm full ROM each rep", "Brace before initiating descent", "Maintain neutral spine"],
-              confidence: 50,
-              summary: raw.slice(0, 400) || "Pre-report generated. Review with the lifter.",
+              tempo: d.lines.find((l: string) => l.startsWith("Average tempo")) ?? "Tempo not measured.",
+              barPath: "Not assessed — review the video.",
+              depthRom: engine.faults.length ? engine.faults.map((f: any) => `${f.label} on reps ${f.reps.join(", ")}`).join("; ") : "No depth or range faults measured.",
+              cues: d.tips,
+              confidence: Math.round((engine.trackingQuality ?? 0) * 60),
+              summary: `Measurements only (AI draft unavailable). ${d.lines.join(" ")}`,
             };
           }
           report.cues = Array.isArray(report.cues) ? report.cues.slice(0, 3) : [];
@@ -14487,6 +14567,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
               }
             : report;
 
+          // Charge the athlete's AI allowance only once the report exists.
+          await tryConsume(userId, "form_audit");
           await storage.updateVideoAudit(audit.id, {
             status: "ready",
             reportJson: report,
@@ -14510,6 +14592,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         }
       })();
 
+      // Charged above when the async report succeeds, not on upload.
+      res.locals.aiNoCharge = true;
       res.json(audit);
     } catch (e: any) {
       console.error("create form audit error", e);

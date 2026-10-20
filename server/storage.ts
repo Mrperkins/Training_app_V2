@@ -405,6 +405,7 @@ export interface IStorage {
   getVideoCoachUsageCount(userId: string, usageDate: string): Promise<number>;
   hasVideoCoachUsageHistory(userId: string): Promise<boolean>;
   incrementVideoCoachUsageIfUnderLimit(userId: string, usageDate: string, limit: number): Promise<number | null>;
+  refundVideoCoachUsage(userId: string, usageDate: string): Promise<void>;
   // Aggregate per-day video-coach usage rows for a set of users since the
   // given date (inclusive, YYYY-MM-DD UTC). Used by the coach roster usage
   // dashboard to roll up last-7-days counts and cap-hit days.
@@ -2330,6 +2331,13 @@ export class DatabaseStorage implements IStorage {
       })
       .returning({ count: videoCoachUsage.count });
     return rows[0]?.count ?? null;
+  }
+
+  async refundVideoCoachUsage(userId: string, usageDate: string): Promise<void> {
+    // Give back a form check whose AI analysis failed (never below zero).
+    await db.update(videoCoachUsage)
+      .set({ count: sql`${videoCoachUsage.count} - 1`, updatedAt: new Date() })
+      .where(and(eq(videoCoachUsage.userId, userId), eq(videoCoachUsage.usageDate, usageDate), sql`${videoCoachUsage.count} > 0`));
   }
 
   async getVideoCoachUsageForUsersSince(userIds: string[], sinceDate: string): Promise<VideoCoachUsage[]> {

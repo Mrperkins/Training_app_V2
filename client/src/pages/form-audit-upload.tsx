@@ -22,8 +22,16 @@ import {
   AlertCircle, Activity, Eye, Clock,
 } from "lucide-react";
 import type { Exercise, VideoAudit } from "@shared/schema";
+import { RepTracker, computeAngles, detectOrientation, trackedSide, resolveExercise, type Lm, type SetSummary } from "@shared/form-engine";
+import { createPoseLandmarker } from "@/lib/mediapipe";
+import { FormResults, measuredFeedback, localDateKey, type FormFeedback } from "@/components/form-results";
 
-type Phase = "select" | "processing" | "uploading" | "done" | "error";
+type Phase = "select" | "processing" | "uploading" | "reviewing" | "done" | "error";
+
+// Sampling rate for uploaded clips. 2 fps (the old rate) missed the bottom
+// of most reps; 6 fps catches reps down to ~1 s while staying quick.
+const SAMPLE_FPS = 6;
+const MAX_CLIP_SEC = 60;
 
 interface FrameSample {
   t: number;
@@ -35,16 +43,6 @@ interface FrameSample {
   // down). Captured here so the server can compute peak-trunk /
   // peak-tibia / trunk:tibia per rep without re-running pose.
   tibia: number | null;
-}
-
-function angle(a: any, b: any, c: any): number {
-  const ba = { x: a.x - b.x, y: a.y - b.y };
-  const bc = { x: c.x - b.x, y: c.y - b.y };
-  const dot = ba.x * bc.x + ba.y * bc.y;
-  const mBA = Math.hypot(ba.x, ba.y);
-  const mBC = Math.hypot(bc.x, bc.y);
-  if (!mBA || !mBC) return 180;
-  return Math.round((Math.acos(Math.max(-1, Math.min(1, dot / (mBA * mBC)))) * 180) / Math.PI);
 }
 
 // Angle (deg) between segment a→b and a downward-vertical vector.
@@ -76,6 +74,12 @@ export default function FormAuditUpload() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { data: exercises } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
+  // Form Audit goes to the athlete's human coach; solo athletes get the
+  // measured results plus an AI review instead.
+  const { data: myCoach, isLoading: coachLoading } = useQuery<{ rel: unknown } | null>({ queryKey: ["/api/me/coach"] });
+  const hasCoach = !!myCoach;
+  const [summary, setSummary] = useState<SetSummary | null>(null);
+  const [feedback, setFeedback] = useState<FormFeedback | null>(null);
   const uniqueExercises = exercises
     ? Array.from(new Set(exercises.map(e => e.name))).sort()
     : [];
@@ -121,6 +125,8 @@ export default function FormAuditUpload() {
     setFile(f);
     setPreviewUrl(URL.createObjectURL(f));
     setErrorMsg(null);
+    setSummary(null);
+    setFeedback(null);
     setPhase("select");
   };
 
@@ -138,34 +144,7 @@ export default function FormAuditUpload() {
     setErrorMsg(null);
 
     try {
-      const { PoseLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm",
-      );
-      let landmarker;
-      try {
-        landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-            delegate: "GPU",
-          },
-          runningMode: "VIDEO",
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      } catch {
-        landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-            delegate: "CPU",
-          },
-          runningMode: "VIDEO",
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      }
+      const landmarker = await createPoseLandmarker({ runningMode: "VIDEO" });
 
       const video = videoRef.current;
       video.muted = true;
@@ -173,97 +152,130 @@ export default function FormAuditUpload() {
       await new Promise<void>((resolve, reject) => {
         if (video.readyState >= 1) return resolve();
         video.onloadedmetadata = () => resolve();
-        video.onerror = () => reject(new Error("Video failed to load"));
-        setTimeout(() => reject(new Error("Video load timeout")), 15000);
+        const unreadable = new Error("This browser can't read this video's format. Try recording again in the app, or export it as MP4 (H.264).");
+        video.onerror = () => reject(unreadable);
+        setTimeout(() => reject(unreadable), 15000);
       });
 
-      const duration = Math.min(video.duration || 30, 60);
-      const frameInterval = 0.5; // seconds
+      const duration = Math.min(video.duration || 30, MAX_CLIP_SEC);
       const samples: FrameSample[] = [];
-      let thumbnailDataUrl: string | null = null;
+      const tracker = new RepTracker(exerciseName);
+      const profile = resolveExercise(exerciseName);
 
-      const captureCanvas = document.createElement("canvas");
-      captureCanvas.width = Math.min(video.videoWidth || 640, 480);
-      captureCanvas.height = Math.min(video.videoHeight || 480, 360);
-      const ctx = captureCanvas.getContext("2d");
+      const scale = Math.min(1, 480 / (video.videoWidth || 640));
+      const frameCanvas = document.createElement("canvas");
+      frameCanvas.width = Math.round((video.videoWidth || 640) * scale);
+      frameCanvas.height = Math.round((video.videoHeight || 480) * scale);
+      const fctx = frameCanvas.getContext("2d");
+      const grab = () => {
+        if (!fctx) return null;
+        fctx.drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+        try { return frameCanvas.toDataURL("image/jpeg", 0.6); } catch { return null; }
+      };
+      let bottomFrame: string | null = null;
+      const keyframes: { first: string | null; last: string | null } = { first: null, last: null };
+      let midFrame: string | null = null;
 
-      const seekTo = (t: number) => new Promise<void>((resolve) => {
-        const onSeeked = () => { video.removeEventListener("seeked", onSeeked); resolve(); };
+      // A clip the browser can't decode (e.g. HEVC .mov outside Safari)
+      // never fires "seeked" — fail clearly instead of hanging.
+      const seekTo = (t: number) => new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          video.removeEventListener("seeked", onSeeked);
+          reject(new Error("This browser can't read this video's format. Try recording again in the app, or export it as MP4 (H.264)."));
+        }, 5000);
+        const onSeeked = () => { clearTimeout(timer); video.removeEventListener("seeked", onSeeked); resolve(); };
         video.addEventListener("seeked", onSeeked);
         video.currentTime = t;
       });
 
-      let kneeMins: number[] = [];
-      let hipMins: number[] = [];
-      const totalSteps = Math.max(1, Math.floor(duration / frameInterval));
-
+      const totalSteps = Math.max(1, Math.floor(duration * SAMPLE_FPS));
       for (let i = 0; i <= totalSteps; i++) {
-        const t = Math.min(i * frameInterval, duration - 0.05);
+        const t = Math.min(i / SAMPLE_FPS, duration - 0.05);
         await seekTo(t);
-        const result = landmarker.detectForVideo(video, performance.now() + i);
-        if (result.landmarks && result.landmarks[0]) {
-          const lm = result.landmarks[0];
-          const lHip = lm[23], rHip = lm[24], lKnee = lm[25], rKnee = lm[26];
-          const lAnk = lm[27], rAnk = lm[28], lSh = lm[11], rSh = lm[12];
-          const lEl = lm[13], rEl = lm[14], lWr = lm[15], rWr = lm[16];
-          const nose = lm[0];
-          const kneeMin = Math.min(angle(lHip, lKnee, lAnk), angle(rHip, rKnee, rAnk));
-          const hipMin = Math.min(angle(lSh, lHip, lKnee), angle(rSh, rHip, rKnee));
-          const elbowMin = Math.min(angle(lSh, lEl, lWr), angle(rSh, rEl, rWr));
-          const midHip = { x: (lHip.x + rHip.x) / 2, y: (lHip.y + rHip.y) / 2 };
-          const torso = angle(nose, midHip, { x: midHip.x, y: 1 });
-          // Pick whichever shin leans further forward — that's the tibia
-          // angle the coach actually sees in a side-view squat clip.
-          const tibia = Math.max(vertAngle(lKnee, lAnk), vertAngle(rKnee, rAnk));
-          samples.push({ t: +t.toFixed(2), kneeMin, hipMin, elbowMin, torso, tibia });
-          kneeMins.push(kneeMin);
-          hipMins.push(hipMin);
+        const tMs = Math.round(t * 1000) + i; // strictly increasing for VIDEO mode
+        const result = landmarker.detectForVideo(video, tMs);
+        const lm = result.landmarks?.[0] as Lm[] | undefined;
+        const world = (result.worldLandmarks?.[0] as Lm[] | undefined) ?? null;
+        if (lm && lm.length >= 33) {
+          const r = tracker.push(lm, tMs, world);
+          if (r.newBottom) bottomFrame = grab();
+          if (r.rep) {
+            if (r.rep.index === 1) keyframes.first = bottomFrame;
+            else keyframes.last = bottomFrame;
+          }
+          // Per-frame angles kept for the coach's squat leverage analysis.
+          const orientation = detectOrientation(lm);
+          const a = computeAngles(lm, world);
+          const { angles: side } = trackedSide(a, lm, profile, orientation);
+          const tibia = Math.max(vertAngle(lm[25], lm[27]), vertAngle(lm[26], lm[28]));
+          samples.push({
+            t: +t.toFixed(2),
+            kneeMin: Math.round(side.knee), hipMin: Math.round(side.hip), elbowMin: Math.round(side.elbow),
+            torso: Math.round(a.torsoLean), tibia,
+          });
+        } else {
+          tracker.push([], tMs);
         }
-        if (i === Math.floor(totalSteps / 2) && ctx) {
-          ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
-          thumbnailDataUrl = captureCanvas.toDataURL("image/jpeg", 0.55);
-        }
+        if (i === Math.floor(totalSteps / 2)) midFrame = grab();
         setProgress(Math.round((i / totalSteps) * 100));
       }
+      landmarker.close?.();
 
-      // Estimate cadence from knee minima crossings
-      const downThreshold = Math.min(...kneeMins) + 15;
-      let crossings = 0;
-      for (let i = 1; i < samples.length; i++) {
-        if ((samples[i - 1].kneeMin ?? 200) > downThreshold && (samples[i].kneeMin ?? 200) <= downThreshold) {
-          crossings += 1;
-        }
-      }
-      const repsDetected = Math.max(1, crossings);
-      const cadenceSec = +(duration / repsDetected).toFixed(2);
+      const s = tracker.summary();
+      setSummary(s);
+      setFeedback(measuredFeedback(s, "", "video"));
+      const kf = [keyframes.first, keyframes.last].filter((x): x is string => !!x);
+      const kneeVals = samples.map((f) => f.kneeMin).filter((x): x is number => x != null);
+      const hipVals = samples.map((f) => f.hipMin).filter((x): x is number => x != null);
+      const repSec = s.avgEccentricMs != null && s.avgConcentricMs != null ? (s.avgEccentricMs + s.avgConcentricMs) / 1000 : null;
 
       const angleSeriesJson = {
         durationSec: +duration.toFixed(2),
+        sampleFps: SAMPLE_FPS,
         frames: samples,
         summary: {
-          minKnee: kneeMins.length ? Math.min(...kneeMins) : null,
-          minHip: hipMins.length ? Math.min(...hipMins) : null,
-          repsDetected,
-          cadenceSec,
+          minKnee: kneeVals.length ? Math.min(...kneeVals) : null,
+          minHip: hipVals.length ? Math.min(...hipVals) : null,
+          repsDetected: s.reps,
+          cadenceSec: repSec != null ? +repSec.toFixed(2) : null,
+          engine: s,
         },
       };
 
-      setPhase("uploading");
-      submitMutation.mutate({
-        exerciseName,
-        reps: reps ? parseInt(reps) : null,
-        weightLb: weight ? parseFloat(weight) : null,
-        videoDurationSec: +duration.toFixed(2),
-        athleteNote: note || null,
-        thumbnailDataUrl,
-        angleSeriesJson,
-      });
+      if (hasCoach) {
+        setPhase("uploading");
+        submitMutation.mutate({
+          exerciseName,
+          reps: reps ? parseInt(reps) : (s.reps || null),
+          weightLb: weight ? parseFloat(weight) : null,
+          videoDurationSec: +duration.toFixed(2),
+          athleteNote: note || null,
+          thumbnailDataUrl: kf[0] ?? midFrame,
+          angleSeriesJson,
+        });
+        return;
+      }
+
+      // Solo athlete: measured results now, AI commentary when there are reps to review.
+      if (s.reps === 0 || kf.length === 0) { setPhase("done"); return; }
+      setPhase("reviewing");
+      try {
+        const res = await apiRequest("POST", "/api/video-coach/analyze", { exercise: exerciseName, reps: s.reps, metrics: s, keyframes: kf, localDate: localDateKey() });
+        setFeedback(await res.json());
+        queryClient.invalidateQueries({ queryKey: ["/api/video-coach/usage"] });
+      } catch (e: any) {
+        const limit = String(e?.message || "").includes("dailyLimitReached");
+        setFeedback(measuredFeedback(s, limit
+          ? "You've used today's coach reviews, so this is what the video measured."
+          : "Coach commentary is unavailable right now, so this is what the video measured.", "video"));
+      }
+      setPhase("done");
     } catch (err: any) {
       console.error(err);
       setPhase("error");
       setErrorMsg(err?.message || "Pose analysis failed. Try a different video.");
     }
-  }, [file, exerciseName, reps, weight, note, submitMutation, toast]);
+  }, [file, exerciseName, reps, weight, note, submitMutation, toast, hasCoach]);
 
   return (
     <div className="p-4 pb-24 max-w-lg mx-auto animate-fade-in-up">
@@ -288,9 +300,10 @@ export default function FormAuditUpload() {
             <VideoIcon className="h-4 w-4 text-blue-400" />
             <p className="text-xs font-bold text-blue-400">How It Works</p>
           </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Upload a lift video. Aithos AI analyzes bar path, tempo, depth, and joint angles, generating
-            a pre-report. Your coach reviews and approves it within minutes.
+          <p className="text-xs text-muted-foreground leading-relaxed" data-testid="text-how-it-works">
+            {hasCoach
+              ? "Upload a lift video. Pose tracking counts your reps and measures depth, tempo and joint angles in your browser, then Aithos drafts a report for your coach to review and send back."
+              : "Upload a lift video. Pose tracking counts your reps and measures depth, tempo and joint angles in your browser, then your Aithos coach reviews the measurements and the bottom of your reps."}
           </p>
         </CardContent>
       </Card>
@@ -340,7 +353,7 @@ export default function FormAuditUpload() {
             </div>
           </div>
 
-          <div>
+          {hasCoach && <div>
             <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-1.5 block">Note for coach (optional)</Label>
             <Textarea
               value={note}
@@ -350,7 +363,7 @@ export default function FormAuditUpload() {
               className="resize-none text-sm"
               data-testid="input-note"
             />
-          </div>
+          </div>}
         </CardContent>
       </Card>
 
@@ -411,26 +424,32 @@ export default function FormAuditUpload() {
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-2">
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              <p className="text-sm font-bold">Extracting joint angles…</p>
+              <p className="text-sm font-bold">Tracking your reps…</p>
             </div>
             <div className="h-2 bg-muted rounded-full overflow-hidden">
               <div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} data-testid="progress-bar" />
             </div>
-            <p className="text-[10px] text-muted-foreground mt-1.5">{progress}% · MediaPipe Pose tracking 33 body landmarks</p>
+            <p className="text-[10px] text-muted-foreground mt-1.5">{progress}% · runs on this device</p>
           </CardContent>
         </Card>
+      )}
+
+      {summary && feedback && !hasCoach && (
+        <div className="mb-5">
+          <FormResults feedback={feedback} summary={summary} reviewing={phase === "reviewing"} source="video" />
+        </div>
       )}
 
       {phase === "uploading" && (
         <Card className="mb-5 border-primary/30">
           <CardContent className="p-4 flex items-center gap-2">
             <Loader2 className="h-4 w-4 animate-spin text-primary" />
-            <p className="text-sm font-bold">Sending to Aithos AI…</p>
+            <p className="text-sm font-bold">Sending to your coach…</p>
           </CardContent>
         </Card>
       )}
 
-      {phase === "done" && (
+      {phase === "done" && hasCoach && (
         <Card className="mb-5 border-emerald-500/40 bg-emerald-500/5">
           <CardContent className="p-4 flex items-center gap-2">
             <CheckCircle2 className="h-5 w-5 text-emerald-500" />
@@ -454,22 +473,28 @@ export default function FormAuditUpload() {
       <Button
         className="w-full h-12 rounded-xl font-bold glow-primary"
         onClick={runAnalysis}
-        disabled={!file || phase === "processing" || phase === "uploading"}
+        disabled={!file || coachLoading || phase === "processing" || phase === "uploading" || phase === "reviewing"}
         data-testid="button-submit-audit"
       >
-        {phase === "processing" || phase === "uploading" ? (
+        {phase === "processing" || phase === "uploading" || phase === "reviewing" ? (
           <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Working…</>
-        ) : (
+        ) : hasCoach ? (
           <><Sparkles className="mr-2 h-4 w-4" /> Analyze & Send to Coach</>
+        ) : (
+          <><Sparkles className="mr-2 h-4 w-4" /> {phase === "done" ? "Analyze again" : "Analyze video"}</>
         )}
       </Button>
 
       <div className="mt-6 grid gap-2">
         {[
-          { icon: VideoIcon, text: "Frame your full body, side angle works best" },
-          { icon: Activity, text: "33-point pose tracking runs in your browser" },
-          { icon: Eye, text: "Coach sees a structured pre-report seconds later" },
-          { icon: Clock, text: "Final review delivered, usually within 5–10 min" },
+          { icon: VideoIcon, text: "Film from the side for squats, hinges and rows; from the front for presses and raises. Keep the whole body in frame." },
+          { icon: Activity, text: "Pose tracking runs on your device — only the measurements and a couple of still frames are sent, never the video" },
+          ...(hasCoach
+            ? [
+                { icon: Eye, text: "Your coach gets a measured pre-report to review" },
+                { icon: Clock, text: "You're notified when their review is ready" },
+              ]
+            : [{ icon: Eye, text: "Reviews count toward your daily form checks; measured results never do" }]),
         ].map((s, i) => (
           <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
             <s.icon className="h-3.5 w-3.5 mt-0.5 shrink-0 text-primary" />

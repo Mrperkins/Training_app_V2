@@ -11,18 +11,20 @@ import { createContext, useContext, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PATHWAYS } from "@shared/pathways";
 
-const EX_IMG: Record<string, string> = {
-  "back squat": "back-squat", "squat": "back-squat", "barbell squat": "back-squat",
-  "romanian deadlift": "romanian-deadlift", "rdl": "romanian-deadlift",
-  "deadlift": "deadlift", "bench press": "barbell-bench-press",
-  "barbell bench press": "barbell-bench-press", "incline press": "incline-press",
-  "incline bench press": "incline-press", "overhead press": "overhead-press",
-  "barbell row": "barbell-row", "bent-over row": "barbell-row",
-  "pull-up": "pull-up", "pullup": "pull-up",
-};
+// Keyed by what each photo actually shows (the file names are historical):
+// a lift is only illustrated by a photo of that movement pattern, otherwise
+// a neutral training photo is used.
+const EX_IMG: Array<[RegExp, string]> = [
+  [/squat|lunge|leg press/i, "back-squat"],
+  [/romanian|rdl|stiff|deadlift|clean|snatch|good ?morning/i, "barbell-row"],   // barbell pull from the floor
+  [/incline|dumbbell (bench|chest) press|db press|fly|flye/i, "incline-press"], // dumbbell press on a bench
+  [/bench|chest press|floor press/i, "overhead-press"],                         // barbell bench press
+  [/curl/i, "romanian-deadlift"],                                               // dumbbell curl
+  [/pull|chin|row|lat /i, "deadlift"],                                          // back muscles
+];
 function exImg(name: string): string {
-  const key = Object.keys(EX_IMG).find(k => name.toLowerCase().includes(k));
-  return `/redesign-img/${key ? EX_IMG[key] : "back-squat"}.jpg`;
+  const hit = EX_IMG.find(([re]) => re.test(name));
+  return `/redesign-img/${hit ? hit[1] : "deadlift"}.jpg`;
 }
 
 function fmtSleep(h: number | null | undefined): string {
