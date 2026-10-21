@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -1515,7 +1516,7 @@ function CheckinSubmitted({
         </div>
       </div>
 
-      <Section title="Aithos AI Summary" accent={C.volt}>
+      <Section title={`${brandName()} AI Summary`} accent={C.volt}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {insights.map(i => (
             <div key={i.label} data-testid={`insight-${i.label.toLowerCase().replace(/\s/g, "-")}`}>

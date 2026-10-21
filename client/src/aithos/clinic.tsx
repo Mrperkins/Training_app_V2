@@ -2,6 +2,7 @@
 // @ts-nocheck
 import { useLocation } from "wouter";
 import { AithosWordmark, Icon } from "./runtime";
+import { useTabVisible, useTenant } from "@/lib/tenant";
 import { Skinned, HomeScreen, RecoveryScreen, TrainScreen, ProgressScreen, NutritionScreen } from "./honest";
 
 // CLINIC — Lab Report direction
@@ -90,10 +91,12 @@ function CTabs({ T, active='home' }) {
     { id: 'progress', n: 'chart', l: 'Progress' },
     { id: 'nutrition', n: 'apple', l: 'Nutrition' },
   ];
+  const tabVisible = useTabVisible();
+  const shown = items.filter(it => tabVisible(it.id));
   return (
     <div style={{ background: T.bg, paddingBottom: "max(16px, env(safe-area-inset-bottom))", paddingTop: 4, borderTop: `1px solid ${T.line}` }}>
       <div style={{ display: 'flex', paddingLeft: "max(0px, calc((100% - 620px) / 2))", paddingRight: "max(0px, calc((100% - 620px) / 2))" }}>
-        {items.map(it => {
+        {shown.map(it => {
           const on = it.id === active;
           return (
             <div key={it.id} onClick={() => navigate(ROUTES[it.id])} style={{ flex: 1, display: 'flex', flexDirection: 'column',

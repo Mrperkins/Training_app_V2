@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -323,7 +324,7 @@ export default function GoalsPage() {
 
   return (
     <div style={{ background: V.bg, minHeight: "100vh", color: V.white, paddingBottom: 80 }}>
-      <title>Goals · Aithōs</title>
+      <title>{`Goals · ${brandName()}`}</title>
       <meta name="description" content="Track your training, body composition, and cardio goals with auto-generated milestones." />
 
       <header style={{

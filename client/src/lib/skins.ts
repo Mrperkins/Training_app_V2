@@ -5,6 +5,8 @@
 // is derived from the direction palette so the entire app — athlete, coach,
 // legacy pages — retints from one source of truth.
 
+import { brandAccents, isHexColor } from "@shared/white-label";
+
 export type SkinId = "volt" | "atlas" | "ember" | "clinic";
 export type SkinMode = "light" | "dark";
 
@@ -190,8 +192,15 @@ function relLuma(hex: string): number {
 const mix = (a: string, pct: number, b: string) =>
   `color-mix(in srgb, ${a} ${pct}%, ${b})`;
 
+// A white-label coach's brand colour replaces the direction's accent,
+// adjusted per mode so it stays readable (shared/white-label.ts).
+let brandColor: string | null = null;
+export function setBrandColor(hex: string | null): void { brandColor = isHexColor(hex) ? hex : null; }
+export function getBrandColor(): string | null { return brandColor; }
+
 export function buildSkinVars(def: SkinDef, skinMode: SkinMode): Record<string, string> {
-  const p = def.palette[skinMode];
+  const base = def.palette[skinMode];
+  const p = brandColor ? { ...base, ...brandAccents(brandColor, base.bg) } : base;
   const f = def.fonts;
   const onAccent = relLuma(p.accent) > 0.55 ? "#101010" : "#FFFFFF";
   const isLight = skinMode === "light";

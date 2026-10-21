@@ -36,6 +36,13 @@
       "when": 1792455201378,
       "tag": "0004_ai_metering",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792606650911,
+      "tag": "0005_white_label",
+      "breakpoints": true
     }
   ]
 }

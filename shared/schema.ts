@@ -1224,6 +1224,77 @@ export const coachProfiles = pgTable("coach_profiles", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+// ── White-label coach apps ───────────────────────────────────────────────────
+// A Pro/Agency coach's branded athlete app: brand, look, enabled features,
+// address (subdomain and/or verified custom domain), Stripe Connect payouts,
+// and the plans they sell. Rules live in shared/white-label.ts.
+export const coachApps = pgTable("coach_apps", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull().unique(),
+  appName: text("app_name").notNull(),
+  shortName: text("short_name"),
+  tagline: text("tagline"),
+  logoUrl: text("logo_url"),
+  // Square icon for home screens (falls back to the logo).
+  iconUrl: text("icon_url"),
+  brandColorHex: text("brand_color_hex"),
+  // atlas | ember | clinic — the look athletes see; null = athlete's choice.
+  skin: text("skin"),
+  features: jsonb("features").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
+  subdomain: text("subdomain").unique(),
+  customDomain: text("custom_domain").unique(),
+  // none | pending | verified
+  domainStatus: text("domain_status").notNull().default("none"),
+  domainVerifyToken: text("domain_verify_token"),
+  domainCheckedAt: timestamp("domain_checked_at"),
+  hidePoweredBy: boolean("hide_powered_by").notNull().default(false),
+  supportEmail: text("support_email"),
+  published: boolean("published").notNull().default(false),
+  // Stripe Connect (Express) account that receives athlete payments.
+  stripeAccountId: text("stripe_account_id"),
+  chargesEnabled: boolean("charges_enabled").notNull().default(false),
+  detailsSubmitted: boolean("details_submitted").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+export type CoachApp = typeof coachApps.$inferSelect;
+
+export const coachAppPlans = pgTable("coach_app_plans", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  priceCents: integer("price_cents").notNull(),
+  interval: text("interval").notNull().default("month"), // month | year
+  // starter | pro | elite — the athlete tier this plan grants.
+  accessLevel: text("access_level").notNull().default("pro"),
+  // Platform fee in basis points (1050 = 10.50%), fixed when the price is set.
+  feeBps: integer("fee_bps").notNull(),
+  stripeProductId: text("stripe_product_id"),
+  stripePriceId: text("stripe_price_id"),
+  active: boolean("active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({ byCoach: index("coach_app_plans_coach_idx").on(t.coachUserId) }));
+export type CoachAppPlan = typeof coachAppPlans.$inferSelect;
+
+export const coachAppSubscriptions = pgTable("coach_app_subscriptions", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  athleteUserId: text("athlete_user_id").notNull(),
+  planId: integer("plan_id").notNull(),
+  stripeSubscriptionId: text("stripe_subscription_id").notNull().unique(),
+  stripeCustomerId: text("stripe_customer_id"),
+  status: text("status").notNull(), // Stripe subscription status
+  currentPeriodEnd: timestamp("current_period_end"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => ({
+  byAthlete: index("coach_app_subs_athlete_idx").on(t.athleteUserId),
+  byCoach: index("coach_app_subs_coach_idx").on(t.coachUserId),
+}));
+export type CoachAppSubscription = typeof coachAppSubscriptions.$inferSelect;
+
 export const coachClients = pgTable("coach_clients", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),

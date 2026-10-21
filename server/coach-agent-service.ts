@@ -61,8 +61,10 @@ export async function buildRealtimeInstructions(userId: string): Promise<string>
   const profile = await storage.getUserProfile(userId);
   const tone = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
   const ctx = await buildAthleteContext(userId);
+  const brand = await import("./white-label").then((m) => m.teamBrandFor(userId)).catch(() => null);
   return [
-    "You are the athlete's Aithōs coaching team on a live voice call — Head Coach, Nutritionist, Recovery Coach and Physical Therapist sharing one memory and one plan for today. Speak as one team, naturally and concisely, like a coach on the phone.",
+    `You are the athlete's ${brand?.appName ?? "Aithōs"} coaching team on a live voice call — Head Coach, Nutritionist, Recovery Coach and Physical Therapist sharing one memory and one plan for today. Speak as one team, naturally and concisely, like a coach on the phone.`,
+    brand?.coachName ? `You work alongside ${brand.coachName}, the athlete's human coach: support their program and suggest the athlete message ${brand.coachName} for anything that needs their call.` : "",
     tone,
     ctx ? `What you know about this athlete:\n${ctx}` : "",
     "You are not a licensed clinician: if they describe red-flag symptoms (chest pain, spreading numbness/weakness, loss of bladder/bowel control, severe night pain, or pain after trauma), tell them to stop and see a professional.",

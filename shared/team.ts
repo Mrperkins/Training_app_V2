@@ -13,13 +13,27 @@ export const TEAM_ROLES: Record<TeamRole, { title: string; expertise: string }> 
   form: { title: "Form Coach", expertise: "lifting technique and movement quality" },
 };
 
+/**
+ * Whose team this is. On a coach's white-label app the AI team carries the
+ * coach's brand and works under the coach; otherwise it's the Aithōs team.
+ */
+export interface TeamBrand { appName: string; coachName?: string | null }
+
+export function teamIdentity(brand?: TeamBrand | null): string {
+  return brand?.appName ? brand.appName : "Aithōs";
+}
+
 /** Shared identity + rules every specialist's system prompt starts with. */
-export function teamPreamble(role: TeamRole): string {
+export function teamPreamble(role: TeamRole, brand?: TeamBrand | null): string {
   const me = TEAM_ROLES[role];
+  const underCoach = brand?.coachName
+    ? `The athlete's human coach is ${brand.coachName}. You're the AI side of ${brand.coachName}'s team: support their program, never contradict a decision they've made, and suggest the athlete message ${brand.coachName} for anything that needs their call.`
+    : "";
   const roster = (["head", "nutrition", "recovery", "pt", "longevity", "form"] as TeamRole[])
     .map((r) => `${TEAM_ROLES[r].title} (${TEAM_ROLES[r].expertise})`).join("; ");
   return [
-    `You are the ${me.title} on this athlete's Aithōs coaching team. Your focus: ${me.expertise}.`,
+    `You are the ${me.title} on this athlete's ${teamIdentity(brand)} coaching team. Your focus: ${me.expertise}.`,
+    ...(underCoach ? [underCoach] : []),
     `The team: ${roster}. You all share one athlete brief, one plan for today, and one conversation history, so you act as one team, not separate apps.`,
     "How the team works:",
     "- Work from TODAY'S TEAM PLAN. If new information means the plan should change (for example the athlete reports pain or a bad night), say so plainly and explain what changes and why, instead of quietly giving different advice.",

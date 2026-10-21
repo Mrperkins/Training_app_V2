@@ -9,6 +9,7 @@
  *  - ProgressSharePublicView   (route /share/progress/:token — no auth)
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute } from "wouter";
@@ -1390,7 +1391,7 @@ export function ProgressSharePublicView() {
             Progress Photos
           </div>
           <div style={{ color: C.t4, fontSize: 13, fontFamily: "var(--font-sans)" }}>
-            Progress photo sharing is available in the Aithōs mobile app.
+            Progress photo sharing is available in the {brandName()} mobile app.
           </div>
         </div>
       )}
@@ -1429,7 +1430,7 @@ export function ProgressSharePublicView() {
           }}
         >
           Tracked with{" "}
-          <span style={{ color: C.volt, fontWeight: 700 }}>Aithōs</span>
+          <span style={{ color: C.volt, fontWeight: 700 }}>{brandName()}</span>
         </span>
       </div>
     </div>

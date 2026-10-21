@@ -7,6 +7,7 @@
  */
 
 // Task #371 — Recovery Hub.
+import { brandName } from "@/lib/tenant";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -1272,7 +1273,7 @@ export default function RecoveryHub() {
               <Heart size={15} color={C.volt} />
             </div>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>Aithōs Recovery Coach</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>{brandName()} Recovery Coach</div>
               <div style={{ fontSize: 10, color: C.volt }}>● PT · S&amp;C · Recovery Specialist</div>
             </div>
           </div>

@@ -12,16 +12,20 @@
  */
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useTenant, PoweredBy } from "@/lib/tenant";
 
 // Hide "Continue with Google" when the server has no Google credentials.
+// Also hidden on a coach's own domain: Google only accepts sign-in callbacks
+// on hosts registered with it, which custom domains aren't.
 function useGoogleEnabled(): boolean {
+  const { onCoachHost } = useTenant();
   const [on, setOn] = useState(false);
   useEffect(() => {
     let alive = true;
     fetch("/api/auth/providers").then(r => (r.ok ? r.json() : null)).then(d => { if (alive) setOn(!!d?.google); }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  return on;
+  return on && !onCoachHost;
 }
 import { Dumbbell, Briefcase, Eye, EyeOff, Loader2 } from "lucide-react";
 
@@ -62,6 +66,15 @@ function GoogleIcon() {
 
 // AITHŌS wordmark — matches the landing nav (Hanken 800, letterspaced caps).
 function Wordmark() {
+  const { tenant } = useTenant();
+  if (tenant) {
+    return (
+      <a href="/" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 10 }} data-testid="link-tenant-wordmark">
+        {tenant.logoUrl && <img src={tenant.logoUrl} alt="" style={{ height: 28, width: "auto", borderRadius: 6 }} />}
+        <span style={{ fontFamily: FF.sans, fontWeight: 700, fontSize: 19, color: C.t1, letterSpacing: "0.02em" }}>{tenant.appName}</span>
+      </a>
+    );
+  }
   return (
     <a href="/" style={{ textDecoration: "none", display: "inline-flex", alignItems: "baseline" }}>
       <span style={{
@@ -147,6 +160,7 @@ function PasswordInput({
 
 // Shared dark chrome (nav + footer) so every view matches the landing.
 function Shell({ back, children }: { back: ReactNode; children: ReactNode }) {
+  const { tenant } = useTenant();
   return (
     <div style={{ minHeight: "100vh", background: C.bg, color: C.t1, fontFamily: FF.sans, display: "flex", flexDirection: "column" }}>
       <nav style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "20px 24px", borderBottom: `1px solid ${C.line}` }}>
@@ -160,11 +174,12 @@ function Shell({ back, children }: { back: ReactNode; children: ReactNode }) {
 
       <footer style={{ borderTop: `1px solid ${C.line}`, padding: "22px 16px", textAlign: "center" }}>
         <p style={{ fontFamily: FF.mono, fontSize: 11, color: C.t4, letterSpacing: "0.04em" }}>
-          &copy; {new Date().getFullYear()} Aithōs Performance Systems Inc.{" "}
+          &copy; {new Date().getFullYear()} {tenant ? tenant.appName : "Aithōs Performance Systems Inc."}{" "}
           <a href="/privacy" style={{ color: C.t3, textDecoration: "none" }}>Privacy</a>
           {" · "}
           <a href="/terms" style={{ color: C.t3, textDecoration: "none" }}>Terms</a>
         </p>
+        <PoweredBy style={{ marginTop: 8 }} />
       </footer>
     </div>
   );
@@ -185,6 +200,8 @@ function AuthForm({
 }) {
   const isRegister = mode === "register";
   const googleEnabled = useGoogleEnabled();
+  // A coach's app signs up their athletes only.
+  const { tenant } = useTenant();
 
   const [intent, setIntent] = useState<Intent>("athlete");
   const [email, setEmail] = useState("");
@@ -205,7 +222,7 @@ function AuthForm({
       if (isRegister) {
         if (firstName) body.firstName = firstName;
         if (lastName) body.lastName = lastName;
-        body.intent = intent;
+        body.intent = tenant ? "athlete" : intent;
       }
 
       const res = await fetch(endpoint, {
@@ -234,6 +251,7 @@ function AuthForm({
     <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {isRegister && (
         <>
+          {!tenant && (
           <div>
             <label style={labelStyle}>I am a...</label>
             <div style={{ display: "flex", gap: 10 }}>
@@ -264,6 +282,7 @@ function AuthForm({
               })}
             </div>
           </div>
+          )}
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <div>
@@ -408,6 +427,7 @@ function AuthForm({
 
 export default function LoginChoice() {
   const googleEnabled = useGoogleEnabled();
+  const { tenant } = useTenant();
   const params = new URLSearchParams(window.location.search);
   const pickRole = params.get("pick") === "role";
 
@@ -508,8 +528,8 @@ export default function LoginChoice() {
             </h1>
             <p style={{ color: C.t2, fontSize: 15, fontFamily: FF.sans, margin: 0 }}>
               {mode === "login"
-                ? "Sign in to continue to Aithōs."
-                : "Start your training journey today."}
+                ? `Sign in to continue to ${tenant ? tenant.appName : "Aithōs"}.`
+                : tenant ? `Join ${tenant.appName}.` : "Start your training journey today."}
             </p>
           </div>
           <AuthForm mode={mode} onSwitchMode={setMode} />
@@ -531,10 +551,10 @@ export default function LoginChoice() {
             fontSize: 34, letterSpacing: "-0.022em", color: C.t1, margin: "0 0 12px",
             textTransform: "uppercase", lineHeight: 1.0,
           }}>
-            Get started with Aithōs
+            {tenant ? `Join ${tenant.appName}` : "Get started with Aithōs"}
           </h1>
           <p style={{ color: C.t2, fontSize: 15, fontFamily: FF.sans, margin: 0 }}>
-            Train smarter with AI-powered coaching.
+            {tenant?.tagline || "Train smarter with AI-powered coaching."}
           </p>
         </div>
 

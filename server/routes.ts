@@ -29,6 +29,7 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
 }
 import { applyAiQuota } from "./hardening";
 import { applyAiMeter, tryConsume } from "./ai-meter";
+import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
@@ -302,6 +303,7 @@ export async function registerRoutes(
   await setupAuth(app);
   applyAiQuota(app);
   applyAiMeter(app);
+  applyTenantFeatureGuard(app);
   registerAuthRoutes(app);
 
   // Task #413 — Equipment-aware swap engine. Add biomechanical metadata
@@ -2380,6 +2382,16 @@ export async function registerRoutes(
 
   // Task #399 — Friends, streaks, leaderboards, feed.
   registerSocialRoutes(app, isAuthenticated, getUserId);
+
+  // White-label coach apps (server/white-label.ts).
+  registerWhiteLabelRoutes(app, {
+    isAuthenticated,
+    getUserId,
+    addToRoster: async (coachUserId, clientUserId) => {
+      const r = await enforceAndAddCoachClient(coachUserId, clientUserId);
+      return r.ok ? { ok: true } : { ok: false, message: r.message };
+    },
+  });
 
 
   app.get("/api/app-info", async (_req, res) => {

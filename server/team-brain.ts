@@ -218,12 +218,13 @@ export async function buildTeamBrief(userId: string, opts: TeamBriefOptions = {}
 
 /** Convenience: preamble + persona tone + brief, ready to prepend to a surface's own instructions. */
 export async function buildTeamSystemPrompt(userId: string, role: TeamRole, opts: TeamBriefOptions = {}): Promise<string> {
-  const [profile, brief] = await Promise.all([
+  const [profile, brief, brand] = await Promise.all([
     storage.getUserProfile(userId).catch(() => undefined),
     buildTeamBrief(userId, opts),
+    import("./white-label").then((m) => m.teamBrandFor(userId)).catch(() => null),
   ]);
   const tone = buildToneModifier(profile?.motivationStyle, profile?.coachStyle);
-  return [teamPreamble(role), tone, brief ? `WHAT THE TEAM KNOWS ABOUT THIS ATHLETE:\n${brief}` : "WHAT THE TEAM KNOWS: nothing logged yet — ask a couple of quick questions before giving specific advice."]
+  return [teamPreamble(role, brand), tone, brief ? `WHAT THE TEAM KNOWS ABOUT THIS ATHLETE:\n${brief}` : "WHAT THE TEAM KNOWS: nothing logged yet — ask a couple of quick questions before giving specific advice."]
     .filter(Boolean).join("\n\n");
 }
 

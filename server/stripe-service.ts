@@ -21,7 +21,10 @@ import {
   coachSessions,
   coachDiscountCodes,
   commitmentContracts,
+  coachAppPlans,
+  coachAppSubscriptions,
 } from "@shared/schema";
+import { tierAfterCoachPlanChange, type AccessLevel } from "@shared/white-label";
 import { eq, sql, and } from "drizzle-orm";
 import type Stripe from "stripe";
 
@@ -414,6 +417,8 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         case "customer.subscription.created":
         case "customer.subscription.updated": {
           const sub = event.data.object;
+          // White-label coach app plans (athlete pays the coach via Connect).
+          if (sub.metadata?.kind === "coach_app") { await applyCoachAppSubscriptionTx(tx, sub, false); break; }
           // Athlete subscriptions carry `athleteUserId` in metadata; coach
           // subscriptions carry `coachUserId`. Route by which key is present.
           const athleteUserId = sub.metadata?.athleteUserId;
@@ -488,6 +493,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         }
         case "customer.subscription.deleted": {
           const sub = event.data.object;
+          if (sub.metadata?.kind === "coach_app") { await applyCoachAppSubscriptionTx(tx, sub, true); break; }
           const athleteUserId = sub.metadata?.athleteUserId;
           if (athleteUserId) {
             await updateAthleteBillingTx(tx, athleteUserId, {
@@ -682,6 +688,11 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           const inv = event.data.object as any;
           const sub = inv.subscription;
           if (!sub) return;
+          if (inv.subscription_details?.metadata?.kind === "coach_app") {
+            await tx.update(coachAppSubscriptions).set({ status: "past_due", updatedAt: new Date() })
+              .where(eq(coachAppSubscriptions.stripeSubscriptionId, typeof sub === "string" ? sub : sub.id));
+            break;
+          }
           // Athlete invoices: surface past_due locally. We don't run dunning
           // for athletes (Stripe's built-in retries cover them). Fall back to
           // customer-id lookup since Stripe's automatic retry invoices don't
@@ -717,6 +728,8 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         }
         case "invoice.payment_succeeded": {
           const inv = event.data.object as any;
+          // Coach app invoices: status is kept in sync by subscription events.
+          if (inv.subscription_details?.metadata?.kind === "coach_app") break;
           // Athlete first: clears `past_due` once Stripe collects.
           const athleteUserId = inv.subscription_details?.metadata?.athleteUserId
             || (typeof inv.customer === "string" ? await lookupAthleteIdByCustomerTx(tx, inv.customer) : null);
@@ -1539,5 +1552,166 @@ export async function verifyWebhookSignature(rawBody: Buffer, signature: string)
   } catch (e: any) {
     log(`stripe: webhook signature failed: ${e.message}`, "stripe");
     return null;
+  }
+}
+
+
+// ── White-label coach apps: Stripe Connect ───────────────────────────────────
+// Athletes subscribe to a coach's plan. The charge is made on behalf of the
+// coach's Express account (they're the merchant athletes see) and Aithōs
+// keeps an application fee percentage fixed when the plan's price was set.
+// Metadata deliberately avoids the `athleteUserId`/`coachUserId` keys the
+// Aithōs billing handlers above route on.
+
+export async function createCoachAppConnectLink(opts: {
+  coachUserId: string; email: string | null; accountId: string | null; returnUrl: string; refreshUrl: string;
+}): Promise<{ url: string; accountId: string } | { error: string }> {
+  const stripe = await getStripe();
+  if (!stripe) return { error: "Payments aren't configured yet." };
+  try {
+    let accountId = opts.accountId;
+    if (!accountId) {
+      const acct = await stripe.accounts.create({
+        type: "express",
+        email: opts.email || undefined,
+        capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+        metadata: { kind: "coach_app", appCoachId: opts.coachUserId },
+      });
+      accountId = acct.id;
+    }
+    const link = await stripe.accountLinks.create({
+      account: accountId, refresh_url: opts.refreshUrl, return_url: opts.returnUrl, type: "account_onboarding",
+    });
+    return { url: link.url, accountId };
+  } catch (e: any) {
+    return { error: e.message || "Couldn't start payout setup." };
+  }
+}
+
+export async function retrieveConnectStatus(accountId: string): Promise<{ chargesEnabled: boolean; detailsSubmitted: boolean } | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  try {
+    const a = await stripe.accounts.retrieve(accountId);
+    return { chargesEnabled: !!a.charges_enabled, detailsSubmitted: !!a.details_submitted };
+  } catch {
+    return null;
+  }
+}
+
+export async function createConnectDashboardLink(accountId: string): Promise<string | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  try { return (await stripe.accounts.createLoginLink(accountId)).url; } catch { return null; }
+}
+
+/** Create (or reuse the product and add) a price for a coach plan. Prices are immutable in Stripe. */
+export async function createCoachAppPrice(opts: {
+  coachUserId: string; appName: string; planName: string; priceCents: number; interval: "month" | "year"; productId: string | null;
+}): Promise<{ productId: string; priceId: string } | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  let productId = opts.productId;
+  if (!productId) {
+    const prod = await stripe.products.create({
+      name: `${opts.appName} — ${opts.planName}`,
+      metadata: { kind: "coach_app", appCoachId: opts.coachUserId },
+    });
+    productId = prod.id;
+  } else {
+    await stripe.products.update(productId, { name: `${opts.appName} — ${opts.planName}` }).catch(() => {});
+  }
+  const price = await stripe.prices.create({
+    product: productId, currency: "usd", unit_amount: opts.priceCents, recurring: { interval: opts.interval },
+    metadata: { kind: "coach_app", appCoachId: opts.coachUserId },
+  });
+  return { productId, priceId: price.id };
+}
+
+export async function archiveStripePrice(priceId: string | null): Promise<void> {
+  if (!priceId) return;
+  const stripe = await getStripe();
+  if (!stripe) return;
+  await stripe.prices.update(priceId, { active: false }).catch(() => {});
+}
+
+export async function createCoachAppCheckout(opts: {
+  athleteUserId: string; email: string | null; coachUserId: string; planId: number; priceId: string;
+  destinationAccountId: string; feePercent: number; customerId: string | null; successUrl: string; cancelUrl: string;
+}): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) return { configured: false, message: "Payments aren't configured yet." };
+  try {
+    const meta = { kind: "coach_app", appCoachId: opts.coachUserId, appAthleteId: opts.athleteUserId, planId: String(opts.planId) };
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      line_items: [{ price: opts.priceId, quantity: 1 }],
+      ...(opts.customerId ? { customer: opts.customerId } : { customer_email: opts.email || undefined }),
+      success_url: opts.successUrl,
+      cancel_url: opts.cancelUrl,
+      allow_promotion_codes: true,
+      metadata: meta,
+      subscription_data: {
+        application_fee_percent: opts.feePercent,
+        on_behalf_of: opts.destinationAccountId,
+        transfer_data: { destination: opts.destinationAccountId },
+        metadata: meta,
+      },
+    });
+    return { url: session.url ?? undefined, checkoutSessionId: session.id, configured: true };
+  } catch (e: any) {
+    return { configured: true, message: e.message };
+  }
+}
+
+export async function createCoachAppPortal(customerId: string, returnUrl: string): Promise<string | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  try { return (await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl })).url; } catch { return null; }
+}
+
+async function applyCoachAppSubscriptionTx(tx: Tx, sub: Stripe.Subscription, deleted: boolean): Promise<void> {
+  const coachUserId = sub.metadata?.appCoachId;
+  const athleteUserId = sub.metadata?.appAthleteId;
+  const planId = parseInt(sub.metadata?.planId ?? "", 10);
+  if (!coachUserId || !athleteUserId || !Number.isFinite(planId)) return;
+  const status = deleted ? "canceled" : sub.status;
+  const periodEnd = (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end;
+  const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer?.id ?? null;
+  await tx.insert(coachAppSubscriptions).values({
+    coachUserId, athleteUserId, planId, stripeSubscriptionId: sub.id, stripeCustomerId: customerId, status,
+    currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null,
+  }).onConflictDoUpdate({
+    target: coachAppSubscriptions.stripeSubscriptionId,
+    set: { status, planId, currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null, updatedAt: new Date() },
+  });
+
+  const [plan] = await tx.select().from(coachAppPlans).where(eq(coachAppPlans.id, planId)).limit(1);
+  const [profile] = await tx.select().from(userProfiles).where(eq(userProfiles.userId, athleteUserId)).limit(1);
+  // If the athlete has another live plan with this coach, its access stands.
+  const others = await tx.select().from(coachAppSubscriptions).where(and(
+    eq(coachAppSubscriptions.athleteUserId, athleteUserId),
+    sql`${coachAppSubscriptions.stripeSubscriptionId} <> ${sub.id}`,
+    sql`${coachAppSubscriptions.status} in ('active','trialing','past_due')`,
+  ));
+  if (!deleted || others.length === 0) {
+    const next = tierAfterCoachPlanChange({
+      currentTier: profile?.subscriptionTier,
+      hasOwnAithosSubscription: !!profile?.stripeSubscriptionId,
+      planLevel: ((plan?.accessLevel as AccessLevel) ?? "pro"),
+      status,
+    });
+    if (next) {
+      await updateAthleteBillingTx(tx, athleteUserId, {
+        subscriptionTier: next,
+        subscriptionStatus: next === "free" ? "canceled" : "active",
+      });
+    }
+  }
+  // Paying for a coach's plan puts the athlete on their roster.
+  if (!deleted && ["active", "trialing"].includes(status)) {
+    const { storage: st } = await import("./storage");
+    const rel = await st.getClientCoach(athleteUserId).catch(() => undefined);
+    if (!rel) await st.addCoachClient({ coachUserId, clientUserId: athleteUserId } as any).catch(() => {});
   }
 }

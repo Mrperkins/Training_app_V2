@@ -94,10 +94,8 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     joinMutation.mutate(pendingSlug);
   }, [user]);
 
-  useEffect(() => {
-    applyBrandColor(branding?.brandColorHex ?? null);
-    return () => applyBrandColor(null);
-  }, [branding?.brandColorHex]);
+  // Colour theming for a coach's athletes now comes from their white-label
+  // app (lib/tenant.tsx + lib/skins.ts), which keeps every skin readable.
 
   return (
     <BrandingContext.Provider value={{ branding: branding ?? null, isLoading }}>

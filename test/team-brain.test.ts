@@ -51,3 +51,12 @@ test("image blocks survive merging", () => {
   assert.equal(out.length, 1);
   assert.ok(Array.isArray(out[0].content) && (out[0].content as any[]).length === 3);
 });
+
+test("on a coach's white-label app the AI team carries the coach's brand and defers to the coach", async () => {
+  const { teamPreamble: tp } = await import("../shared/team");
+  const p = tp("head", { appName: "Mike Strength Lab", coachName: "Mike Torres" });
+  assert.match(p, /Mike Strength Lab coaching team/);
+  assert.match(p, /human coach is Mike Torres/);
+  assert.doesNotMatch(p, /Aithōs/);
+  assert.match(tp("head"), /Aithōs coaching team/);
+});

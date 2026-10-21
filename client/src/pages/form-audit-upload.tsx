@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useRef, useCallback } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -102,7 +103,7 @@ export default function FormAuditUpload() {
       setPhase("done");
       toast({
         title: "Sent to your coach",
-        description: "Aithos AI is analyzing now. You'll be notified when the review is ready.",
+        description: "Your coach will get a measured pre-report to review. You'll be notified when their review is ready.",
       });
       setTimeout(() => setLocation("/coach-feedback"), 1200);
     },

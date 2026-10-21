@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { SKIN_MAP, buildSkinVars, resolveSkinId, type SkinId, type SkinMode } from "@/lib/skins";
+import { SKIN_MAP, buildSkinVars, resolveSkinId, setBrandColor, type SkinId, type SkinMode } from "@/lib/skins";
+import { useTenant } from "@/lib/tenant";
 
 // Legacy shim — code that still calls useTheme()/toggleTheme() gets no-ops.
 type Theme = "dark";
@@ -74,12 +75,16 @@ export function SkinProvider({ children }: { children: ReactNode }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/me/preferences"] }),
   });
 
-  const skin = resolveSkinId(prefs?.skinPreference);
+  // A white-label coach can set their app's look; the athlete keeps light/dark.
+  const { tenant } = useTenant();
+  const skin = resolveSkinId(tenant?.skin ?? prefs?.skinPreference);
   const mode = resolveMode(prefs?.themePreference, skin);
+  const brand = tenant?.brandColorHex ?? null;
 
   useEffect(() => {
+    setBrandColor(brand);
     applySkin(skin, mode);
-  }, [skin, mode]);
+  }, [skin, mode, brand]);
 
   const setSkin = (id: SkinId) => {
     const resolved = resolveSkinId(id);

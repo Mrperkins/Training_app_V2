@@ -53,6 +53,7 @@ const COACH_GROUPS: Group[] = [
   {
     title: "Insight",
     items: [
+      { label: "Your App", href: "/coach/white-label", icon: "bolt", color: C.volt },
       { label: "Revenue", href: "/coach/revenue", icon: "trend", color: C.volt },
       { label: "AI Usage", href: "/coach/ai-usage", icon: "cpu", color: C.sapphire },
       { label: "Migration", href: "/coach/migration", icon: "refresh", color: C.t2 },

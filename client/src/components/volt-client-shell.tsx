@@ -1,3 +1,4 @@
+import { useTenant, PoweredBy } from "@/lib/tenant";
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -140,9 +141,24 @@ export function VoltSlideMenu({
     enabled: open,
     staleTime: 60 * 1000,
   });
-  const showAffiliate = flagQuery.data?.enabled === true;
+  const { tenant, isEnabled, onCoachHost } = useTenant();
+  // In a coach's app: no affiliate program, no other coaches, and only the
+  // features the coach switched on. "Pricing" becomes their plans.
+  const showAffiliate = flagQuery.data?.enabled === true && !tenant;
+  const tenantGroups = useMemo<NavGroup[]>(() => {
+    if (!tenant) return groups;
+    return groups
+      .map((g) => ({
+        ...g,
+        items: g.items
+          .filter((i) => isEnabled(i.href) && i.href !== "/coaches" && i.href !== "/affiliate")
+          .map((i) => (i.href === "/pricing" ? { ...i, label: tenant.sellsPlans ? "Plans" : "Membership" } : i)),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [groups, tenant, isEnabled]);
 
   const renderedGroups = useMemo<NavGroup[]>(() => {
+    const groups = tenantGroups;
     if (!showAffiliate) return groups;
     // If any group already exposes /affiliate (e.g. the affiliate-only
     // shell, which leads with "Affiliate Dashboard" in its Earn group),
@@ -157,7 +173,7 @@ export function VoltSlideMenu({
           }
         : g,
     );
-  }, [groups, showAffiliate]);
+  }, [tenantGroups, showAffiliate]);
 
   if (!open) return null;
   return (
@@ -189,20 +205,25 @@ export function VoltSlideMenu({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div
-              style={{
-                width: 28, height: 28, borderRadius: 7, background: C.volt,
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}
-            >
-              <Ic n="bolt" sz={14} col="#000" />
-            </div>
+            {tenant?.logoUrl ? (
+              <img src={tenant.logoUrl} alt="" style={{ width: 28, height: 28, borderRadius: 7, objectFit: "cover" }} />
+            ) : (
+              <div
+                style={{
+                  width: 28, height: 28, borderRadius: 7, background: C.volt,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}
+              >
+                <Ic n="bolt" sz={14} col="var(--on-volt, #000)" />
+              </div>
+            )}
             <span
+              data-testid="text-menu-app-name"
               style={{
                 fontFamily: "var(--font-sans)", fontSize: 16, fontWeight: 600,
                 letterSpacing: "0.04em", color: C.t1,
               }}
-            >Aithōs</span>
+            >{tenant?.appName ?? "Aithōs"}</span>
           </div>
           <button
             data-testid="button-menu-close"
@@ -256,7 +277,7 @@ export function VoltSlideMenu({
           ))}
         </div>
         <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.seam}` }}>
-          {!affiliateOnly && (
+          {!affiliateOnly && !onCoachHost && (
             <button
               data-testid="button-enter-coach-portal"
               onClick={() => { switchPortal("coach").catch(() => {}); }}
@@ -297,6 +318,7 @@ export function VoltSlideMenu({
               }}
             >Sign out</span>
           </a>
+          <PoweredBy style={{ marginTop: 10 }} />
         </div>
       </div>
     </div>
@@ -317,6 +339,8 @@ export function VoltClientHeader({
   showBack?: boolean;
 }) {
   const [, navigate] = useLocation();
+  const { tenant } = useTenant();
+  if (tenant) { appName = tenant.appName; logoUrl = tenant.logoUrl; }
   const goBack = () => {
     if (typeof window !== "undefined" && window.history.length > 1) window.history.back();
     else navigate("/");

@@ -6,6 +6,8 @@
 // this module supplies the five screens once, so all skins show identical,
 // truthful content: real data or an honest empty state — never prototype
 // values — and native logging sheets instead of detours to legacy pages.
+import { useTenant } from "@/lib/tenant";
+import { brandAccents } from "@shared/white-label";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +18,12 @@ const KitCtx = createContext(null);
 const useKit = () => useContext(KitCtx);
 
 export function Skinned({ kit, mode, children }) {
-  const T = useMemo(() => kit.tokens(mode), [kit, mode]);
+  const { tenant } = useTenant();
+  const brand = tenant?.brandColorHex ?? null;
+  const T = useMemo(() => {
+    const t = kit.tokens(mode);
+    return brand ? { ...t, ...brandAccents(brand, t.bg) } : t;
+  }, [kit, mode, brand]);
   return <KitCtx.Provider value={{ K: kit, T, mode }}>{children}</KitCtx.Provider>;
 }
 
@@ -68,7 +75,27 @@ function Btn({ children, onClick, primary, disabled, style, testId }) {
     }}>{children}</button>
   );
 }
-function Empty({ title, body, actions = [], testId }) {
+// Actions pointing at a feature the coach switched off for their app are hidden.
+function teamRosterLine(hasFeature) {
+  const r = ["Head Coach", ...(hasFeature("nutrition") ? ["Nutritionist"] : []), ...(hasFeature("recovery") ? ["Recovery Coach", "Physical Therapist"] : [])];
+  return `Your ${r.length > 1 ? `${r.slice(0, -1).join(", ")} and ${r[r.length - 1]}` : r[0]}`;
+}
+
+function noProgramCopy(tenant, canBuild, where) {
+  if (tenant && !canBuild) return `${tenant.appName} sets up your program. It shows up here as soon as it's assigned — or browse the programs available to you.`;
+  const who = tenant ? tenant.appName : "Aithōs";
+  return where === "home"
+    ? `Pick a program or let ${who} build one around your goal, and today's session appears here.`
+    : `Choose a program or have ${who} build one from your goal, equipment and schedule.`;
+}
+
+function useVisibleActions(actions) {
+  const { isEnabled } = useTenant();
+  return actions.filter((a) => !a.to || isEnabled(a.to));
+}
+
+function Empty({ title, body, actions: allActions = [], testId }) {
+  const actions = useVisibleActions(allActions);
   const { T } = useKit();
   return (
     <Panel testId={testId}>
@@ -340,7 +367,8 @@ const NO_TARGETS_NOTE = "You don't have personal targets yet. Add your height, w
 
 // The coaching team speaking on a screen: each line is attributed to the
 // specialist who owns it, all drawn from the same daily team plan.
-function TeamVoice({ title = "Your team today", lines, actions = [], testId }) {
+function TeamVoice({ title = "Your team today", lines, actions: allActions = [], testId }) {
+  const actions = useVisibleActions(allActions);
   const { K, T } = useKit();
   const shown = lines.filter(l => l && l.text);
   return (
@@ -405,6 +433,7 @@ export function HomeScreen() {
   const D = useAithosData();
   const { T } = useKit();
   const [, go] = useLocation();
+  const { tenant, hasFeature } = useTenant();
   const [meal, setMeal] = useState(false);
   const wk = D.todayWorkout;
   return (
@@ -425,7 +454,7 @@ export function HomeScreen() {
       ) : (
         <Empty testId="empty-recovery" title="Recovery isn't tracked yet"
           body="Log last night's sleep or connect a wearable and your readiness shows up here — until then, train as programmed."
-          actions={[{ label: "Daily check-in", onClick: () => go("/recovery") }, { label: "Log sleep", onClick: () => go("/sleep") }, { label: "Connect a wearable", onClick: () => go("/connections") }]} />
+          actions={[{ label: "Daily check-in", to: "/recovery", onClick: () => go("/recovery") }, { label: "Log sleep", to: "/sleep", onClick: () => go("/sleep") }, { label: "Connect a wearable", to: "/connections", onClick: () => go("/connections") }]} />
       )}
 
       {wk ? (
@@ -440,8 +469,8 @@ export function HomeScreen() {
         </Panel>
       ) : (
         <Empty testId="empty-session" title="No program running"
-          body="Pick a program or let Aithōs build one around your goal, and today's session appears here."
-          actions={[{ label: "Build with AI", onClick: () => go("/ai-program") }, { label: "Browse programs", onClick: () => go("/programs") }]} />
+          body={noProgramCopy(tenant, hasFeature("ai_programs"), "home")}
+          actions={[{ label: "Build with AI", to: "/ai-program", onClick: () => go("/ai-program") }, { label: "Browse programs", to: "/programs", onClick: () => go("/programs") }]} />
       )}
 
       {D.live.anyData && D.synthesis ? (
@@ -451,12 +480,12 @@ export function HomeScreen() {
             { role: "Nutritionist", text: D.targetsConfigured ? D.synthesis.nutrition?.note : NO_TARGETS_NOTE },
             { role: "Recovery Coach", text: D.synthesis.recovery?.note },
           ]}
-          actions={[{ label: "Talk to your team", onClick: () => go("/aithos-coach"), testId: "button-talk-team" }]} />
+          actions={[{ label: "Talk to your team", to: "/aithos-coach", onClick: () => go("/aithos-coach"), testId: "button-talk-team" }]} />
       ) : (
         <Panel testId="card-team-intro">
           <Label>Your coaching team</Label>
           <Body size={13} color={T.t1} style={{ marginTop: 8 }}>
-            Your Head Coach, Nutritionist, Recovery Coach and Physical Therapist work from one shared plan and one conversation. Tell them your goal and they'll take it from there.
+            {teamRosterLine(hasFeature)} work from one shared plan and one conversation. Tell them your goal and they'll take it from there.
           </Body>
           <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
             <Btn primary onClick={() => go("/aithos-coach")} testId="button-talk-team">Talk to your team</Btn>
@@ -505,7 +534,7 @@ export function RecoveryScreen() {
       {!D.live.recovery ? (
         <Empty testId="empty-recovery" title="No recovery data yet"
           body="Readiness, HRV and sleep trends build from what you log. Enter last night's sleep, or connect a wearable to sync automatically."
-          actions={[{ label: "Daily check-in", onClick: () => go("/recovery") }, { label: "Log sleep", onClick: () => go("/sleep") }, { label: "Connect a wearable", onClick: () => go("/connections") }]} />
+          actions={[{ label: "Daily check-in", to: "/recovery", onClick: () => go("/recovery") }, { label: "Log sleep", to: "/sleep", onClick: () => go("/sleep") }, { label: "Connect a wearable", to: "/connections", onClick: () => go("/connections") }]} />
       ) : (
         <>
           <Panel pad={22}>
@@ -533,7 +562,7 @@ export function RecoveryScreen() {
       )}
       <TeamVoice title="Recovery Coach" testId="card-team-recovery"
         lines={rec?.note ? [{ role: "Today", text: rec.note }] : [{ role: "Today", text: "Tell your Recovery Coach how you slept and how you feel. They share it with the rest of the team." }]}
-        actions={[{ label: "Ask your Recovery Coach", onClick: () => go("/aithos-coach?focus=recovery"), testId: "button-ask-recovery" }]} />
+        actions={[{ label: "Ask your Recovery Coach", to: "/aithos-coach?focus=recovery", onClick: () => go("/aithos-coach?focus=recovery"), testId: "button-ask-recovery" }]} />
       <Panel>
         <Label>Recovery tools</Label>
         <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
@@ -553,6 +582,7 @@ export function TrainScreen() {
   const D = useAithosData();
   const { T, K } = useKit();
   const [, go] = useLocation();
+  const { tenant, hasFeature } = useTenant();
   const wk = D.todayWorkout;
   return (
     <Frame active="workout" kicker={D.kickerShort} title="Train" sub={wk ? `${wk.name} · ${wk.block}` : "No program running."}>
@@ -575,8 +605,8 @@ export function TrainScreen() {
         </Panel>
       ) : (
         <Empty testId="empty-session" title="No program running"
-          body="Choose a program or have Aithōs build one from your goal, equipment and schedule."
-          actions={[{ label: "Build with AI", onClick: () => go("/ai-program") }, { label: "Browse programs", onClick: () => go("/programs") }]} />
+          body={noProgramCopy(tenant, hasFeature("ai_programs"), "train")}
+          actions={[{ label: "Build with AI", to: "/ai-program", onClick: () => go("/ai-program") }, { label: "Browse programs", to: "/programs", onClick: () => go("/programs") }]} />
       )}
       {D.live.history && (
         <Panel>
@@ -609,12 +639,12 @@ export function TrainScreen() {
       {D.live.anyData && D.synthesis?.training?.note && (
         <TeamVoice title="Head Coach" testId="card-team-train"
           lines={[{ role: "Today", text: D.synthesis.training.note }]}
-          actions={[{ label: "Ask your Head Coach", onClick: () => go("/aithos-coach?focus=trainer") }, { label: "Form check", onClick: () => go("/video-coach") }]} />
+          actions={[{ label: "Ask your Head Coach", to: "/aithos-coach?focus=trainer", onClick: () => go("/aithos-coach?focus=trainer") }, { label: "Form check", to: "/video-coach", onClick: () => go("/video-coach") }]} />
       )}
       {wk && (
         <div style={{ display: "flex", gap: 8 }}>
           <Btn onClick={() => go("/programs")} style={{ flex: 1 }}>Change program</Btn>
-          <Btn onClick={() => go("/ai-program")} style={{ flex: 1 }}>Build with AI</Btn>
+          {hasFeature("ai_programs") && <Btn onClick={() => go("/ai-program")} style={{ flex: 1 }}>Build with AI</Btn>}
         </div>
       )}
     </Frame>
@@ -634,7 +664,7 @@ export function ProgressScreen() {
       {nothing && (
         <Empty testId="empty-progress" title="Your progress starts with the first session"
           body="Strength trends, personal records and volume build from the workouts you log. Body composition appears once you've logged two check-ins."
-          actions={[{ label: "Start a session", onClick: () => go(D.todayWorkout ? "/workout" : "/programs") }, { label: "Log body check-in", onClick: () => go("/body") }]} />
+          actions={[{ label: "Start a session", onClick: () => go(D.todayWorkout ? "/workout" : "/programs") }, { label: "Log body check-in", to: "/body", onClick: () => go("/body") }]} />
       )}
       {L.history && (
         <Panel>
@@ -773,9 +803,9 @@ export function NutritionScreen() {
       <TeamVoice title="Nutritionist" testId="card-team-nutrition"
         lines={[{ role: "Today", text: !D.targetsConfigured ? NO_TARGETS_NOTE : D.live.anyData && D.synthesis?.nutrition?.note ? D.synthesis.nutrition.note + (D.synthesis.hydration?.note ? ` ${D.synthesis.hydration.note}` : "") : "Ask for a meal plan, a shopping list, or what to eat around today's session. Your Nutritionist works from the same plan as your Head Coach." }]}
         actions={[
-          { label: "Ask your Nutritionist", onClick: () => go("/aithos-coach?focus=nutrition"), testId: "button-ask-nutrition" },
-          { label: "Meal plan & shopping list", onClick: () => go("/nutrition/tools?tab=plan"), testId: "button-meal-plan" },
-          { label: "Snap a meal photo", onClick: () => go("/nutrition/tools") },
+          { label: "Ask your Nutritionist", to: "/aithos-coach?focus=nutrition", onClick: () => go("/aithos-coach?focus=nutrition"), testId: "button-ask-nutrition" },
+          { label: "Meal plan & shopping list", to: "/nutrition/tools?tab=plan", onClick: () => go("/nutrition/tools?tab=plan"), testId: "button-meal-plan" },
+          { label: "Snap a meal photo", to: "/nutrition/tools", onClick: () => go("/nutrition/tools") },
         ]} />
       <Panel>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>

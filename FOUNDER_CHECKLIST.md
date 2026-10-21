@@ -81,6 +81,34 @@ migrate step's Cloud SQL proxy. If the migrate step logs
 - Quick check from any terminal: `curl -sI https://aithos.fit/readyz` — you
   want `HTTP/2 200`. If you get Replit headers or a 404, DNS is the problem.
 
+## 5b. White-label coach apps (before selling Pro/Agency on it)
+
+Coaches on Pro and Agency can publish their own branded app (Coach portal →
+**Your App**). Code is done; these switches are yours:
+
+1. **Stripe Connect:** Stripe Dashboard → Connect → enable **Express**
+   accounts and set your platform branding. Coaches onboard from Your App →
+   Plans & payouts. Platform fee: 10% (Pro) / 7% (Agency), minimum $3 / $2.50
+   per athlete per month — tune in `shared/white-label.ts` (`WL_FEES`).
+2. **Webhook events:** add `customer.subscription.created`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `invoice.payment_failed`, `invoice.payment_succeeded` to the existing
+   endpoint (probably already there for athlete billing).
+3. **Free subdomains** (`mike.aithos.app`): pick the domain, add a wildcard DNS
+   record `*.aithos.app` → the Cloud Run load balancer, and a wildcard TLS
+   certificate (Certificate Manager or Cloudflare). Set `WL_BASE_DOMAIN`.
+   Cloud Run *domain mappings* don't support wildcards — use a load balancer
+   or Cloudflare in front.
+4. **Coaches' own domains** (`app.mikestrength.co`): needs per-domain TLS
+   issued automatically — easiest is **Cloudflare for SaaS** (custom
+   hostnames) in front of Cloud Run, with `WL_CNAME_TARGET` set to the
+   fallback origin hostname you configure there. The app verifies each
+   coach's CNAME + TXT record before serving their domain.
+5. Set `PLATFORM_HOSTS` to every Aithōs host (e.g. `aithos.fit,www.aithos.fit`)
+   so none of them is ever treated as a coach's domain.
+6. Google sign-in is hidden on coaches' own domains (Google only accepts
+   registered callback hosts); athletes use email + password there.
+
 ## 6. After the next green build — 5-minute verification
 
 1. Cloud Build history: all 7 steps green (the smoke step now checks

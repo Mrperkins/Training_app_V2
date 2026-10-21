@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useMemo, useEffect, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
@@ -1291,7 +1292,7 @@ function ProgramsTabContent() {
               <SideTile
                 accent={D.volt}
                 icon="cpu"
-                label="Aithos AI · CUSTOM"
+                label={`${brandName()} AI · CUSTOM`}
                 title="Program Builder"
                 subtitle="A few questions → personalized plan"
                 onClick={() => setLocation("/ai-program")}

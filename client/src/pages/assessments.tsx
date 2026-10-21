@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -270,7 +271,7 @@ function Disclaimer({ accepted, onToggle }: { accepted?: boolean; onToggle?: (v:
           Educational tool · Not a medical diagnosis
         </div>
         <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55, margin: 0 }}>
-          Aithōs is a coaching platform, <strong>not a medical provider</strong>. These
+          {brandName()} is a coaching platform, <strong>not a medical provider</strong>. These
           assessments are screening tools, not a diagnosis. Consult a licensed
           physician or physical therapist before starting a new program if you
           have any health concerns.

@@ -63,15 +63,16 @@ export function registerAuthRoutes(app: Express): void {
         passwordHash,
       });
 
-      // Store intent so post-login can assign role
-      (req.session as any).loginIntent = intent ?? "athlete";
-
       // Log the new user in
       req.login({ claims: { sub: user.id }, authMethod: "local" }, async (err: any) => {
         if (err) {
           console.error("Login after register failed:", err);
           return res.status(500).json({ message: "Registration succeeded but login failed" });
         }
+        // Store intent so post-login can assign the role. Set AFTER login:
+        // passport regenerates the session on login, which dropped it and
+        // sent every new email sign-up to the role picker.
+        (req.session as any).loginIntent = intent ?? "athlete";
         res.json(toPublicUser(user));
       });
     } catch (error) {

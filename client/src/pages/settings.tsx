@@ -5,6 +5,8 @@
 // Aithōs dark-only theme tokens without any per-page color work.
 import { SKINS } from "@/lib/skins";
 import { AiUsagePanel } from "@/components/ai-usage";
+import { useTenant, PoweredBy } from "@/lib/tenant";
+import { TenantPlans } from "@/components/tenant-plans";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -68,6 +70,7 @@ function SectionCard({
 }
 
 function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
+  const tenantSkinLocked = !!useTenant().tenant?.skin;
   const { toast } = useToast();
   const mutation = useMutation({
     mutationFn: async (patch: Partial<UserPreferences>) => {
@@ -126,7 +129,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
             </SelectContent>
           </Select>
         </div>
-        <div>
+        {!tenantSkinLocked && <div>
           <Label>Style</Label>
           <Select value={(prefs as any).skinPreference ?? "atlas"} onValueChange={(v) => mutation.mutate({ skinPreference: v } as any)}>
             <SelectTrigger data-testid="select-skin"><SelectValue /></SelectTrigger>
@@ -134,7 +137,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
               {SKINS.map((sk) => <SelectItem key={sk.id} value={sk.id}>{sk.label}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
+        </div>}
         <div>
           <Label>Theme</Label>
           <Select value={prefs.themePreference} onValueChange={(v) => mutation.mutate({ themePreference: v as "light" | "dark" | "system" })}>
@@ -532,6 +535,17 @@ export default function SettingsPage() {
     queryKey: ["/api/me/preferences"],
   });
   const prefs = data ?? DEFAULT_USER_PREFERENCES;
+  const { tenant } = useTenant();
+  const { toast } = useToast();
+  // Back from a coach-plan checkout.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("plan") !== "success") return;
+    toast({ title: "You're subscribed", description: "Your plan is active. It can take a moment to show here." });
+    queryClient.invalidateQueries({ queryKey: ["/api/tenant/subscription"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [toast]);
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-6 space-y-4 pb-24" data-testid="page-settings">
@@ -559,7 +573,12 @@ export default function SettingsPage() {
           <ConnectionsSection />
           <AccountSection />
           <DataSection />
-          <SubscriptionSection />
+          {tenant ? (
+            <SectionCard icon={CreditCard} title={tenant.sellsPlans ? "Your plan" : "Membership"} description={`Your ${tenant.appName} membership.`} testId="section-tenant-plan">
+              <TenantPlans />
+            </SectionCard>
+          ) : <SubscriptionSection />}
+          <PoweredBy style={{ paddingTop: 8 }} />
         </>
       )}
     </div>

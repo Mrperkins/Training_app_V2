@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -893,7 +894,7 @@ function ShiftScheduleCard() {
         )}
       </div>
       <div style={{ color: C.t4, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>
-        Saved rotations let Aithōs pre-empt heavy axial work and retime fueling without you flipping a switch each cycle.
+        Saved rotations let {brandName()} pre-empt heavy axial work and retime fueling without you flipping a switch each cycle.
       </div>
     </div>
   );
@@ -939,7 +940,7 @@ function AppModeCard({ profile }: { profile: UserProfile }) {
     <div data-testid="card-app-mode" style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}>
       <VLabel style={{ marginBottom: 4 }}>App Mode</VLabel>
       <div style={{ color: C.t4, fontSize: 11, marginBottom: 12, lineHeight: 1.5 }}>
-        How much of Aithōs to show at once. You can change this anytime — nothing is lost, just tidied away.
+        How much of {brandName()} to show at once. You can change this anytime — nothing is lost, just tidied away.
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         {opts.map((o) => (
@@ -1123,7 +1124,7 @@ function SubscriptionCard() {
       ? "Nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching."
       : tier === "elite"
       ? "Full access including AI Video Coach (150 checks/day) and AI Spotter Mode."
-      : "Lifetime Pro access. Thanks for backing Aithōs.";
+      : `Lifetime Pro access. Thanks for backing ${brandName()}.`;
 
   const isPaid = tier !== "free";
   const isStripeBacked = subscription.hasActiveSubscription; // true only for sub tiers, not lifetime/trial

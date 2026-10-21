@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName, poweredByLine } from "@/lib/tenant";
 import { useQuery } from "@tanstack/react-query";
 import { useRoute } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,7 +34,7 @@ function drawNsvCanvas(nsv: NonScaleVictory) {
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 28px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("Aithōs", w / 2, 60);
+  ctx.fillText(brandName(), w / 2, 60);
   ctx.fillStyle = "#fbbf24";
   ctx.font = "600 14px system-ui, -apple-system, sans-serif";
   ctx.fillText("NON-SCALE WIN", w / 2, 110);
@@ -47,7 +48,7 @@ function drawNsvCanvas(nsv: NonScaleVictory) {
   }
   ctx.fillStyle = "rgba(255,255,255,0.25)";
   ctx.font = "400 12px system-ui, -apple-system, sans-serif";
-  ctx.fillText("Powered by Aithōs", w / 2, h - 30);
+  ctx.fillText(poweredByLine(), w / 2, h - 30);
   return canvas;
 }
 
@@ -138,7 +139,7 @@ function drawCardToCanvas(
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 28px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("Aithōs", w / 2, 60);
+  ctx.fillText(brandName(), w / 2, 60);
 
   ctx.strokeStyle = "rgba(255,255,255,0.15)";
   ctx.lineWidth = 1;
@@ -251,7 +252,7 @@ function drawCardToCanvas(
   ctx.fillStyle = "rgba(255,255,255,0.25)";
   ctx.font = "400 12px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("Powered by Aithōs", w / 2, h - 30);
+  ctx.fillText(poweredByLine(), w / 2, h - 30);
 
   return canvas;
 }
@@ -276,7 +277,7 @@ function NsvShare({ id }: { id: number }) {
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
       if (blob && navigator.share) {
         const file = new File([blob], "aithos-win.png", { type: "image/png" });
-        await navigator.share({ files: [file], title: "Aithōs Win" });
+        await navigator.share({ files: [file], title: `${brandName()} Win` });
       } else { handleDownload(); }
     } catch { handleDownload(); }
   };
@@ -306,7 +307,7 @@ function NsvShare({ id }: { id: number }) {
             <div className="text-center mb-4">
               <div className="flex items-center justify-center gap-2 mb-2">
                 <Zap className="h-5 w-5" fill="currentColor" />
-                <span className="font-display text-xl tracking-wider">Aithōs</span>
+                <span className="font-display text-xl tracking-wider">{brandName()}</span>
               </div>
               <div className="h-px bg-white/15 mx-4 mb-3" />
               <div className="flex items-center justify-center gap-2">
@@ -322,7 +323,7 @@ function NsvShare({ id }: { id: number }) {
                 </p>
               )}
             </div>
-            <p className="text-center text-xs text-white/25">Powered by Aithōs</p>
+            <p className="text-center text-xs text-white/25">{poweredByLine()}</p>
           </div>
         </CardContent>
       </Card>
@@ -394,10 +395,10 @@ export default function ShareCard() {
           if (j?.shareUrl) refUrl = j.shareUrl.startsWith("http") ? j.shareUrl : `${window.location.origin}${j.shareUrl}`;
         }
       } catch {}
-      const text = refUrl ? `Tracked on Aithōs — try it: ${refUrl}` : undefined;
+      const text = refUrl ? `Tracked on ${brandName()} — try it: ${refUrl}` : undefined;
       if (blob && navigator.share) {
         const file = new File([blob], "aithos-workout.png", { type: "image/png" });
-        await navigator.share({ files: [file], title: "Aithōs Workout", text });
+        await navigator.share({ files: [file], title: `${brandName()} Workout`, text });
       } else {
         handleDownload();
       }
@@ -443,7 +444,7 @@ export default function ShareCard() {
             <div className="text-center space-y-1 mb-6">
               <div className="flex items-center justify-center gap-2 mb-2">
                 <Zap className="h-5 w-5" fill="currentColor" />
-                <span className="font-display text-xl tracking-wider">Aithōs</span>
+                <span className="font-display text-xl tracking-wider">{brandName()}</span>
               </div>
               <div className="h-px bg-white/15 mx-4" />
               <div className="pt-3">
@@ -499,7 +500,7 @@ export default function ShareCard() {
               </div>
             </div>
 
-            <p className="text-center text-xs text-white/25 mt-6">Powered by Aithōs</p>
+            <p className="text-center text-xs text-white/25 mt-6">{poweredByLine()}</p>
           </div>
         </CardContent>
       </Card>

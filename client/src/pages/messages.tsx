@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
@@ -189,7 +190,7 @@ function ThreadView({ threadId, onBack }: { threadId: number; onBack: () => void
                         fontSize: 9, fontWeight: 700, color: C.orchid,
                         marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.15em",
                       }}>
-                        <Sparkles className="h-2.5 w-2.5" /> Aithōs (on behalf of Coach)
+                        <Sparkles className="h-2.5 w-2.5" /> {brandName()} AI (on behalf of Coach)
                       </div>
                     )}
                     <p>{m.body}</p>
@@ -399,7 +400,7 @@ function Inbox({
       setComposer("");
       queryClient.invalidateQueries({ queryKey: ["/api/client/messages"] });
       toast({
-        title: data.autoReplied ? "Aithōs (on behalf of Coach) replied" : "Sent to coach",
+        title: data.autoReplied ? `${brandName()} AI (on behalf of Coach) replied` : "Sent to coach",
         description: data.autoReplied ? "Tap the thread to read." : "Your coach will get back to you.",
       });
       setLocation(`/messages/${data.thread.id}`);
@@ -427,7 +428,7 @@ function Inbox({
             Messages
           </h1>
           <p style={{ fontSize: 11, color: C.t4, marginTop: 4 }}>
-            Talk to your coach. Aithos AI replies instantly to common questions.
+            Talk to your coach. {brandName()} AI replies instantly to common questions.
           </p>
         </div>
 

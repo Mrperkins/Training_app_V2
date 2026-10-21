@@ -4,6 +4,7 @@
 /* eslint-disable */
 // @ts-nocheck
 import { useState, useEffect, useRef } from "react";
+import { useTenant } from "@/lib/tenant";
 
 // Shared atoms for the three directions: brand mark, icons, mock data,
 // charts, density helper. Each direction imports these and styles them
@@ -12,6 +13,17 @@ import { useState, useEffect, useRef } from "react";
 // ─── Brand mark: "Aithōs.Fit" with macron over the o ────────────
 // Rendered as text so each direction can swap the font.
 function AithosWordmark({ size = 22, color = 'currentColor', tracking = 0.02, family, weight = 600, subtle }) {
+  // In a coach's white-label app the mark is their app's name (and logo).
+  const { tenant } = useTenant();
+  if (tenant) {
+    return (
+      <span data-testid="text-brand-mark" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4em',
+        fontFamily: family, fontWeight: weight, color, fontSize: size, letterSpacing: `${Math.min(tracking, 0.04)}em`, lineHeight: 1 }}>
+        {tenant.logoUrl && <img src={tenant.logoUrl} alt="" style={{ height: '1.3em', width: 'auto', borderRadius: 4 }}/>}
+        <span>{tenant.appName}</span>
+      </span>
+    );
+  }
   return (
     <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 0,
       fontFamily: family, fontWeight: weight, color,

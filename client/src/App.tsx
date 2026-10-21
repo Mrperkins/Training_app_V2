@@ -1,10 +1,12 @@
 import { Switch, Route, useLocation, useParams, Link, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { ABOVE_CHAT_PILL_BOTTOM_CSS } from "@/lib/workout-chat-geometry";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider, SkinProvider } from "@/lib/theme";
+import { TenantProvider, useTenant, useTabVisible } from "@/lib/tenant";
 import { useAuth } from "@/hooks/use-auth";
 import { ErrorBoundary } from "@/components/error-boundary";
 import NotFound from "@/pages/not-found";
@@ -93,6 +95,9 @@ import SessionsPage from "@/pages/sessions";
 import AthleteSchedulePage from "@/pages/athlete-schedule";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
+import TenantLanding from "@/pages/tenant-landing";
+import CoachWhiteLabel from "@/pages/coach-white-label";
+import { TenantPlansPage, PENDING_PLAN_KEY, startPlanCheckout } from "@/components/tenant-plans";
 import AssessmentsPage from "@/pages/assessments";
 import SupplementsPrintPage from "@/pages/supplements-print";
 import CoachMigration from "@/pages/coach-migration";
@@ -160,6 +165,26 @@ function FriendsInviteAccept() {
   );
 }
 
+// Inside a coach's white-label app, /pricing shows the coach's plans.
+function PricingRoute() {
+  const { tenant } = useTenant();
+  return tenant ? <TenantPlansPage /> : <Pricing />;
+}
+
+/** A page the coach switched off for their app. */
+function FeatureOff() {
+  const { appName } = useTenant();
+  return (
+    <div className="max-w-lg mx-auto" style={{ padding: "48px 20px", textAlign: "center" }} data-testid="page-feature-off">
+      <div style={{ fontSize: 18, fontWeight: 600, color: C.t1 }}>Not part of {appName}</div>
+      <p style={{ fontSize: 14, color: C.t2, lineHeight: 1.55, marginTop: 8 }}>
+        Your coach hasn't included this in your app. Message them if you'd like it.
+      </p>
+      <Link href="/"><span style={{ display: "inline-block", marginTop: 18, color: C.volt, fontSize: 14, cursor: "pointer" }}>Back to Today</span></Link>
+    </div>
+  );
+}
+
 function Router() {
   return (
     <Switch>
@@ -179,7 +204,7 @@ function Router() {
       </Route>
       <Route path="/coach-hub" component={CoachHub} />
       <Route path="/team" component={CoachHub} />
-      <Route path="/pricing" component={Pricing} />
+      <Route path="/pricing" component={PricingRoute} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/programs/:id" component={ProgramDetail} />
@@ -256,6 +281,7 @@ function Router() {
       <Route path="/coach/exercise-tags" component={CoachExerciseTagsPage} />
       <Route path="/coach/profile" component={CoachProfilePage} />
       <Route path="/coach/billing" component={CoachBillingPage} />
+      <Route path="/coach/white-label" component={CoachWhiteLabel} />
       <Route path="/coach/ai-usage" component={CoachAiUsage} />
       <Route path="/connections" component={ConnectionsPage} />
       <Route path="/settings" component={SettingsPage} />
@@ -358,6 +384,8 @@ function ClientBottomNav() {
     { href: "/progress", icon: "chart", label: "Progress", match: ["/progress", "/analytics", "/records", "/body-composition", "/volume"], testId: "nav-progress" },
     { href: "/nutrition", icon: "plate", label: "Nutrition", match: ["/nutrition", "/nutrition/tools", "/supplements"], testId: "nav-nutrition" },
   ];
+  const tabVisible = useTabVisible();
+  const shownTabs = tabs.filter(t => tabVisible(t.testId));
   return (
     <nav
       className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
@@ -365,7 +393,7 @@ function ClientBottomNav() {
       data-testid="nav-bottom"
     >
       <div className="max-w-lg mx-auto flex">
-        {tabs.map(tab => {
+        {shownTabs.map(tab => {
           const active = tab.match.some(m => (m === "/" ? location === "/" : location.startsWith(m)));
           const color = active ? "var(--volt)" : "var(--t3)";
           return (
@@ -686,6 +714,7 @@ function ClientAppShell({
   affiliateOnly?: boolean;
 }) {
   const [location, navigate] = useLocation();
+  const { isEnabled } = useTenant();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     const open = () => setMenuOpen(true);
@@ -741,7 +770,7 @@ function ClientAppShell({
         )}
         <main className={`aithos-shell ${hideNav ? "" : "pb-20"}`}>
           <ErrorBoundary>
-            <Router />
+            {isEnabled(location) ? <Router /> : <FeatureOff />}
           </ErrorBoundary>
         </main>
         {!hideNav && (affiliateOnly ? <AffiliateBottomNav /> : <ClientBottomNav />)}
@@ -760,6 +789,34 @@ function ClientAppShell({
 function AppLayout() {
   const { user, isLoading } = useAuth();
   const [location] = useLocation();
+  const { onCoachHost } = useTenant();
+  const { toast } = useToast();
+
+  // Signing in on a coach's app puts the athlete on that coach's roster,
+  // then resumes a plan they picked on the landing page.
+  useEffect(() => {
+    if (!user || !onCoachHost) return;
+    let cancelled = false;
+    (async () => {
+      let joined = false;
+      try { joined = sessionStorage.getItem("aithos_tenant_joined") === user.id; } catch { /* ignore */ }
+      if (!joined) {
+        try {
+          const r = await fetch("/api/tenant/join", { method: "POST", credentials: "include" });
+          if (r.ok) { try { sessionStorage.setItem("aithos_tenant_joined", user.id); } catch { /* ignore */ } }
+          queryClient.invalidateQueries({ queryKey: ["/api/tenant"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/coach/branding"] });
+        } catch { /* retried next load */ }
+      }
+      let pending: string | null = null;
+      try { pending = localStorage.getItem(PENDING_PLAN_KEY); localStorage.removeItem(PENDING_PLAN_KEY); } catch { /* ignore */ }
+      if (!cancelled && pending && Number(pending)) {
+        const r = await startPlanCheckout(Number(pending));
+        if (!r.ok) toast({ title: "Couldn't open checkout", description: `${r.message ?? ""} You can subscribe any time from Plans in the menu.`.trim() });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user, onCoachHost]);
 
   // Affiliate ref-capture: persist `?ref=CODE` from the landing URL so we can
   // resolve the attribution after OAuth round-trips. Once authed, POST to
@@ -897,7 +954,7 @@ function AppLayout() {
   // request, so the normal "sign out → see landing" flow doesn't work;
   // this gives a stable preview URL for iterating on the page. Placed
   // after all hooks above to satisfy the Rules of Hooks.
-  if (location === "/landing") return <LandingAithos />;
+  if (location === "/landing") return onCoachHost ? <TenantLanding /> : <LandingAithos />;
   if (location === "/landing-classic") return <Landing />;
   if (location === "/affiliate-program") {
     if (!affiliateEnabled) return <NotFound />;
@@ -909,11 +966,12 @@ function AppLayout() {
   if (!user) {
     if (location === "/privacy") return <Privacy />;
     if (location === "/terms") return <Terms />;
-    if (location === "/pricing") return <Pricing />;
+    if (location === "/pricing") return onCoachHost ? <TenantLanding /> : <Pricing />;
     if (location === "/login-choice") return <LoginChoice />;
     if (location.startsWith("/join/")) return <JoinInvite />;
     if (location.startsWith("/coach/report/")) return <CoachAiReport />;
     if (location.startsWith("/c/")) return <CoachLanding />;
+    if (onCoachHost) return <TenantLanding />;
     return <LandingAithos />;
   }
 
@@ -1032,6 +1090,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
+        <TenantProvider>
         <SkinProvider>
           <TooltipProvider>
             <AppLayout />
@@ -1040,6 +1099,7 @@ export default function App() {
             {import.meta.env.DEV && <DevRoleSwitcher />}
           </TooltipProvider>
         </SkinProvider>
+        </TenantProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
