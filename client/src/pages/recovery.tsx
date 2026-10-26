@@ -22,6 +22,7 @@ import { CycleOptInCard, CycleLogCard, ReadinessCard } from "@/components/cycle-
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid
 } from "recharts";
+import { asDate } from "@/lib/dates";
 
 interface RecoveryStatus {
   readinessScore: number | null;
@@ -153,13 +154,13 @@ const FACTOR_ACCENTS: Record<string, string> = {
 
 function formatShortDate(dateStr: string | Date | null): string {
   if (!dateStr) return "";
-  const d = new Date(dateStr);
+  const d = asDate(dateStr);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 function formatFullDate(dateStr: string | Date | null, timeFormat: "12h" | "24h" = "12h"): string {
   if (!dateStr) return "";
-  const d = new Date(dateStr);
+  const d = asDate(dateStr);
   return d.toLocaleDateString("en-US", {
     month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
     hour12: timeFormat === "12h",

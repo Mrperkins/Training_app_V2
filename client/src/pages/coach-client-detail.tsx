@@ -29,6 +29,7 @@ import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program, BiomarkerPanel, BiomarkerTier } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 import { weeksPostpartum, monthsPostpartum, lactationAdjustment } from "@shared/postpartum";
+import { asDate } from "@/lib/dates";
 
 // Task #266: shape returned by /api/coach/clients/:id/biomarker-triage. Mirrors
 // `BiomarkerTriageResult` in server/biomarker-triage.ts but lives here so the
@@ -447,7 +448,7 @@ function StatBox({ label, value, unit, icon: Icon, color }: { label: string; val
 
 function formatDate(date: string | null): string {
   if (!date) return "—";
-  return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return asDate(date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 function moodLabel(v: number | null): string {
@@ -522,7 +523,7 @@ function ExerciseHistoryModal({
 
   const formatDate = (iso: string | null) => {
     if (!iso) return "—";
-    return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    return asDate(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   };
 
   return (
@@ -850,8 +851,8 @@ function CoachClientSubProgramBlock({ clientId }: { clientId: string }) {
         </div>
         {data.activeSubProgramGates.length > 0 && (
           <div className="text-[11px] mb-1.5" data-testid="list-coach-sub-program-gates">
-            <span className="text-muted-foreground">Gates: </span>
-            <span className="font-medium">{data.activeSubProgramGates.join(", ")}</span>
+            <span className="text-muted-foreground">Needed to move on: </span>
+            <span className="font-medium">{data.activeSubProgramGates.map(gateLabel).join(", ")}</span>
           </div>
         )}
         {data.activeSubProgramLockedExercises.length > 0 && (
@@ -863,6 +864,17 @@ function CoachClientSubProgramBlock({ clientId }: { clientId: string }) {
       </div>
     </div>
   );
+}
+
+// Gate keys are camelCase flags ("parqCleared", "painFree7d"); show words.
+const GATE_LABELS: Record<string, string> = {
+  parqCleared: "health questionnaire cleared",
+  medicalClearance: "medical clearance",
+  painFree: "pain-free",
+};
+function gateLabel(key: string): string {
+  if (GATE_LABELS[key]) return GATE_LABELS[key];
+  return key.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/[_.-]+/g, " ").toLowerCase();
 }
 
 function Sparkline({ values, color, width = 80, height = 24 }: { values: (number | null)[]; color: string; width?: number; height?: number }) {
@@ -4394,7 +4406,7 @@ function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
             <>
               {/* APRE adoption block */}
               <div>
-                <p className="text-[10px] uppercase tracking-widest text-[var(--t4)] mb-1">APRE adoption</p>
+                <p className="text-[10px] uppercase tracking-widest text-[var(--t4)] mb-1">Auto-progression (APRE / VBT)</p>
                 {program ? (
                   <>
                     <div className="flex items-baseline gap-3 mb-2 flex-wrap">
@@ -4442,7 +4454,7 @@ function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
                         else on apre-6". */}
                     {program.taggedMainLifts.length > 0 && (
                       <div className="mt-2">
-                        <p className="text-[10px] text-[var(--t4)] mb-1">Tagged main lifts:</p>
+                        <p className="text-[10px] text-[var(--t4)] mb-1">Main lifts on auto-progression:</p>
                         <ul className="text-[11px] leading-snug space-y-0.5" data-testid="list-tagged-lifts">
                           {program.taggedMainLifts.slice(0, 10).map((t) => (
                             <li
@@ -4464,7 +4476,7 @@ function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
                     )}
                     {program.untaggedMainLifts.length > 0 && (
                       <div className="mt-2">
-                        <p className="text-[10px] text-[var(--t4)] mb-1">Untagged compound lifts:</p>
+                        <p className="text-[10px] text-[var(--t4)] mb-1">Main lifts without auto-progression:</p>
                         <ul className="text-[11px] leading-snug space-y-0.5" data-testid="list-untagged-lifts">
                           {program.untaggedMainLifts.slice(0, 6).map((u) => (
                             <li key={u.programExerciseId} data-testid={`row-untagged-${u.programExerciseId}`}>
@@ -4685,7 +4697,7 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-3" data-testid="grid-provider-status">
           {providers.map(p => {
             const last = lastBySource.get(p);
-            const ageDays = last ? Math.floor((Date.now() - new Date(last.recordedDate).getTime()) / (24 * 60 * 60 * 1000)) : null;
+            const ageDays = last ? Math.floor((Date.now() - asDate(last.recordedDate).getTime()) / (24 * 60 * 60 * 1000)) : null;
             const stale = ageDays != null && ageDays > 2;
             const tcol = !last ? C.t4 : stale ? C.amber : C.emerald;
             return (

@@ -852,9 +852,9 @@ export async function registerRoutes(
         -- Spec: novice <12mo AND <40 workouts; intermediate 1-3yr OR
         -- 40-199 workouts; advanced >=3yr OR >=200 workouts.
         experience_tier = CASE
-          WHEN COALESCE(p.years_training, 0) >= 3 THEN 'advanced'
+          WHEN COALESCE(p.years_training, CASE p.training_experience WHEN 'advanced' THEN 3 WHEN 'intermediate' THEN 1 ELSE 0 END) >= 3 THEN 'advanced'
           WHEN COALESCE(c.workouts, 0) >= 200 THEN 'advanced'
-          WHEN COALESCE(p.years_training, 0) >= 1 THEN 'intermediate'
+          WHEN COALESCE(p.years_training, CASE p.training_experience WHEN 'advanced' THEN 3 WHEN 'intermediate' THEN 1 ELSE 0 END) >= 1 THEN 'intermediate'
           WHEN COALESCE(c.workouts, 0) >= 40 THEN 'intermediate'
           ELSE 'novice'
         END,
@@ -8262,11 +8262,20 @@ export async function registerRoutes(
       shoulders: 0, chest: 0, arms: 0, core: 0, back: 0, legs: 0,
     };
 
+    // Keys are normalized (lowercase, "_"/space-free) because the exercise
+    // library mixes "Chest", "chest" and "full_body"; unmatched groups used to
+    // fall through to core, so every squat and press landed there.
     const muscleGroupMap: Record<string, string> = {
-      "Chest": "chest", "Shoulders": "shoulders", "Triceps": "arms", "Biceps": "arms",
-      "Back": "back", "Lats": "back", "Quads": "legs", "Hamstrings": "legs",
-      "Glutes": "legs", "Calves": "legs", "Core": "core", "Abs": "core",
-      "Traps": "back", "Forearms": "arms", "Full Body": "core",
+      chest: "chest", pecs: "chest", shoulders: "shoulders", delts: "shoulders",
+      triceps: "arms", biceps: "arms", forearms: "arms", arms: "arms",
+      back: "back", lats: "back", traps: "back", upperback: "back", lowerback: "back",
+      legs: "legs", quads: "legs", hamstrings: "legs", glutes: "legs", calves: "legs", adductors: "legs", hips: "legs",
+      core: "core", abs: "core", obliques: "core",
+    };
+    const regionFor = (group: string | null | undefined): string | null => {
+      const k = (group || "").toLowerCase().replace(/[\s_-]+/g, "");
+      if (k === "fullbody") return null; // split evenly below
+      return muscleGroupMap[k] ?? null;
     };
 
     const allExercises = await storage.getExercises();
@@ -8277,8 +8286,14 @@ export async function registerRoutes(
         if (set.completed && set.weight && set.reps) {
           const exercise = exerciseMap.get(set.exerciseId);
           if (exercise) {
-            const region = muscleGroupMap[exercise.muscleGroup] || "core";
-            muscleXP[region] += Math.round(set.weight * set.reps * 0.1);
+            const xp = Math.round(set.weight * set.reps * 0.1);
+            const region = regionFor(exercise.muscleGroup);
+            if (region) muscleXP[region] += xp;
+            else {
+              // Full-body or unknown: share across the major regions.
+              const share = Math.round(xp / 4);
+              muscleXP.legs += share; muscleXP.back += share; muscleXP.chest += share; muscleXP.shoulders += share;
+            }
           }
         }
       }
@@ -13593,7 +13608,23 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       }
 
       const program = activeProgram ? await storage.getProgram(activeProgram.programId) : null;
-      const expectedWorkouts = program ? (period === "monthly" ? program.daysPerWeek * 4 : program.daysPerWeek) : (period === "monthly" ? 16 : 4);
+      // Prorate against how long the athlete has actually been training: a
+      // new account shouldn't get an F for the six days before it existed.
+      const periodDays = period === "monthly" ? 30 : 7;
+      const authUser = await authStorage.getUser(userId);
+      const firstLog = allLogs.reduce<Date | null>((min, l) => {
+        const d = l.completedAt ? new Date(l.completedAt) : null;
+        return d && (!min || d < min) ? d : min;
+      }, null);
+      const candidates = [activeProgram?.startedAt, authUser?.createdAt, firstLog]
+        .filter(Boolean).map((d) => new Date(d as Date));
+      const trackingStart = candidates.length ? new Date(Math.min(...candidates.map((d) => d.getTime()))) : startDate;
+      const windowStart = trackingStart > startDate ? trackingStart : startDate;
+      const daysTracked = Math.max(1, Math.ceil((now.getTime() - windowStart.getTime()) / 86_400_000));
+      const fullExpected = program ? (period === "monthly" ? program.daysPerWeek * 4 : program.daysPerWeek) : (period === "monthly" ? 16 : 4);
+      const expectedWorkouts = Math.max(1, Math.round(fullExpected * Math.min(1, daysTracked / periodDays)));
+      const provisional = (now.getTime() - trackingStart.getTime()) < 7 * 86_400_000;
+      const gradedFrom = new Date(trackingStart.getTime() + 7 * 86_400_000);
       const adherenceRate = Math.min(100, Math.round((periodLogs.length / Math.max(1, expectedWorkouts)) * 100));
       const setCompletionRate = periodSets > 0 ? Math.round((completedSets / periodSets) * 100) : 0;
       const volumeChange = prevVolume > 0 ? Math.round(((periodVolume - prevVolume) / prevVolume) * 100) : 0;
@@ -13615,13 +13646,15 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         adherenceRate,
         adherenceGrade: letterGrade(adherenceRate),
         setCompletionRate,
-        completionGrade: letterGrade(setCompletionRate),
+        completionGrade: periodSets > 0 ? letterGrade(setCompletionRate) : "—",
         totalVolume: Math.round(periodVolume),
         volumeChange,
-        volumeGrade: volumeChange >= 5 ? "A" : volumeChange >= 0 ? "B" : volumeChange >= -5 ? "C" : "D",
+        volumeGrade: periodVolume === 0 && prevVolume === 0 ? "—" : prevVolume === 0 ? "—" : volumeChange >= 5 ? "A" : volumeChange >= 0 ? "B" : volumeChange >= -5 ? "C" : "D",
         weightChange,
         overallScore,
         overallGrade: letterGrade(overallScore),
+        provisional,
+        gradedFrom: gradedFrom.toISOString(),
       });
     } catch (e: any) {
       console.error("Report card error:", e);
@@ -14616,7 +14649,10 @@ Be technical and specific. Base issues on the measurements above; don't invent p
   app.get("/api/coach/form-audits", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const profile = await storage.getCoachProfile(coachId);
+      let profile = await storage.getCoachProfile(coachId);
+      if (!profile && (await storage.getUserProfile(coachId))?.role === "coach") {
+        profile = await storage.upsertCoachProfile({ coachUserId: coachId } as any);
+      }
       if (!profile) return res.status(403).json({ message: "Coach profile required" });
       const audits = await storage.getVideoAuditsForCoach(coachId);
       const enriched = await Promise.all(audits.map(async (a) => {
@@ -14745,7 +14781,15 @@ Be technical and specific. Base issues on the measurements above; don't invent p
   app.get("/api/coach/profile", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const profile = await storage.getCoachProfile(userId);
+      let profile = await storage.getCoachProfile(userId);
+      // Every coach needs a coach_profiles row (billing, white label, form
+      // audits all key off it). Registration only sets the role, so create
+      // the row the first time a coach loads it; onboardingComplete=false
+      // sends them through the setup wizard.
+      if (!profile) {
+        const up = await storage.getUserProfile(userId);
+        if (up?.role === "coach") profile = await storage.upsertCoachProfile({ coachUserId: userId } as any);
+      }
       res.json(profile || null);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -17174,6 +17218,16 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
+  });
+
+  // What this deployment can actually do, so the client hides actions that
+  // would only fail (AI features without a model key, billing without
+  // Stripe). Booleans only; never exposes key values.
+  app.get("/api/capabilities", (_req, res) => {
+    res.json({
+      ai: !!(process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY),
+      billing: !!process.env.STRIPE_SECRET_KEY,
+    });
   });
 
   app.get("/api/me/coach", isAuthenticated, async (req, res) => {
@@ -19876,8 +19930,13 @@ async function registerWearableAndBillingRoutes(
         return res.json({ configured: true, ok: true, backfillStarted: isFirstConnect });
       }
 
+      if (!cfg.configured && process.env.NODE_ENV === "production") {
+        // No OAuth keys: never fake a connection (or sample data) for a real
+        // athlete. Development keeps the demo path below.
+        return res.status(503).json({ configured: false, message: `${cfg.label} isn't available yet.` });
+      }
       if (!cfg.configured) {
-        // Allow demo connection even without OAuth creds, but flag clearly.
+        // Dev only: demo connection without OAuth creds, flagged clearly.
         await storage.upsertWearableConnection({
           userId, provider, status: "connected",
           lastError: "Demo mode — provider OAuth keys not configured",
@@ -22225,6 +22284,11 @@ async function registerWearableAndBillingRoutes(
 
   app.post("/api/commitment-contract", isAuthenticated, async (req, res) => {
     try {
+      // Real-money stakes stay off until the owner has reviewed the terms
+      // and refund flow. Opt in with ENABLE_COMMITMENT_CONTRACTS=1.
+      if (process.env.NODE_ENV === "production" && process.env.ENABLE_COMMITMENT_CONTRACTS !== "1") {
+        return res.status(403).json({ message: "Commitment contracts aren't available yet." });
+      }
       const userId = getUserId(req);
       const stripeSvc = await import("./stripe-service");
       const { isCommitmentCharityKey } = await import("@shared/commitment-charities");

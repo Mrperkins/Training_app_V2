@@ -17,6 +17,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, MessageCircle, Sparkles, Send, Megaphone } from "lucide-react";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import { CoachEmptyState } from "@/components/coach-empty-state";
+import { asDate } from "@/lib/dates";
 
 interface Thread {
   id: number;
@@ -41,7 +42,7 @@ interface BroadcastRow {
 
 function timeAgo(date: string | null): string {
   if (!date) return "—";
-  const diff = Date.now() - new Date(date).getTime();
+  const diff = Date.now() - asDate(date).getTime();
   const m = Math.floor(diff / 60000);
   if (m < 1) return "now";
   if (m < 60) return `${m}m`;

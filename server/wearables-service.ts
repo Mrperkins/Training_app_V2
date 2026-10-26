@@ -394,6 +394,8 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
 
   const cfg = WEARABLE_PROVIDER_CONFIGS[provider];
   if (!cfg.configured) {
+    // Never write synthetic biometrics for a real athlete.
+    if (process.env.NODE_ENV === "production") return 0;
     // Provider keys not configured at all — emit a demo sample so dev
     // environments still exercise the alert engine and UI.
     await storage.upsertWearableConnection({

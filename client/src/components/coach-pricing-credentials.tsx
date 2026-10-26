@@ -12,6 +12,7 @@ import type {
   CoachAccolade,
   CoachCertification,
 } from "@shared/schema";
+import { asDate } from "@/lib/dates";
 
 const sectionStyle: React.CSSProperties = {
   background: C.ink2,
@@ -100,7 +101,7 @@ function errMsg(e: unknown): string {
 // Convert an ISO string from a Date to the value expected by <input type="datetime-local">.
 function isoToLocalInput(iso: string | Date | null | undefined): string {
   if (!iso) return "";
-  const d = typeof iso === "string" ? new Date(iso) : iso;
+  const d = typeof iso === "string" ? asDate(iso) : iso;
   if (isNaN(d.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;

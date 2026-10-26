@@ -387,7 +387,10 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
   // ── Coach ─────────────────────────────────────────────────────────────────
   async function coachCtx(req: Request, res: Response, requireEligible = true) {
     const userId = getUserId(req);
-    const profile = await storage.getCoachProfile(userId);
+    let profile = await storage.getCoachProfile(userId);
+    if (!profile && (await storage.getUserProfile(userId))?.role === "coach") {
+      profile = await storage.upsertCoachProfile({ coachUserId: userId } as any);
+    }
     if (!profile) { res.status(403).json({ message: "Coach account required." }); return null; }
     const eligible = WL.canWhiteLabel(profile.billingTier, profile.billingStatus);
     if (requireEligible && !eligible) {

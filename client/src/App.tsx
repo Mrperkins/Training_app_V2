@@ -56,7 +56,6 @@ import Sleep from "@/pages/sleep";
 import Healthspan from "@/pages/healthspan";
 import Challenges from "@/pages/challenges";
 import WorkoutMusic from "@/pages/workout-music";
-import AISpotter from "@/pages/ai-spotter";
 import FormAuditUpload from "@/pages/form-audit-upload";
 import CoachFormAudits from "@/pages/coach-form-audits";
 import CoachFeedback from "@/pages/coach-feedback";
@@ -235,7 +234,9 @@ function Router() {
       <Route path="/nutrition-classic"><Redirect to="/nutrition/tools" /></Route>
       <Route path="/records"><Redirect to="/progress" /></Route>
       <Route path="/goals" component={GoalsPage} />
-      <Route path="/commitment-contract" component={CommitmentContractPage} />
+      {/* Real-money stakes: hidden until launch review (server also refuses
+          new contracts in production unless ENABLE_COMMITMENT_CONTRACTS=1). */}
+      <Route path="/commitment-contract">{import.meta.env.DEV ? <CommitmentContractPage /> : <Redirect to="/goals" />}</Route>
       <Route path="/nutrition">{() => <AithosScreen screen="nutrition" />}</Route>
       <Route path="/report-card" component={ReportCardPage} />
       <Route path="/proposed-updates" component={ProposedUpdatesPage} />
@@ -251,7 +252,8 @@ function Router() {
       <Route path="/healthspan" component={Healthspan} />
       <Route path="/challenges" component={Challenges} />
       <Route path="/workout-music" component={WorkoutMusic} />
-      <Route path="/ai-spotter" component={AISpotter} />
+      {/* AI Spotter was a second door into Video Coach. */}
+      <Route path="/ai-spotter"><Redirect to="/video-coach" /></Route>
       <Route path="/form-audit" component={FormAuditUpload} />
       <Route path="/coach-feedback" component={CoachFeedback} />
       <Route path="/coach-feedback/:id" component={CoachFeedback} />
@@ -588,12 +590,17 @@ function CoachAppShell({
     if (location === "/") setLocation("/coach");
   }, []); // Only on initial mount — coaches can navigate back to / freely
 
+  // The athlete inbox ("Send to Coach") makes no sense for a coach; their
+  // conversations live in Triage.
+  useEffect(() => {
+    if (location === "/messages" || location.startsWith("/messages/")) setLocation("/coach/triage");
+  }, [location]);
+
   // Redirect coaches who haven't finished the wizard yet.
   useEffect(() => {
     if (
       coachProfile !== undefined &&
-      coachProfile !== null &&
-      coachProfile.onboardingComplete === false &&
+      (coachProfile === null || coachProfile.onboardingComplete === false) &&
       location !== "/coach/onboarding"
     ) {
       setLocation("/coach/onboarding");

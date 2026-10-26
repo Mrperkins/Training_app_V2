@@ -23,6 +23,7 @@ import { Heart, Moon, Brain, Activity, Zap, TrendingUp, Battery, Smile } from "l
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from "recharts";
+import { asDate } from "@/lib/dates";
 
 function computeReadinessScore(
   sleepQuality: number,
@@ -109,7 +110,7 @@ function ReadinessGauge({ score, size = 160, strokeWidth = 10 }: {
 
 function formatShortDate(dateStr: string | Date | null): string {
   if (!dateStr) return "";
-  const d = new Date(dateStr);
+  const d = asDate(dateStr);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 

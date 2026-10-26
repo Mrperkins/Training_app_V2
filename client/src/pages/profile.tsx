@@ -30,6 +30,7 @@ import GoalSliders, { type GoalSlidersValue } from "@/components/onboarding/Goal
 import VoltOnboarding from "@/components/onboarding/volt-onboarding";
 import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, ReferenceDot } from "recharts";
+import { asDate } from "@/lib/dates";
 
 interface UserProfile {
   id: number;
@@ -1367,7 +1368,7 @@ interface EnrichedAssignment {
 
 function formatAssignDate(date: string | null): string {
   if (!date) return "";
-  return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return asDate(date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 function ClientAssignmentsSection() {
@@ -2811,7 +2812,14 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                     data-testid="badge-experience-tier"
                   >
                     <span style={{ fontSize: 10, fontWeight: 700, color: C.volt, letterSpacing: 0.5, textTransform: "uppercase" }}>
-                      {(profile as any).experienceTier}
+                      {(() => {
+                        // Self-reported level is a floor until the classifier
+                        // catches up (it used to say Novice after "Intermediate").
+                        const rank: Record<string, number> = { novice: 0, beginner: 0, intermediate: 1, advanced: 2 };
+                        const tier = (profile as any).experienceTier as string;
+                        const reported = (profile as any).trainingExperience as string | null;
+                        return reported && (rank[reported] ?? 0) > (rank[tier] ?? 0) ? reported : tier;
+                      })()}
                     </span>
                   </div>
                 )}

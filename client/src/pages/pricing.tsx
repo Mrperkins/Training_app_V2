@@ -1,18 +1,17 @@
 /**
  * client/src/pages/pricing.tsx
  *
- * Page: Pricing. Top-level route component rendered by the wouter
- * registry in client/src/App.tsx. See AUDIT_REPORT.md for the
- * pre-launch audit notes covering every page in this directory.
+ * Public + in-app pricing. Same dark editorial language as the landing page
+ * (landing-aithos.tsx): near-black, hairline rules, uppercase grotesque,
+ * mono kickers. Prices come from the same numbers the server bills
+ * (shared/schema.ts ATHLETE_TIERS / COACH_TIERS, shared/ai-metering.ts).
  */
 
 import { AI_ALLOWANCES } from "@shared/ai-metering";
-import { useState } from "react";
+import { COACH_TIERS } from "@shared/schema";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Dumbbell, Check, Zap, Video, Brain, Crown, ArrowLeft, Shield, Sparkles, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useSubscription, type AthleteTier } from "@/hooks/use-subscription";
 import { useToast } from "@/hooks/use-toast";
@@ -21,119 +20,122 @@ import { useLocation } from "wouter";
 
 type Interval = "month" | "year";
 
+const C = {
+  bg: "#06060A", bg2: "#0A0B0F", surf: "#101117", surf2: "#16171E",
+  line: "rgba(255,255,255,0.085)", hair: "rgba(255,255,255,0.18)",
+  t1: "#F4F5F7", t2: "#9A9EA7", t3: "#62656E", t4: "#42454D",
+  green: "#82C79A", amber: "#CFA866",
+};
+const FF = {
+  sans: '"Hanken Grotesk", -apple-system, system-ui, sans-serif',
+  mono: '"IBM Plex Mono", ui-monospace, monospace',
+};
+
 interface TierCard {
   id: AthleteTier;
   name: string;
-  monthly: number; // dollars
-  yearly: number;  // dollars
+  monthly: number;
+  yearly: number;
   description: string;
   features: string[];
-  cta: string;
-  highlighted?: boolean;
-  badge?: string;
-  icon: typeof Dumbbell;
-  iconClass: string;
-  borderClass: string;
+  featured?: boolean;
 }
 
-const TIERS_BASE: TierCard[] = [
-  {
-    id: "free",
-    name: "Free",
-    monthly: 0,
-    yearly: 0,
-    description: "For casual lifters who want a clean, modern tracker.",
-    features: [
-      "Workout logging & rest timers",
-      "Exercise library + 1RM tracking",
-      "Basic progress tracking",
-      "Program import (JSON/CSV/PDF)",
-      "10 AI form checks per day",
-    ],
-    cta: "Get Started Free",
-    icon: Dumbbell,
-    iconClass: "text-muted-foreground",
-    borderClass: "border-border/50",
-  },
-  {
-    id: "starter",
-    name: "Starter",
-    monthly: 7.99,
-    yearly: 59,
-    description: "Smarter logging + nutrition for casual lifters.",
-    features: [
-      "Everything in Free",
-      "Nutrition logging & macro tracking",
-      "Personal records tracking",
-      "Workout history insights",
-      "15 AI form checks per day",
-    ],
-    cta: "Start Starter",
-    icon: Zap,
-    iconClass: "text-emerald-500",
-    borderClass: "border-emerald-500/30",
-  },
-  {
-    id: "pro",
-    name: "Pro",
-    monthly: 14.99,
-    yearly: 119,
-    description: "AI-driven programming + analytics for serious lifters.",
-    features: [
-      "Everything in Starter",
-      "AI program generation",
-      "Advanced analytics dashboard",
-      "Body Recomp Quest (gamified)",
-      "Weekly report cards",
-      "30 AI form checks per day",
-    ],
-    cta: "Go Pro",
-    highlighted: true,
-    badge: "Most Popular",
-    icon: Brain,
-    iconClass: "text-blue-500",
-    borderClass: "border-blue-500/40",
-  },
-  {
-    id: "elite",
-    name: "Elite",
-    monthly: 29.99,
-    yearly: 239,
-    description: "Personal AI coaching — replace the $75/hr trainer.",
-    features: [
-      "Everything in Pro",
-      "AI Video Coach (unlimited weekly)",
-      "AI Spotter Mode (real-time cues)",
-      "Comprehensive biomechanical breakdowns",
-      "Priority AI analysis",
-      "150 form checks/day · $0.30 overage",
-    ],
-    cta: "Go Elite",
-    badge: "Best Value",
-    icon: Video,
-    iconClass: "text-purple-500",
-    borderClass: "border-purple-500/40",
-  },
-];
-
-// Every plan lists its AI coaching allowance (shared/ai-metering.ts) so the
-// meter never surprises anyone; extra credits are sold à la carte.
 const aiLine = (id: string) => {
   const a = AI_ALLOWANCES[id] ?? AI_ALLOWANCES.free;
-  return `AI coaching team: ${a.daily} credits/day, ${a.weekly}/week`;
+  return `AI coaching: ${a.daily} credits a day, ${a.weekly} a week`;
 };
-const TIERS: TierCard[] = TIERS_BASE.map((t) => ({ ...t, features: [...t.features, aiLine(t.id)] }));
 
-const LIFETIME = {
-  id: "lifetime" as const,
-  name: "Lifetime Pass",
-  price: 249,
-  description: "One-time payment for Aithōs Pro features. No subscription, no surprise renewals.",
-  note: `${aiLine("lifetime")}. Extra credits available any time. Includes all Pro features permanently. Elite features (AI Video Coach + Spotter) require an active monthly/yearly plan to cover ongoing API costs.`,
-};
+const TIERS: TierCard[] = ([
+  {
+    id: "free", name: "Free", monthly: 0, yearly: 0,
+    description: "A clean, fast training log.",
+    features: ["Workout logging and rest timers", "Exercise library and 1RM tracking", "Program import (JSON, CSV, PDF)", "10 video form checks a day"],
+  },
+  {
+    id: "starter", name: "Starter", monthly: 7.99, yearly: 59,
+    description: "Logging plus nutrition.",
+    features: ["Everything in Free", "Nutrition and macro tracking", "Personal records and history", "15 video form checks a day"],
+  },
+  {
+    id: "pro", name: "Pro", monthly: 14.99, yearly: 119, featured: true,
+    description: "AI programming and the full reading.",
+    features: ["Everything in Starter", "AI-written programs", "Analytics and weekly report cards", "Body Recomp Quest", "30 video form checks a day"],
+  },
+  {
+    id: "elite", name: "Elite", monthly: 29.99, yearly: 239,
+    description: "The most AI coaching we offer.",
+    features: ["Everything in Pro", "150 video form checks a day", "Detailed movement breakdowns", "Priority analysis", "Extra checks $0.30 each"],
+  },
+] as TierCard[]).map((t) => ({ ...t, features: [...t.features, aiLine(t.id)] }));
+
+const LIFETIME_PRICE = 249;
 
 function fmt(n: number) {
   return n % 1 === 0 ? `$${n}` : `$${n.toFixed(2)}`;
+}
+
+function Kicker({ children, color = C.t3, style }: { children: ReactNode; color?: string; style?: CSSProperties }) {
+  return (
+    <div style={{ fontFamily: FF.mono, fontSize: 11, letterSpacing: "0.2em", textTransform: "uppercase", color, ...style }}>
+      {children}
+    </div>
+  );
+}
+
+function Btn({ children, solid, onClick, disabled, testId, style }: {
+  children: ReactNode; solid?: boolean; onClick?: () => void; disabled?: boolean; testId?: string; style?: CSSProperties;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      data-testid={testId}
+      style={{
+        width: "100%", padding: "14px 18px", borderRadius: 3, cursor: disabled ? "default" : "pointer",
+        fontFamily: FF.sans, fontSize: 13, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase",
+        background: solid ? C.t1 : "transparent", color: solid ? C.bg : C.t1,
+        border: `1px solid ${solid ? C.t1 : C.hair}`, opacity: disabled ? 0.55 : 1,
+        display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, ...style,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Check() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={C.green} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 3 }}>
+      <path d="M4 12l5 5L20 6" />
+    </svg>
+  );
+}
+
+function IntervalToggle({ value, onChange }: { value: Interval; onChange: (v: Interval) => void }) {
+  return (
+    <div style={{ display: "inline-flex", border: `1px solid ${C.line}`, borderRadius: 3, padding: 3, background: C.surf }} role="tablist">
+      {(["month", "year"] as Interval[]).map((v) => {
+        const on = value === v;
+        return (
+          <button
+            key={v}
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(v)}
+            data-testid={`button-interval-${v}`}
+            style={{
+              padding: "9px 18px", border: "none", borderRadius: 2, cursor: "pointer",
+              background: on ? C.t1 : "transparent", color: on ? C.bg : C.t2,
+              fontFamily: FF.mono, fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 600,
+            }}
+          >
+            {v === "month" ? "Monthly" : "Annual · save 17%+"}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export default function Pricing() {
@@ -143,10 +145,6 @@ export default function Pricing() {
   const { toast } = useToast();
   const [pendingTier, setPendingTier] = useState<AthleteTier | null>(null);
   const [interval, setInterval] = useState<Interval>("month");
-  // Affiliate referral code: pre-fill from `?ref=` (set by /r/:code redirect)
-  // or from localStorage (set by AppLayout on first landing). Validated
-  // server-side; on success we attribute the user immediately so the
-  // checkout session picks up the 20%-off-3-months coupon automatically.
   const [refCode, setRefCode] = useState<string>(() => {
     try {
       const p = new URLSearchParams(window.location.search).get("ref");
@@ -161,15 +159,8 @@ export default function Pricing() {
       return res.json();
     },
     onSuccess: (data) => {
-      if (data.url) {
-        window.location.href = data.url;
-        return;
-      }
-      toast({
-        title: "Billing not yet enabled",
-        description: data.message || "Stripe is not configured for this environment.",
-        variant: "destructive",
-      });
+      if (data.url) { window.location.href = data.url; return; }
+      toast({ title: "Billing not yet enabled", description: data.message || "Payments aren't switched on yet.", variant: "destructive" });
       setPendingTier(null);
     },
     onError: (err: Error) => {
@@ -179,345 +170,257 @@ export default function Pricing() {
   });
 
   const startTrial = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/subscription/trial", {});
-      return res.json();
-    },
+    mutationFn: async () => (await apiRequest("POST", "/api/subscription/trial", {})).json(),
     onSuccess: () => {
       toast({ title: "14-day Pro trial started", description: "All Pro features unlocked. No card required." });
       navigate("/profile");
     },
-    onError: (err: Error) => {
-      toast({ title: "Couldn't start trial", description: err.message, variant: "destructive" });
-    },
+    onError: (err: Error) => toast({ title: "Couldn't start trial", description: err.message, variant: "destructive" }),
   });
 
-  const handleSelect = (tierId: AthleteTier) => {
-    if (!user) {
-      window.location.href = "/login-choice";
-      return;
-    }
-    if (tierId === "free") {
-      navigate("/profile");
-      return;
-    }
+  const choose = (tierId: AthleteTier) => {
+    if (!user) { window.location.href = "/login-choice"; return; }
+    if (tierId === "free") { navigate("/profile"); return; }
     setPendingTier(tierId);
-  };
-
-  const confirmCheckout = (tierId: AthleteTier) => {
     checkout.mutate({ tier: tierId, interval });
   };
 
-  const trialUsed = !!subscription?.trialEndsAt;
+  const applyRef = async () => {
+    const code = refCode.trim();
+    if (!code) return;
+    try {
+      const j = await (await apiRequest("POST", "/api/affiliate/validate", { code })).json();
+      if (j.valid) {
+        setRefStatus("valid");
+        toast({ title: "Code applied", description: `${j.discountPct}% off your first ${j.discountMonths} months.` });
+      } else {
+        setRefStatus("invalid");
+        toast({ title: "Invalid code", description: j.error || "Code not recognized.", variant: "destructive" });
+      }
+    } catch (e: any) {
+      setRefStatus("invalid");
+      toast({ title: "Couldn't apply code", description: e.message, variant: "destructive" });
+    }
+  };
+
+  const trialing = subscription?.status === "trialing";
+  const trialAvailable = !!user && !subscription?.trialEndsAt && subscription?.tier === "free";
+  const wrap: CSSProperties = { maxWidth: 1200, margin: "0 auto", padding: "0 20px" };
 
   return (
-    <div className="min-h-screen bg-background">
-      {!user && (
-        <nav className="fixed top-0 left-0 right-0 z-50 backdrop-blur-xl bg-background/80 border-b border-border/50 safe-area-top">
-          <div className="max-w-6xl mx-auto flex items-center justify-between px-4 py-3">
-            <div className="flex items-center gap-2.5 cursor-pointer" onClick={() => navigate("/")} data-testid="link-home-pricing">
-              <div className="w-8 h-8 rounded-lg gradient-primary flex items-center justify-center shadow-sm">
-                <Zap className="h-4 w-4 text-primary-foreground" fill="currentColor" />
-              </div>
-              <span className="font-display text-xl tracking-wider">Aithōs</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <a href="/login-choice" data-testid="button-login-pricing">
-                <Button variant="ghost" size="sm">Log In</Button>
-              </a>
-              <a href="/login-choice" data-testid="button-signup-pricing">
-                <Button size="sm" className="gradient-primary text-primary-foreground shadow-sm">
-                  Get Started
-                </Button>
-              </a>
-            </div>
-          </div>
-        </nav>
-      )}
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.t1, fontFamily: FF.sans }} data-testid="page-pricing">
+      <style>{`
+        .pr-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+        .pr-grid3 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+        @media (max-width: 1000px) { .pr-grid, .pr-grid3 { grid-template-columns: repeat(2, 1fr); } }
+        @media (max-width: 620px) { .pr-grid, .pr-grid3 { grid-template-columns: 1fr; } .pr-row { flex-direction: column; align-items: stretch !important; } }
+      `}</style>
 
-      {user && (
-        <div className="max-w-lg mx-auto px-4 pt-4">
-          <Button variant="ghost" size="sm" onClick={() => navigate("/profile")} className="mb-4" data-testid="button-back-pricing">
-            <ArrowLeft className="h-4 w-4 mr-1" /> Back to Profile
-          </Button>
-        </div>
-      )}
-
-      <div className={`max-w-6xl mx-auto px-4 ${!user ? "pt-24" : ""} pb-24`}>
-        <div className="text-center mb-10">
-          <div className="inline-flex items-center gap-2 bg-primary/10 rounded-full px-4 py-1.5 mb-4 text-sm text-primary">
-            <Zap className="h-3.5 w-3.5" />
-            Choose Your Plan
-          </div>
-          <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight mb-4">
-            Train Like a Pro.{" "}
-            <span className="bg-clip-text text-transparent bg-[var(--ink-2)]">
-              Pay What Fits.
-            </span>
-          </h1>
-          <p className="text-muted-foreground max-w-lg mx-auto text-lg">
-            From free workout logging to AI-powered video coaching. Cancel any time. Pause for up to 3 months instead.
-          </p>
-          {user && !trialUsed && subscription?.tier === "free" && (
-            <div className="mt-6">
-              <Button
-                size="lg"
-                variant="outline"
-                onClick={() => startTrial.mutate()}
-                disabled={startTrial.isPending}
-                data-testid="button-start-trial"
-              >
-                <Sparkles className="h-4 w-4 mr-2 text-amber-500" />
-                {startTrial.isPending ? "Starting..." : "Start 14-day Pro trial — no card required"}
-              </Button>
-            </div>
-          )}
-          {user && (
-            <div className="mt-6 max-w-md mx-auto">
-              <div className="flex items-center gap-2">
-                <input
-                  data-testid="input-affiliate-code"
-                  value={refCode}
-                  onChange={e => { setRefCode(e.target.value.toUpperCase()); setRefStatus("idle"); }}
-                  placeholder="Affiliate code (optional)"
-                  className="flex-1 px-3 py-2 rounded-md border border-border/50 bg-background text-sm font-mono"
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  data-testid="button-apply-affiliate"
-                  onClick={async () => {
-                    const code = refCode.trim();
-                    if (!code) return;
-                    try {
-                      const res = await apiRequest("POST", "/api/affiliate/validate", { code });
-                      const j = await res.json();
-                      if (j.valid) {
-                        setRefStatus("valid");
-                        toast({ title: "Code applied", description: `${j.discountPct}% off your first ${j.discountMonths} months.` });
-                      } else {
-                        setRefStatus("invalid");
-                        toast({ title: "Invalid code", description: j.error || "Code not recognized.", variant: "destructive" });
-                      }
-                    } catch (e: any) {
-                      setRefStatus("invalid");
-                      toast({ title: "Couldn't apply code", description: e.message, variant: "destructive" });
-                    }
-                  }}
-                >
-                  Apply
-                </Button>
-              </div>
-              {refStatus === "valid" && (
-                <p className="text-xs text-emerald-500 mt-2" data-testid="text-affiliate-applied">✓ 20% off your first 3 months</p>
-              )}
-              {refStatus === "invalid" && (
-                <p className="text-xs text-destructive mt-2">Code not recognized</p>
-              )}
+      <header style={{ borderBottom: `1px solid ${C.line}`, position: "sticky", top: 0, zIndex: 20, background: "rgba(6,6,10,0.82)", backdropFilter: "blur(16px)" }}>
+        <div style={{ ...wrap, display: "flex", alignItems: "center", justifyContent: "space-between", height: 64 }}>
+          <button onClick={() => navigate(user ? "/profile" : "/")} data-testid={user ? "button-back-pricing" : "link-home-pricing"}
+            style={{ background: "none", border: "none", color: C.t1, cursor: "pointer", fontFamily: FF.sans, fontWeight: 800, fontSize: 19, letterSpacing: "0.06em", textTransform: "uppercase", padding: 0 }}>
+            {user ? <span style={{ fontFamily: FF.mono, fontSize: 11, letterSpacing: "0.18em", color: C.t2, fontWeight: 500 }}>← PROFILE</span> : "Aithōs"}
+          </button>
+          {!user && (
+            <div style={{ display: "flex", gap: 8 }}>
+              <a href="/login-choice" data-testid="button-login-pricing" style={{ color: C.t2, fontSize: 13, textDecoration: "none", padding: "9px 14px" }}>Login</a>
+              <a href="/login-choice" data-testid="button-signup-pricing" style={{ background: C.t1, color: C.bg, fontSize: 12, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", textDecoration: "none", padding: "10px 16px", borderRadius: 3 }}>Get started</a>
             </div>
           )}
         </div>
+      </header>
 
-        <div className="grid md:grid-cols-4 gap-4 mb-12">
-          {TIERS.map((tier) => {
-            const isCurrentTier = subscription?.tier === tier.id;
-            const Icon = tier.icon;
-            const monthlyDisplay = tier.monthly === 0 ? "Free" : fmt(tier.monthly);
+      <section style={{ ...wrap, paddingTop: 72, paddingBottom: 40 }}>
+        <Kicker>Pricing · athletes</Kicker>
+        <h1 style={{ fontSize: "clamp(40px, 7vw, 84px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "-0.03em", lineHeight: 0.92, margin: "18px 0 0", color: C.t1 }}>
+          Train like a pro.<br /><span style={{ color: "transparent", WebkitTextStroke: `1.5px ${C.t1}` }}>Pay what fits.</span>
+        </h1>
+        <p style={{ fontSize: 18, color: C.t2, maxWidth: 560, lineHeight: 1.55, marginTop: 26 }}>
+          Every new athlete account starts with 14 days of Pro, no card required. Keep Free after that, or pick a plan. Cancel or pause any time.
+        </p>
+        <div className="pr-row" style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 34, flexWrap: "wrap" }}>
+          <IntervalToggle value={interval} onChange={setInterval} />
+          {trialing && subscription?.trialEndsAt && (
+            <Kicker color={C.green}>Pro trial active · ends {new Date(subscription.trialEndsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</Kicker>
+          )}
+          {trialAvailable && (
+            <button onClick={() => startTrial.mutate()} disabled={startTrial.isPending} data-testid="button-start-trial"
+              style={{ background: "none", border: `1px solid ${C.hair}`, color: C.t1, borderRadius: 3, padding: "10px 16px", fontFamily: FF.mono, fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase", cursor: "pointer" }}>
+              {startTrial.isPending ? "Starting…" : "Start 14-day Pro trial"}
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section style={{ ...wrap, paddingBottom: 24 }}>
+        <div className="pr-grid">
+          {TIERS.map((t) => {
+            const current = subscription?.tier === t.id && !trialing;
+            const price = t.monthly === 0 ? "$0" : interval === "month" ? fmt(t.monthly) : fmt(Math.round((t.yearly / 12) * 100) / 100);
+            const busy = checkout.isPending && pendingTier === t.id;
             return (
-              <Card
-                key={tier.id}
-                className={`relative bg-card ${tier.highlighted ? "ring-2 ring-blue-500/50 shadow-lg" : ""} ${tier.borderClass}`}
-                data-testid={`card-tier-${tier.id}`}
-              >
-                {tier.badge && (
-                  <div className="absolute top-3 right-3">
-                    <Badge variant="secondary" className="text-[10px] font-semibold">{tier.badge}</Badge>
+              <div key={t.id} data-testid={`card-tier-${t.id}`} style={{
+                position: "relative", background: t.featured ? C.surf2 : C.surf, border: `1px solid ${t.featured ? C.hair : C.line}`,
+                borderRadius: 4, padding: 26, display: "flex", flexDirection: "column",
+              }}>
+                {t.featured && (
+                  <div style={{ position: "absolute", top: 0, right: 0, background: C.t1, color: C.bg, fontFamily: FF.mono, fontSize: 9.5, letterSpacing: "0.16em", textTransform: "uppercase", fontWeight: 600, padding: "5px 10px", borderRadius: "0 4px 0 4px" }}>
+                    Recommended
                   </div>
                 )}
-                <CardContent className="p-5">
-                  <div className={`w-9 h-9 rounded-lg bg-background flex items-center justify-center mb-3 ${tier.iconClass}`}>
-                    <Icon className="h-4 w-4" />
-                  </div>
-                  <h3 className="text-lg font-bold mb-1">{tier.name}</h3>
-                  <div className="flex items-baseline gap-1 mb-1">
-                    <span className="text-2xl font-extrabold">{monthlyDisplay}</span>
-                    {tier.monthly > 0 && <span className="text-sm text-muted-foreground">/mo</span>}
-                  </div>
-                  <p className="text-xs text-muted-foreground min-h-[36px] mb-3">{tier.description}</p>
-                  <ul className="space-y-2 mb-5">
-                    {tier.features.map((feature) => (
-                      <li key={feature} className="flex items-start gap-2 text-xs">
-                        <Check className="h-3.5 w-3.5 text-green-500 mt-0.5 shrink-0" />
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  {isCurrentTier ? (
-                    <Button className="w-full" variant="outline" disabled data-testid={`button-current-${tier.id}`}>
-                      <Check className="h-4 w-4 mr-1" /> Current Plan
-                    </Button>
+                <Kicker>{t.name}</Kicker>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 18 }}>
+                  <span style={{ fontSize: 44, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 0.9 }}>{price}</span>
+                  <span style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3 }}>{t.monthly === 0 ? "forever" : "/ mo"}</span>
+                </div>
+                <div style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3, marginTop: 8, minHeight: 15 }}>
+                  {t.monthly > 0 && interval === "year" ? `${fmt(t.yearly)} billed yearly` : t.monthly > 0 ? `or ${fmt(t.yearly)} a year` : ""}
+                </div>
+                <p style={{ fontSize: 14, color: C.t2, lineHeight: 1.5, margin: "16px 0 0", paddingBottom: 18, borderBottom: `1px solid ${C.line}` }}>{t.description}</p>
+                <div style={{ flex: 1, marginTop: 14 }}>
+                  {t.features.map((f) => (
+                    <div key={f} style={{ display: "flex", gap: 10, padding: "6px 0", fontSize: 13.5, color: C.t2, lineHeight: 1.45 }}>
+                      <Check /><span>{f}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ marginTop: 22 }}>
+                  {current ? (
+                    <Btn disabled testId={`button-current-${t.id}`}>Current plan</Btn>
                   ) : (
-                    <Button
-                      className={`w-full ${tier.highlighted ? "gradient-primary text-primary-foreground" : ""}`}
-                      variant={tier.highlighted ? "default" : "outline"}
-                      onClick={() => handleSelect(tier.id)}
-                      data-testid={`button-select-${tier.id}`}
-                    >
-                      {tier.cta}
-                    </Button>
+                    <Btn solid={t.featured} onClick={() => choose(t.id)} disabled={checkout.isPending} testId={`button-select-${t.id}`}>
+                      {busy && <Loader2 size={14} className="animate-spin" />}
+                      {t.id === "free" ? (user ? "Stay on Free" : "Start free") : `Choose ${t.name}`}
+                    </Btn>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             );
           })}
         </div>
 
-        {/* Checkout step 2 — only shown after a paid tier is selected. The
-            annual toggle lives here (not on the tier cards) so the headline
-            monthly price preserves the anchoring effect. */}
-        {pendingTier && pendingTier !== "free" && pendingTier !== "lifetime" && (() => {
-          const tier = TIERS.find(t => t.id === pendingTier)!;
-          const yearlyMonthlyEquiv = tier.yearly / 12;
-          const savings = Math.round(((tier.monthly * 12 - tier.yearly) / (tier.monthly * 12)) * 100);
-          return (
-            <Card className="mb-8 border-blue-500/40" data-testid="card-checkout-confirm">
-              <CardContent className="p-6">
-                <h3 className="text-xl font-bold mb-1">Confirm your {tier.name} plan</h3>
-                <p className="text-sm text-muted-foreground mb-5">Billed by Stripe. Cancel any time from your profile.</p>
-                <div className="grid grid-cols-2 gap-3 mb-5">
-                  <button
-                    onClick={() => setInterval("month")}
-                    className={`text-left p-4 rounded-lg border-2 transition-all ${interval === "month" ? "border-blue-500 bg-blue-500/5" : "border-border/50"}`}
-                    data-testid="button-interval-month"
-                  >
-                    <div className="text-xs uppercase font-semibold tracking-wider text-muted-foreground mb-1">Monthly</div>
-                    <div className="text-2xl font-extrabold">{fmt(tier.monthly)}<span className="text-sm font-normal text-muted-foreground">/mo</span></div>
-                    <div className="text-xs text-muted-foreground mt-1">Billed monthly. Pause or cancel anytime.</div>
-                  </button>
-                  <button
-                    onClick={() => setInterval("year")}
-                    className={`text-left p-4 rounded-lg border-2 transition-all relative ${interval === "year" ? "border-blue-500 bg-blue-500/5" : "border-border/50"}`}
-                    data-testid="button-interval-year"
-                  >
-                    <Badge className="absolute top-3 right-3 text-[10px]" variant="secondary">Save {savings}%</Badge>
-                    <div className="text-xs uppercase font-semibold tracking-wider text-muted-foreground mb-1">Annual</div>
-                    <div className="text-2xl font-extrabold">{fmt(yearlyMonthlyEquiv)}<span className="text-sm font-normal text-muted-foreground">/mo</span></div>
-                    <div className="text-xs text-muted-foreground mt-1">{fmt(tier.yearly)} billed yearly.</div>
-                  </button>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <Button
-                    className="flex-1 gradient-primary text-primary-foreground"
-                    onClick={() => confirmCheckout(pendingTier)}
-                    disabled={checkout.isPending}
-                    data-testid="button-confirm-checkout"
-                  >
-                    {checkout.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Redirecting...</> : `Continue to checkout`}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => setPendingTier(null)}
-                    disabled={checkout.isPending}
-                    data-testid="button-cancel-checkout"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })()}
-
-        <Card className="bg-[var(--ink-2)] border-amber-500/30" data-testid="card-tier-lifetime">
-          <CardContent className="p-6">
-            <div className="flex flex-col md:flex-row md:items-center gap-6">
-              <div className="flex-1">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 rounded-lg bg-background flex items-center justify-center text-amber-500">
-                    <Crown className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-bold">{LIFETIME.name}</h3>
-                    <span className="text-2xl font-extrabold">{fmt(LIFETIME.price)}</span>
-                    <span className="text-sm text-muted-foreground ml-1">one-time</span>
-                  </div>
-                </div>
-                <p className="text-sm text-muted-foreground mb-2">{LIFETIME.description}</p>
-                <div className="flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400">
-                  <Shield className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                  <span>{LIFETIME.note}</span>
-                </div>
-              </div>
-              <div className="shrink-0">
-                {subscription?.tier === "lifetime" ? (
-                  <Button variant="outline" disabled data-testid="button-current-lifetime">
-                    <Check className="h-4 w-4 mr-1" /> Current Plan
-                  </Button>
-                ) : (
-                  <Button
-                    variant="outline"
-                    className="border-amber-500/50"
-                    onClick={() => user ? checkout.mutate({ tier: "lifetime", interval: "month" }) : (window.location.href = "/login-choice")}
-                    disabled={checkout.isPending}
-                    data-testid="button-select-lifetime"
-                  >
-                    {checkout.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                    Get Lifetime Access
-                  </Button>
-                )}
-              </div>
+        <div data-testid="card-tier-lifetime" className="pr-row" style={{
+          marginTop: 14, background: C.surf, border: `1px solid ${C.line}`, borderRadius: 4, padding: 26,
+          display: "flex", alignItems: "center", gap: 28,
+        }}>
+          <div style={{ flex: 1 }}>
+            <Kicker color={C.amber}>Lifetime</Kicker>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 12 }}>
+              <span style={{ fontSize: 36, fontWeight: 800, letterSpacing: "-0.03em" }}>{fmt(LIFETIME_PRICE)}</span>
+              <span style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3 }}>ONE TIME</span>
             </div>
-          </CardContent>
-        </Card>
-
-        <div className="mt-16 text-center">
-          <h2 className="text-xl font-bold mb-6">Frequently Asked Questions</h2>
-          <div className="max-w-2xl mx-auto space-y-4 text-left">
-            {[
-              {
-                q: "Can I switch plans anytime?",
-                a: "Yes. Upgrade and you get instant access. Downgrade and you keep the higher tier until the period ends. Pause for 1, 2, or 3 months instead of canceling.",
-              },
-              {
-                q: "What's the 14-day Pro trial?",
-                a: "Click the trial button on this page (signed-in only). You get full Pro access for 14 days with no card required. We auto-downgrade to Free if you don't subscribe.",
-              },
-              {
-                q: "Why is AI Video Coach only on Elite?",
-                a: "Each AI video analysis uses GPT-4o vision processing which has real per-call costs. Elite covers 150 checks/day; additional checks are billed at $0.30 each so power users never get blocked.",
-              },
-              {
-                q: "Does Lifetime include AI Video Coach?",
-                a: "Lifetime includes all Pro features permanently. AI Video Coach (Elite) requires a monthly/yearly subscription because each analysis has ongoing API costs that scale with usage.",
-              },
-            ].map((faq) => (
-              <Card key={faq.q} className="border-border/50">
-                <CardContent className="p-4">
-                  <h3 className="font-semibold text-sm mb-1">{faq.q}</h3>
-                  <p className="text-sm text-muted-foreground">{faq.a}</p>
-                </CardContent>
-              </Card>
-            ))}
+            <p style={{ fontSize: 14, color: C.t2, lineHeight: 1.55, margin: "10px 0 0", maxWidth: 640 }}>
+              Pro features for good, no renewals. {aiLine("lifetime")}. Elite's higher form-check allowance needs a monthly or annual plan, because each check has a running cost.
+            </p>
+          </div>
+          <div style={{ minWidth: 220 }}>
+            {subscription?.tier === "lifetime" ? (
+              <Btn disabled testId="button-current-lifetime">Current plan</Btn>
+            ) : (
+              <Btn onClick={() => (user ? (setPendingTier("lifetime"), checkout.mutate({ tier: "lifetime", interval: "month" })) : (window.location.href = "/login-choice"))}
+                disabled={checkout.isPending} testId="button-select-lifetime">
+                {checkout.isPending && pendingTier === "lifetime" && <Loader2 size={14} className="animate-spin" />}
+                Get lifetime access
+              </Btn>
+            )}
           </div>
         </div>
-      </div>
+
+        {user && (
+          <div style={{ marginTop: 22, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <input
+              data-testid="input-affiliate-code"
+              value={refCode}
+              onChange={(e) => { setRefCode(e.target.value.toUpperCase()); setRefStatus("idle"); }}
+              placeholder="REFERRAL CODE"
+              style={{ background: C.surf, border: `1px solid ${C.line}`, borderRadius: 3, padding: "11px 14px", color: C.t1, fontFamily: FF.mono, fontSize: 12, letterSpacing: "0.12em", width: 220 }}
+            />
+            <button onClick={applyRef} data-testid="button-apply-affiliate"
+              style={{ background: "none", border: `1px solid ${C.hair}`, color: C.t1, borderRadius: 3, padding: "11px 16px", fontFamily: FF.mono, fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase", cursor: "pointer" }}>
+              Apply
+            </button>
+            {refStatus === "valid" && <span data-testid="text-affiliate-applied" style={{ fontFamily: FF.mono, fontSize: 11, color: C.green }}>20% OFF YOUR FIRST 3 MONTHS</span>}
+            {refStatus === "invalid" && <span style={{ fontFamily: FF.mono, fontSize: 11, color: "#D06F66" }}>CODE NOT RECOGNIZED</span>}
+          </div>
+        )}
+      </section>
+
+      <section style={{ borderTop: `1px solid ${C.line}`, background: C.bg2, marginTop: 64 }}>
+        <div style={{ ...wrap, paddingTop: 72, paddingBottom: 72 }}>
+          <Kicker>Pricing · coaches</Kicker>
+          <h2 style={{ fontSize: "clamp(32px, 5vw, 56px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "-0.03em", lineHeight: 0.95, margin: "16px 0 0" }}>
+            One flat plan.<br />Not per athlete.
+          </h2>
+          <p style={{ fontSize: 16, color: C.t2, maxWidth: 560, lineHeight: 1.55, marginTop: 20 }}>
+            Pro and Agency include your own white-label app: your name, colors and domain, at prices you set.
+          </p>
+          <div className="pr-grid3" style={{ marginTop: 34 }}>
+            {COACH_TIERS.map((t) => {
+              const m = t.monthlyCents / 100;
+              const y = t.yearlyCents / 100;
+              const wl = t.id === "pro" || t.id === "agency";
+              return (
+                <div key={t.id} data-testid={`card-coach-tier-${t.id}`} style={{ background: C.surf, border: `1px solid ${C.line}`, borderRadius: 4, padding: 24, display: "flex", flexDirection: "column" }}>
+                  <Kicker>{t.name}</Kicker>
+                  <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 16 }}>
+                    <span style={{ fontSize: 38, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 0.9 }}>
+                      {interval === "month" ? fmt(m) : fmt(Math.round(y / 12))}
+                    </span>
+                    <span style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3 }}>/ mo</span>
+                  </div>
+                  <div style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3, marginTop: 8 }}>
+                    {interval === "year" ? `${fmt(y)} billed yearly` : `or ${fmt(y)} a year`}
+                  </div>
+                  <div style={{ flex: 1, marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.line}` }}>
+                    {[
+                      `${t.activeClientCap}${t.id === "agency" ? "+" : ""} active clients`,
+                      t.pooledAiCap ? `${t.pooledAiCap.toLocaleString()} pooled AI analyses a month` : "Clients use their own AI allowance",
+                      ...(t.extraSeatCents ? [`$${t.extraSeatCents / 100} per extra client`] : []),
+                      ...(wl ? ["White-label app"] : []),
+                    ].map((f) => (
+                      <div key={f} style={{ display: "flex", gap: 10, padding: "6px 0", fontSize: 13.5, color: C.t2 }}><Check /><span>{f}</span></div>
+                    ))}
+                  </div>
+                  <div style={{ marginTop: 18 }}>
+                    <Btn onClick={() => (window.location.href = user ? "/coach/billing" : "/login-choice?role=coach")} testId={`button-coach-${t.id}`}>
+                      Start coaching
+                    </Btn>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section style={{ ...wrap, paddingTop: 72, paddingBottom: 96 }}>
+        <Kicker>Reference</Kicker>
+        <h2 style={{ fontSize: "clamp(28px, 4vw, 44px)", fontWeight: 800, textTransform: "uppercase", letterSpacing: "-0.02em", margin: "14px 0 28px" }}>Questions</h2>
+        <div style={{ maxWidth: 860 }}>
+          {[
+            { q: "How does the 14-day Pro trial work?", a: "It starts automatically when you create an athlete account. No card needed. When it ends you drop to Free unless you've picked a plan, and nothing you logged is lost." },
+            { q: "Can I switch plans any time?", a: "Yes. Upgrades apply right away. Downgrades keep your current plan until the period ends. You can also pause for one, two or three months instead of cancelling." },
+            { q: "Do video form checks need Elite?", a: "No. Every plan includes video form checks; the plans differ in how many you get per day. Elite has the highest allowance, and extra checks beyond it are $0.30 each." },
+            { q: "What does Lifetime include?", a: "All Pro features, for good. Elite's higher daily form-check allowance needs a monthly or annual plan, because each check has a running cost." },
+            { q: "I train with a coach. Who pays?", a: "Your coach decides. Many coaches include the app in their fee; some sell their own plans inside their branded app." },
+          ].map((f, i, arr) => (
+            <div key={f.q} style={{ borderTop: `1px solid ${C.line}`, borderBottom: i === arr.length - 1 ? `1px solid ${C.line}` : "none", padding: "22px 0" }}>
+              <div style={{ fontSize: 18, fontWeight: 600, color: C.t1, letterSpacing: "-0.01em" }}>{f.q}</div>
+              <p style={{ fontSize: 15, color: C.t2, lineHeight: 1.6, margin: "10px 0 0" }}>{f.a}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {!user && (
-        <footer className="border-t border-border/50 py-8 px-4">
-          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-md gradient-primary flex items-center justify-center">
-                <Zap className="h-3 w-3 text-primary-foreground" fill="currentColor" />
-              </div>
-              <span className="font-display text-base tracking-wider">Aithōs</span>
-            </div>
-            <div className="flex items-center gap-6 text-xs text-muted-foreground">
-              <a href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</a>
-              <a href="/terms" className="hover:text-foreground transition-colors">Terms of Service</a>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              &copy; {new Date().getFullYear()} Aithōs. All rights reserved.
-            </p>
+        <footer style={{ borderTop: `1px solid ${C.line}`, padding: "28px 20px" }}>
+          <div style={{ ...wrap, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12, fontFamily: FF.mono, fontSize: 11, color: C.t4 }}>
+            <span>© {new Date().getFullYear()} Aithōs Performance Systems Inc.</span>
+            <span style={{ display: "flex", gap: 18 }}>
+              <a href="/privacy" style={{ color: C.t3, textDecoration: "none" }}>PRIVACY</a>
+              <a href="/terms" style={{ color: C.t3, textDecoration: "none" }}>TERMS</a>
+            </span>
           </div>
         </footer>
       )}

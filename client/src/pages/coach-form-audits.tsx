@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Play, Clock, Edit3, Send, Video, Activity, AlertCircle } from "lucide-react";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import type { VideoAudit } from "@shared/schema";
+import { asDate } from "@/lib/dates";
 
 interface ReportShape {
   tempo?: string;
@@ -92,7 +93,7 @@ function StatusPill({ status, testId }: { status: string; testId?: string }) {
 
 function timeAgo(iso: string | Date | null): string {
   if (!iso) return "";
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = Date.now() - asDate(iso).getTime();
   const m = Math.floor(ms / 60000);
   if (m < 1) return "just now";
   if (m < 60) return `${m} min ago`;

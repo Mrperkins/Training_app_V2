@@ -19,6 +19,7 @@ import {
   type AiNotificationSeverity,
 } from "@shared/schema";
 import { C, tint } from "@/lib/volt";
+import { asDate } from "@/lib/dates";
 
 /**
  * Task #396 — AI Notifications Inbox page (athlete only).
@@ -48,7 +49,7 @@ const SEVERITY_COLOR: Record<AiNotificationSeverity, string> = {
 
 function timeAgo(iso: string | Date | null | undefined): string {
   if (!iso) return "";
-  const t = new Date(iso).getTime();
+  const t = asDate(iso).getTime();
   const diff = Date.now() - t;
   const m = Math.floor(diff / 60000);
   if (m < 1) return "just now";
@@ -57,7 +58,7 @@ function timeAgo(iso: string | Date | null | undefined): string {
   if (h < 24) return `${h}h ago`;
   const d = Math.floor(h / 24);
   if (d < 7) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString();
+  return asDate(iso).toLocaleDateString();
 }
 
 export default function InboxPage() {

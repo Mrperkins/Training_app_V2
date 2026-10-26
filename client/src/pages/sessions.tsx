@@ -15,6 +15,7 @@ import { C, Ic, Label, tint, Dots } from "@/lib/volt";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
+import { asDate } from "@/lib/dates";
 
 interface CoachSession {
   id: number;
@@ -68,7 +69,7 @@ function typeMeta(t: string) {
 
 function timeAgo(date: string | null): string {
   if (!date) return "—";
-  const diff = Date.now() - new Date(date).getTime();
+  const diff = Date.now() - asDate(date).getTime();
   const m = Math.floor(diff / 60000);
   if (m < 1) return "now";
   if (m < 60) return `${m}m`;
@@ -79,7 +80,7 @@ function timeAgo(date: string | null): string {
 
 function fmtDate(date: string | null, timeFormat: "12h" | "24h" = "12h"): string {
   if (!date) return "TBD";
-  return new Date(date).toLocaleDateString("en-US", {
+  return asDate(date).toLocaleDateString("en-US", {
     weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
     hour12: timeFormat === "12h",
   });

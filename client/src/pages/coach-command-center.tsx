@@ -14,6 +14,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 import { CoachDataNotice } from "@/components/coach-data-notice";
 import { CoachEmptyState } from "@/components/coach-empty-state";
+import { asDate } from "@/lib/dates";
 
 interface CoachAlert {
   id: number;
@@ -125,7 +126,7 @@ function isSameDay(a: Date, b: Date) {
 }
 function daysSince(date: string | Date | null | undefined): number {
   if (!date) return Infinity;
-  const t = typeof date === "string" ? new Date(date).getTime() : date.getTime();
+  const t = typeof date === "string" ? asDate(date).getTime() : date.getTime();
   if (!Number.isFinite(t)) return Infinity;
   return Math.floor((Date.now() - t) / 86400000);
 }
@@ -1337,6 +1338,26 @@ export default function CoachCommandCenter() {
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────
+// Plan keys look like "hyp.accumulation" or "wed.peak_week"; coaches should
+// read "Accumulation" / "Peak week".
+function phaseName(key: string): string {
+  const last = key.split(".").pop() || key;
+  const words = last.replace(/[_-]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : key;
+}
+function triggerName(trigger: string): string {
+  const map: Record<string, string> = {
+    coach_override: "changed by you",
+    seed: "plan started",
+    self_heal: "plan re-synced",
+    pain24h: "pain reported",
+    advance: "ready to progress",
+    hold: "holding steady",
+    regress: "eased back",
+  };
+  return map[trigger] ?? trigger.replace(/[_-]+/g, " ");
+}
+
 // Task #299 — recent transitions list + inline override toggle. Pure
 // presentational component; the parent owns the query + invalidations.
 function RecentTransitionsSection({
@@ -1388,7 +1409,7 @@ function RecentTransitionsSection({
       data-testid="section-recent-transitions"
       style={{ display: "flex", flexDirection: "column", gap: 8 }}
     >
-      <Label>Recent Transitions</Label>
+      <Label>Training phase changes</Label>
       {isLoading ? (
         <div style={{ ...cardStyle, padding: 14, color: C.t3, fontSize: 12 }}>Loading…</div>
       ) : visible.length === 0 ? (
@@ -1396,7 +1417,7 @@ function RecentTransitionsSection({
           data-testid="empty-recent-transitions"
           style={{ ...cardStyle, padding: 14, color: C.t3, fontSize: 12 }}
         >
-          No state-machine activity in the last 30 days.
+          No athlete has changed training phase in the last 30 days.
         </div>
       ) : (
         visible.map((t) => {
@@ -1446,117 +1467,41 @@ function RecentTransitionsSection({
                   </span>
                   <span style={{ color: C.t3, fontSize: 10 }}>{ago}</span>
                 </div>
-                <div style={{ color: C.t2, fontSize: 11, marginTop: 2 }}>
-                  {(t.fromKey ?? "—")} → <span style={{ color: C.t1, fontWeight: 700 }}>{t.toKey}</span> · {t.trigger}
+                <div style={{ color: C.t2, fontSize: 11.5, marginTop: 2 }}>
+                  {t.fromKey ? <>{phaseName(t.fromKey)} → </> : "Started "}
+                  <span style={{ color: C.t1, fontWeight: 700 }}>{phaseName(t.toKey)}</span>
+                  <span style={{ color: C.t3 }}> · {triggerName(t.trigger)}</span>
                 </div>
                 {(t.reason || t.blockedReason) && (
-                  <div style={{ color: C.t3, fontSize: 10.5, marginTop: 2, fontStyle: "italic" }}>
+                  <div style={{ color: C.t3, fontSize: 10.5, marginTop: 2 }}>
                     {t.blockedReason || t.reason}
                   </div>
                 )}
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  data-testid={`button-force-initial-${t.userId}`}
-                  disabled={overrideMutation.isPending}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    // Use the athlete's pathway-specific initial key
-                    // (decorated server-side from getPathwayGraph) so
-                    // wedding athletes route to "wed.accumulation",
-                    // ACL athletes to their initial RTS block, etc. —
-                    // not the literal "base" which only exists in the
-                    // unregistered default pathway.
-                    overrideMutation.mutate({
-                      clientUserId: t.userId,
-                      subProgramKey: t.initialKey,
-                    });
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: `1px solid ${C.seam}`,
-                    color: C.t2,
-                    fontSize: 9,
-                    fontWeight: 700,
-                    letterSpacing: 0.6,
-                    textTransform: "uppercase",
-                    padding: "4px 8px",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                  }}
-                >
-                  Force initial
-                </button>
-                <button
-                  type="button"
-                  data-testid={`button-block-transitions-${t.userId}`}
-                  disabled={overrideMutation.isPending}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    overrideMutation.mutate({ clientUserId: t.userId, blockTransitions: true });
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: `1px solid ${C.seam}`,
-                    color: C.t2,
-                    fontSize: 9,
-                    fontWeight: 700,
-                    letterSpacing: 0.6,
-                    textTransform: "uppercase",
-                    padding: "4px 8px",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                  }}
-                >
-                  Block
-                </button>
-                <button
-                  type="button"
-                  data-testid={`button-unblock-transitions-${t.userId}`}
-                  disabled={overrideMutation.isPending}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    overrideMutation.mutate({ clientUserId: t.userId, blockTransitions: false });
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: `1px solid ${C.seam}`,
-                    color: C.t2,
-                    fontSize: 9,
-                    fontWeight: 700,
-                    letterSpacing: 0.6,
-                    textTransform: "uppercase",
-                    padding: "4px 8px",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                  }}
-                >
-                  Unblock
-                </button>
-                <button
-                  type="button"
-                  data-testid={`button-clear-pin-${t.userId}`}
-                  disabled={overrideMutation.isPending}
-                  onClick={(e) => {
-                    e.stopPropagation();
+                {[
+                  { id: "hold", label: "Hold phase", title: "Keep this athlete in their current phase until you release it", run: () => overrideMutation.mutate({ clientUserId: t.userId, blockTransitions: true }) },
+                  { id: "release", label: "Auto-adjust", title: "Let the plan move phases on its own again", run: async () => {
+                    await overrideMutation.mutateAsync({ clientUserId: t.userId, blockTransitions: false });
                     overrideMutation.mutate({ clientUserId: t.userId, subProgramKey: null });
-                  }}
-                  style={{
-                    background: "transparent",
-                    border: `1px solid ${C.seam}`,
-                    color: C.t2,
-                    fontSize: 9,
-                    fontWeight: 700,
-                    letterSpacing: 0.6,
-                    textTransform: "uppercase",
-                    padding: "4px 8px",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                  }}
-                >
-                  Clear pin
-                </button>
+                  } },
+                  { id: "restart", label: "Restart plan", title: "Send this athlete back to the first phase of their plan", run: () => overrideMutation.mutate({ clientUserId: t.userId, subProgramKey: t.initialKey }) },
+                ].map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    title={b.title}
+                    data-testid={`button-transition-${b.id}-${t.userId}`}
+                    disabled={overrideMutation.isPending}
+                    onClick={(e) => { e.stopPropagation(); void b.run(); }}
+                    style={{
+                      background: "transparent", border: `1px solid ${C.seam}`, color: C.t2,
+                      fontSize: 10, fontWeight: 600, padding: "4px 8px", borderRadius: 6, cursor: "pointer", whiteSpace: "nowrap",
+                    }}
+                  >
+                    {b.label}
+                  </button>
+                ))}
               </div>
             </div>
           );

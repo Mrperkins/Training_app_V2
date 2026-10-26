@@ -15,6 +15,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Label, Num, ThinBar, Rule, tint } from "@/lib/volt";
 import { AFFILIATE_TIERS } from "@shared/schema";
+import { asDate } from "@/lib/dates";
 
 // ── Types — mirror server contracts in server/affiliate-service.ts ────────────
 interface Affiliate {
@@ -211,7 +212,7 @@ function countdownTo(target: Date, now: Date = new Date()): { days: number; hour
 }
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const d = asDate(iso);
   if (isNaN(d.getTime())) return "—";
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
@@ -242,7 +243,7 @@ function statusColor(s: string) {
   return C.t4;
 }
 function timeAgo(iso: string): string {
-  const d = new Date(iso);
+  const d = asDate(iso);
   const ms = Date.now() - d.getTime();
   const m = Math.floor(ms / 60000);
   if (m < 1) return "just now";

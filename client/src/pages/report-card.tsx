@@ -29,6 +29,8 @@ interface ReportCardData {
   weightChange: number;
   overallScore: number;
   overallGrade: string;
+  provisional?: boolean;
+  gradedFrom?: string;
 }
 
 type Period = "weekly" | "monthly";
@@ -223,14 +225,25 @@ export default function ReportCardPage() {
               Overall Grade
             </span>
           </div>
-          <GradeRing grade={data.overallGrade} score={data.overallScore} />
+          {data.provisional ? (
+            <div className="text-center px-6" data-testid="text-report-provisional">
+              <p className="text-3xl font-black">—</p>
+              <p className="text-xs text-muted-foreground mt-2 max-w-xs">
+                Too early to grade. Your first full week ends{" "}
+                {data.gradedFrom ? new Date(data.gradedFrom).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }) : "soon"}
+                ; grades appear then.
+              </p>
+            </div>
+          ) : (
+            <GradeRing grade={data.overallGrade} score={data.overallScore} />
+          )}
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3" data-testid="grid-grade-cards">
         <GradeCard
           title="Adherence"
-          grade={data.adherenceGrade}
+          grade={data.provisional ? "—" : data.adherenceGrade}
           icon={Target}
           testId="card-adherence"
         >

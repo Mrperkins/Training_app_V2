@@ -28,6 +28,7 @@ import {
   AlertTriangle, Hourglass, Settings2, CircleDot, Apple,
   CheckCircle2, Heart, Moon, Zap, Scale, Bike, Footprints,
 } from "lucide-react";
+import { asDate } from "@/lib/dates";
 
 type ProviderId = "garmin" | "whoop" | "oura" | "withings" | "strava" | "fitbit" | "healthkit" | "manual";
 type Metric = "steps" | "heart_rate" | "sleep";
@@ -144,7 +145,7 @@ const HEALTHKIT_METRIC_DEFS: Array<{
 
 function formatRelative(iso: string | null): string {
   if (!iso) return "never";
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = Date.now() - asDate(iso).getTime();
   const mins = Math.floor(ms / 60000);
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins}m ago`;
@@ -481,9 +482,9 @@ export default function ConnectionsPage() {
                           Disconnected
                         </Badge>
                       )}
-                      {!p.configured && p.requiresOAuth && (
+                      {!p.configured && p.requiresOAuth && !p.connected && (
                         <Badge variant="secondary" className="text-[10px] h-5" data-testid={`badge-${p.id}-config`}>
-                          Demo mode
+                          {import.meta.env.DEV ? "Demo mode" : "Coming soon"}
                         </Badge>
                       )}
                       {failing && (
@@ -526,10 +527,10 @@ export default function ConnectionsPage() {
                     <Button
                       size="sm"
                       onClick={() => connect.mutate(p.id)}
-                      disabled={connect.isPending}
+                      disabled={connect.isPending || (!p.configured && p.requiresOAuth && !import.meta.env.DEV)}
                       data-testid={`button-connect-${p.id}`}
                     >
-                      Connect
+                      {!p.configured && p.requiresOAuth && !import.meta.env.DEV ? "Not yet" : "Connect"}
                     </Button>
                   )}
                 </CardContent>

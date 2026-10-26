@@ -1584,8 +1584,9 @@ function ProgramsTabContent() {
                           <div
                             data-testid={`pill-pathway-match-${program.id}`}
                             style={{
-                              background: userPathwayDef.color,
-                              color: "#000",
+                              background: "transparent",
+                              border: "1px solid var(--seam-b)",
+                              color: "var(--t2)",
                               fontSize: 9,
                               fontWeight: 800,
                               letterSpacing: 1.2,
@@ -1597,7 +1598,7 @@ function ProgramsTabContent() {
                               gap: 4,
                             }}
                           >
-                            <Ic n="check" sz={9} col="#000" />
+                            <Ic n="check" sz={9} col="var(--t2)" />
                             Matches your pathway
                           </div>
                         )}

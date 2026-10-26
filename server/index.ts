@@ -159,6 +159,12 @@ app.use((req, res, next) => {
     applyHardening(app);
     await registerRoutes(httpServer, app);
 
+    // Unknown API paths must not fall through to the SPA's index.html (a
+    // 200 HTML page that clients then fail to parse as JSON).
+    app.use("/api", (_req: Request, res: Response) => {
+      res.status(404).json({ message: "Not found" });
+    });
+
     app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
       const status = err.status || err.statusCode || 500;
       const message = err.message || "Internal Server Error";

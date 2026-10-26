@@ -26,6 +26,7 @@ import {
   Trophy, Target, Flame, Star, Crown, Medal, Zap, Shield, Award, Check,
   Users, UserPlus, Link2, Hand, MoreHorizontal, X, Copy, Lock,
 } from "lucide-react";
+import { asDate } from "@/lib/dates";
 
 interface Challenge {
   id: string;
@@ -190,7 +191,7 @@ function getDaysRemaining(type: Challenge["type"]): number {
 }
 
 function formatCompletedDate(dateStr: string): string {
-  const d = new Date(dateStr);
+  const d = asDate(dateStr);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
@@ -800,7 +801,7 @@ function FriendsTab() {
           </Select>
         </div>
         <p className="text-[11px] text-muted-foreground mb-2">
-          Week of {leaderboards?.weekStart ? new Date(leaderboards.weekStart).toLocaleDateString() : "—"} · resets Mon
+          Week of {leaderboards?.weekStart ? asDate(leaderboards.weekStart).toLocaleDateString() : "—"} · resets Mon
         </p>
         <Tabs defaultValue="volume">
           <TabsList className="grid grid-cols-3 w-full">
@@ -1214,7 +1215,7 @@ function FeedPayload({ type, payload }: { type: string; payload: Record<string, 
     return <p className="text-sm">New PR on {payload.exercise}: {payload.weight} × {payload.reps}</p>;
   }
   if (type === "weekly_rollup") {
-    const start = payload.weekStart ? new Date(payload.weekStart).toLocaleDateString() : "last week";
+    const start = payload.weekStart ? asDate(payload.weekStart).toLocaleDateString() : "last week";
     return (
       <div className="text-xs text-muted-foreground space-y-0.5">
         <p className="text-foreground">Week of {start}</p>

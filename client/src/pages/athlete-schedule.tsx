@@ -127,9 +127,8 @@ function Hero({ prog }: { prog: TrainingProgram }) {
     <div style={{ position: "relative", overflow: "hidden" }}>
       <div style={{
         position: "absolute", inset: 0,
-        background: `radial-gradient(ellipse at 15% 0%,#1c1400,transparent 55%),
-          radial-gradient(ellipse at 85% 70%,#100a00,transparent 50%),
-          linear-gradient(170deg,#141000,#090909)`,
+        background: `radial-gradient(ellipse at 15% 0%, color-mix(in srgb, ${V.volt} 10%, transparent), transparent 55%),
+          linear-gradient(170deg, var(--ink-2), var(--ink))`,
       }} />
       <svg style={{ position: "absolute", inset: 0, opacity: 0.05 }} width="100%" height="100%" viewBox="0 0 430 240">
         {Array.from({ length: 16 }).map((_, i) => (
@@ -143,7 +142,7 @@ function Hero({ prog }: { prog: TrainingProgram }) {
 
       <div style={{ position: "relative", padding: "52px 20px 22px" }}>
         <div data-testid="text-hero-program-name" style={{
-          fontSize: 10, fontWeight: 700, color: "#383838",
+          fontSize: 10, fontWeight: 700, color: "var(--t3)",
           letterSpacing: 1.8, textTransform: "uppercase", marginBottom: 3,
         }}>
           {prog.program.name}
@@ -161,8 +160,8 @@ function Hero({ prog }: { prog: TrainingProgram }) {
         </div>
 
         <div style={{
-          display: "flex", background: "rgba(0,0,0,.45)", backdropFilter: "blur(8px)",
-          border: "1px solid #262626", borderRadius: 14, overflow: "hidden",
+          display: "flex", background: "var(--ink-2)",
+          border: "1px solid var(--seam)", borderRadius: 14, overflow: "hidden",
         }}>
           {[
             { val: `Wk ${prog.currentWeek}`, sub: "Current Week", color: V.volt, testid: "stat-current-week" },
@@ -172,7 +171,7 @@ function Hero({ prog }: { prog: TrainingProgram }) {
           ].map((s, i) => (
             <div key={i} data-testid={s.testid} style={{
               flex: 1, padding: "11px 4px", textAlign: "center",
-              borderRight: i < 3 ? "1px solid #262626" : "none",
+              borderRight: i < 3 ? "1px solid var(--seam)" : "none",
             }}>
               <div style={{ fontFamily: V.disp, fontSize: 18, color: s.color, lineHeight: 1 }}>{s.val}</div>
               <div style={{ fontSize: 7, fontWeight: 700, color: V.muted, textTransform: "uppercase", letterSpacing: 0.5, marginTop: 2 }}>{s.sub}</div>

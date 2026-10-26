@@ -358,7 +358,7 @@ function Hero({ onGetStarted }) {
             ['Composite recovery reading', '6-in-1'],
             ['Velocity-based loading', 'Per rep'],
             ['Authored, then approved', 'AI + Coach'],
-            ['Wearables & labs connected', '10+'],
+            ['Wearables connected', '7'],
           ].map(([l, v]) => (
             <div key={l}>
               <div style={{ fontFamily: FF.mono, fontSize: 22, color: C.t1, fontWeight: 500, letterSpacing: '-0.01em' }}>{v}</div>
@@ -380,7 +380,7 @@ function Hero({ onGetStarted }) {
 
 // ─── MARQUEE (integrations) ─────────────────────────────────────
 function Marquee() {
-  const items = ['WHOOP', 'OURA', 'GARMIN', 'POLAR H10', 'APPLE HEALTH', 'TINDEQ', 'DEXA', 'LEVELS CGM', 'FORCE DECKS', 'CATAPULT'];
+  const items = ['APPLE HEALTH', 'GARMIN', 'WHOOP', 'OURA', 'WITHINGS', 'STRAVA', 'FITBIT'];
   const row = [...items, ...items];
   return (
     <div style={{ background: C.bg, borderTop: `1px solid ${C.line2}`, borderBottom: `1px solid ${C.line2}`,
@@ -428,7 +428,7 @@ function AthleteBand() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {[
             { ic: 'cpu', t: 'AI-authored programming', d: 'The next session is composed from yesterday’s residue, this week’s volume, and a 12-week trajectory — then reviewed by your coach before it ships.' },
-            { ic: 'waveform', t: 'Velocity-based training', d: 'Concentric velocity captured per rep. Loads adapt mid-session against real power output, not a stale 1RM. Auto-deload when bar speed drops 8%.' },
+            { ic: 'waveform', t: 'Velocity-based training', d: 'Concentric velocity captured per rep. Loads adapt to how the bar is actually moving today, not a stale 1RM, and back off when speed falls away.' },
             { ic: 'pulse', t: 'Composite recovery', d: 'HRV, resting HR, sleep efficiency and skin-temp roll into one index — each with its own grade against your personal reference range.' },
             { ic: 'eye', t: 'Form analysis', d: 'Submit a 30-second clip. Aithōs flags bar path, tempo and joint angles; your coach annotates and returns a verdict.' },
           ].map((f, i, arr) => (
@@ -457,7 +457,7 @@ function CoachBand({ onGetStarted }) {
       <SecHead no="02 / Coach"
         label="Roster intelligence"
         title={<>Read the<br/>whole roster.</>}
-        intro="The Command Center reads your whole roster at a glance — recovery, adherence, flags — and surfaces the three athletes who need you today. Triage in five minutes. Bill in two clicks."/>
+        intro="The Command Center reads your whole roster at a glance — recovery, adherence, flags — and surfaces the three athletes who need you today. Triage in five minutes. Billing runs through Stripe."/>
       <CommandCenter onGetStarted={onGetStarted}/>
     </Section>
   );
@@ -483,7 +483,7 @@ function CommandCenter({ onGetStarted }) {
           <div style={{ display: 'flex', gap: 7 }}>
             {[C.t4, C.t4, C.t4].map((c, i) => <span key={i} style={{ width: 11, height: 11, borderRadius: 11, background: c }}/>)}
           </div>
-          <Mono color={C.t2} size={12}>Command Center — Apex Performance</Mono>
+          <Mono color={C.t2} size={12}>Command Center — example roster</Mono>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {[['21', 'primed', C.green], ['4', 'watch', C.amber], ['3', 'flagged', C.red]].map(([n, l, c]) => (
@@ -588,9 +588,9 @@ function Systems() {
           <Body size={13} max={260} style={{ marginTop: 12 }}>Every AI decision is editable by a human coach. The diff is signed, dated, and permanent.</Body>
           <Mono color={C.green} size={10} style={{ marginTop: 'auto', letterSpacing: '0.16em' }}>↳ APPROVED 06:42 · BLK 4</Mono>
         </Bento>
-        <Bento span={2} rows={1} kicker="System 05" title="Lab integrations">
+        <Bento span={2} rows={1} kicker="System 05" title="Wearable integrations">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
-            {['WHOOP', 'OURA', 'GARMIN', 'POLAR', 'DEXA', 'LEVELS'].map(t => (
+            {['APPLE HEALTH', 'GARMIN', 'WHOOP', 'OURA', 'WITHINGS', 'STRAVA', 'FITBIT'].map(t => (
               <span key={t} style={{ fontFamily: FF.mono, fontSize: 10, color: C.t2, letterSpacing: '0.12em',
                 padding: '5px 9px', border: `1px solid ${C.line}`, borderRadius: 3 }}>{t}</span>
             ))}
@@ -665,25 +665,25 @@ function Evidence() {
 // ─── PRICING ────────────────────────────────────────────────────
 function Pricing({ onGetStarted }) {
   const tiers = [
-    { k: 'Athlete', name: 'The Reading', price: '$39', per: '/ month', sub: 'For the autonomous athlete. Daily reading, AI programming, full performance archive.',
-      f: ['AI-authored programming · weekly', 'Composite recovery + velocity', 'Wearable + DEXA + CGM integrations', 'Performance archive · CSV/JSON'], cta: 'Initiate trial' },
-    { k: 'Practice', name: 'The Command Center', price: '$24', per: '/ athlete · mo', feat: true,
-      sub: 'For coaching practices and clinics. Audit-trail and Stripe billing on by default.',
-      f: ['Everything in The Reading, per athlete', 'Roster triage + outlier flagging', 'Audit trail · HIPAA-compatible', 'Stripe-backed billing', 'White-glove migration', 'Priority support · 4h'], cta: 'Request demo' },
-    { k: 'Institution', name: 'Federation', price: 'Custom', per: '', sub: 'For federations, leagues and research practices with bespoke needs.',
-      f: ['Multi-practice tenancy + SSO', 'Private model deployment', 'On-prem telemetry residency', 'Co-designed research protocols'], cta: 'Talk to founders' },
+    { k: 'Athlete', name: 'The Reading', price: '$7.99', per: 'from / month', sub: 'For the self-coached athlete. Start free; Starter, Pro and Elite add AI programming, deeper recovery and video form checks.',
+      f: ['Free plan to start', 'AI-authored programming', 'Composite recovery from your wearable', 'Form checks on every plan', 'Elite $29.99/mo · Lifetime $249'], cta: 'Start free' },
+    { k: 'Coach', name: 'The Command Center', price: '$39', per: 'from / month', feat: true,
+      sub: 'For coaches and small practices. Solo $39, Studio $99, Pro $249, Agency $599.',
+      f: ['Roster triage and flags', 'AI-drafted plans you approve', 'Messaging, check-ins, scheduling', 'Client billing through Stripe', 'Signed revision history'], cta: 'Start coaching' },
+    { k: 'Your brand', name: 'White label', price: '$249', per: 'from / month', sub: 'On Pro and Agency: your own app name, colors and domain, sold at prices you set.',
+      f: ['Your name, logo and colors', 'Your subdomain or domain', 'Pick which features clients see', 'You set prices, paid to you via Stripe'], cta: 'See coach plans' },
   ];
   return (
     <Section id="pricing" pad="150px 0">
       <SecHead no="05 / Pricing" label="The terms"
         title={<>Two ways to read<br/>a body.</>}
-        intro="Per-athlete for individuals. Per-seat for practices, with the audit trail turned on. Annual contracts reduce 12%."/>
+        intro="Start free as an athlete. Coaches pay a flat monthly plan, not per athlete. Annual billing saves 17% or more."/>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 20, alignItems: 'stretch' }}>
         {tiers.map(t => (
           <div key={t.k} style={{ background: t.feat ? C.surf2 : C.surf, border: `1px solid ${t.feat ? C.hair : C.line}`,
             borderRadius: 6, padding: 36, display: 'flex', flexDirection: 'column', position: 'relative' }}>
             {t.feat && <div style={{ position: 'absolute', top: 0, right: 0, padding: '6px 12px', background: C.t1, color: C.bg,
-              fontFamily: FF.mono, fontSize: 9.5, letterSpacing: '0.16em', textTransform: 'uppercase', fontWeight: 600, borderRadius: '0 6px 0 6px', whiteSpace: 'nowrap' }}>Most adopted</div>}
+              fontFamily: FF.mono, fontSize: 9.5, letterSpacing: '0.16em', textTransform: 'uppercase', fontWeight: 600, borderRadius: '0 6px 0 6px', whiteSpace: 'nowrap' }}>For coaches</div>}
             <Kicker color={C.t3}>{t.k}</Kicker>
             <div style={{ fontFamily: FF.sans, fontSize: 28, fontWeight: 700, color: C.t1, marginTop: 14, letterSpacing: '-0.01em' }}>{t.name}</div>
             <Body size={14} max={320} style={{ marginTop: 12, minHeight: 64 }}>{t.sub}</Body>
@@ -714,10 +714,10 @@ function FAQ() {
   const [open, setOpen] = useState(0);
   const items = [
     { q: 'How is the recovery score computed?', a: 'A weighted composite of six vitals — HRV (rMSSD), resting heart rate, sleep efficiency, skin-temperature delta, 7-day strain, and an optional check-in. Weights personalize to your reference range, not population norms.' },
-    { q: 'Which wearables and labs do you support?', a: 'Whoop, Oura, Apple Health, Polar H10, Garmin, Tindeq Progressor, and CGM via Levels out of the box. DEXA, blood panels and InBody import as PDF or CSV.' },
-    { q: 'Can coaches keep authoring blocks their own way?', a: 'Yes. The block editor imports from TrainHeroic and TrueCoach, plus a flat Google Sheet. The AI personalizes per athlete; the structure stays yours.' },
-    { q: 'Is there an audit trail for insurance and compliance?', a: 'Every revision, sign-off and outcome is timestamped and signed. Export is HIPAA-compatible PDF or JSON. Practices have used it for negotiated reimbursement.' },
-    { q: 'What does migration look like?', a: 'A dedicated engineer pulls athletes off TrainHeroic / TrueCoach / Bridge, archives history, and onboards them in one billing cycle. Median migration: 7 days.' },
+    { q: 'Which wearables and labs do you support?', a: 'Apple Health, Garmin, WHOOP, Oura, Withings, Strava and Fitbit. Body-composition scans and lab results can be logged by hand.' },
+    { q: 'Can coaches keep authoring blocks their own way?', a: 'Yes. Build blocks yourself, start from a template, or let the AI draft one for you to edit. The AI personalizes per athlete; the structure stays yours.' },
+    { q: 'Is there a record of every change?', a: 'Yes. Every plan revision and coach sign-off is timestamped with who made it, and athletes can export their own data at any time.' },
+    { q: 'Can I bring my clients from another app?', a: 'Yes. Import your client list from a spreadsheet and invite them by email; they keep one login and you keep their history going forward.' },
   ];
   return (
     <Section pad="140px 0" bg={C.bg2}>
@@ -744,7 +744,7 @@ function FAQ() {
 }
 
 // ─── FINAL CTA ──────────────────────────────────────────────────
-function FinalCTA({ onGetStarted }) {
+function FinalCTA({ onGetStarted, onCoach }) {
   return (
     <section style={{ position: 'relative', minHeight: 620, display: 'flex', alignItems: 'center', overflow: 'hidden', borderTop: `1px solid ${C.line}` }}>
       <div style={{ position: 'absolute', inset: 0 }}>
@@ -753,14 +753,14 @@ function FinalCTA({ onGetStarted }) {
           grad="linear-gradient(180deg, rgba(6,6,10,0.86) 0%, rgba(6,6,10,0.6) 45%, rgba(6,6,10,0.94) 100%)"/>
       </div>
       <div style={{ position: 'relative', maxWidth: 1280, margin: '0 auto', padding: '0 48px', width: '100%', textAlign: 'center' }}>
-        <Kicker color={C.t2} style={{ textAlign: 'center' }}>The next cohort opens June 3</Kicker>
+        <Kicker color={C.t2} style={{ textAlign: 'center' }}>Free to start · no card required</Kicker>
         <Display size="clamp(40px, 7vw, 88px)" lh={0.94} style={{ marginTop: 26 }}>Train smarter.<br/>Coach sharper.</Display>
         <Body size={19} max={520} style={{ margin: '30px auto 0', textAlign: 'center' }}>
-          14-day trial for athletes. White-glove migration for practices. Either side, you'll be reading by Friday.
+          Athletes start free. Coaches can import their roster and be running by the end of the week.
         </Body>
-        <div style={{ display: 'flex', gap: 14, justifyContent: 'center', marginTop: 44 }}>
+        <div className="al-cta-row" style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', marginTop: 44 }}>
           <Button variant="solid" size="lg" icon="arrow" onClick={onGetStarted}>Get Started</Button>
-          <Button variant="ghost" size="lg" icon={null} onClick={onGetStarted}>Book a demo</Button>
+          <Button variant="ghost" size="lg" icon={null} onClick={onCoach}>I'm a coach</Button>
         </div>
       </div>
     </section>
@@ -781,12 +781,10 @@ const FOOTER_COLS: [string, [string, string][]][] = [
     ['Migration', '/coach/migration'], ['Billing', '/coach/billing'], ['Pricing', '#pricing'],
   ]],
   ['Company', [
-    ['About', '#platform'], ['Evidence', '#evidence'], ['Research', '#evidence'],
-    ['Careers', '#coaches'], ['Press', '#evidence'],
+    ['About', '#platform'], ['Evidence', '#evidence'], ['Plans', '/pricing'],
   ]],
   ['Legal', [
-    ['Privacy', '/privacy'], ['Terms', '/terms'], ['HIPAA', '/privacy'],
-    ['Security', '/privacy'], ['Status', '#platform'],
+    ['Privacy', '/privacy'], ['Terms', '/terms'],
   ]],
 ];
 
@@ -822,7 +820,7 @@ function Footer() {
         <div style={{ marginTop: 72, paddingTop: 28, borderTop: `1px solid ${C.line}`,
           display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
           <Mono color={C.t4} size={11}>© 2026 Aithōs Performance Systems Inc.</Mono>
-          <Mono color={C.t4} size={11}>HIPAA-ready · SOC 2 Type II (under audit)</Mono>
+          <Mono color={C.t4} size={11}>Not a medical device · not medical advice</Mono>
         </div>
       </div>
     </footer>
@@ -846,7 +844,7 @@ function AithosDarkLanding() {
       <Evidence/>
       <Pricing onGetStarted={onGetStarted}/>
       <FAQ/>
-      <FinalCTA onGetStarted={onGetStarted}/>
+      <FinalCTA onGetStarted={onGetStarted} onCoach={() => navigate('/login-choice?role=coach')}/>
       <Footer/>
     </div>
   );
@@ -856,6 +854,7 @@ function AithosDarkLanding() {
 // inline styles below the given breakpoints (inline styles need !important
 // to lose to a stylesheet). Desktop pixels are untouched.
 const AITHOS_LANDING_RESPONSIVE_CSS = `
+.aithos-landing { overflow-x: clip; }
 @media (max-width: 900px) {
   .aithos-landing [style*="grid-template-columns"] { grid-template-columns: 1fr !important; grid-auto-rows: auto !important; }
   .aithos-landing [style*="px 48px"] { padding-left: 20px !important; padding-right: 20px !important; }

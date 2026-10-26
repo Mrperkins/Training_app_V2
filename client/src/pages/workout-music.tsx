@@ -10,14 +10,8 @@ import { useState, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Slider } from "@/components/ui/slider";
 import {
   Music,
-  Play,
-  Pause,
-  SkipForward,
-  SkipBack,
-  Volume2,
   Headphones,
   Radio,
   Zap,
@@ -113,31 +107,6 @@ const exerciseRecommendations = [
   },
 ];
 
-function EqualizerBars({ isPlaying }: { isPlaying: boolean }) {
-  return (
-    <div className="flex items-end gap-0.5 h-5" data-testid="equalizer-bars">
-      <style>{`
-        @keyframes eq-bar {
-          0%, 100% { height: 20%; }
-          50% { height: 100%; }
-        }
-      `}</style>
-      {[0, 1, 2, 3, 4].map((i) => (
-        <div
-          key={i}
-          className="w-1 rounded-full bg-primary"
-          style={{
-            height: isPlaying ? undefined : "20%",
-            animation: isPlaying
-              ? `eq-bar 0.${4 + i * 2}s ease-in-out infinite ${i * 0.1}s`
-              : "none",
-            minHeight: "4px",
-          }}
-        />
-      ))}
-    </div>
-  );
-}
 
 export default function WorkoutMusic() {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string>(() => {
@@ -150,8 +119,6 @@ export default function WorkoutMusic() {
     } catch {}
     return "power";
   });
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [volume, setVolume] = useState([70]);
 
   const selectedPlaylist =
     playlists.find((p) => p.id === selectedPlaylistId) || playlists[2];
@@ -170,24 +137,6 @@ export default function WorkoutMusic() {
 
   const handleSelectPlaylist = (id: string) => {
     setSelectedPlaylistId(id);
-    setIsPlaying(true);
-  };
-
-  const handleSkipForward = () => {
-    const currentIndex = playlists.findIndex(
-      (p) => p.id === selectedPlaylistId,
-    );
-    const nextIndex = (currentIndex + 1) % playlists.length;
-    setSelectedPlaylistId(playlists[nextIndex].id);
-  };
-
-  const handleSkipBack = () => {
-    const currentIndex = playlists.findIndex(
-      (p) => p.id === selectedPlaylistId,
-    );
-    const prevIndex =
-      (currentIndex - 1 + playlists.length) % playlists.length;
-    setSelectedPlaylistId(playlists[prevIndex].id);
   };
 
   const openSpotify = (playlist: Playlist) => {
@@ -243,7 +192,7 @@ export default function WorkoutMusic() {
         ))}
       </div>
 
-      <Card data-testid="card-now-playing">
+      <Card data-testid="card-selected-playlist">
         <CardContent className="p-4 space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-3">
@@ -253,60 +202,26 @@ export default function WorkoutMusic() {
                 <Music className={`h-5 w-5 ${selectedPlaylist.iconColor}`} />
               </div>
               <div>
-                <p className="text-sm font-bold" data-testid="text-now-playing-name">
+                <p className="text-sm font-bold" data-testid="text-selected-playlist-name">
                   {selectedPlaylist.name}
                 </p>
-                <p className="text-xs text-muted-foreground" data-testid="text-now-playing-bpm">
+                <p className="text-xs text-muted-foreground" data-testid="text-selected-playlist-bpm">
                   {selectedPlaylist.bpmRange}
                 </p>
               </div>
             </div>
-            <EqualizerBars isPlaying={isPlaying} />
           </div>
 
-          <div className="flex items-center justify-center gap-3">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleSkipBack}
-              data-testid="button-skip-back"
-            >
-              <SkipBack className="h-4 w-4" />
+          <p className="text-xs text-muted-foreground">
+            Opens a matching search in your music app. Playback stays there; this page just helps you pick the tempo.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Button onClick={() => openSpotify(selectedPlaylist)} data-testid="button-open-spotify-selected">
+              Open in Spotify
             </Button>
-            <Button
-              size="icon"
-              onClick={() => setIsPlaying(!isPlaying)}
-              data-testid="button-play-pause"
-            >
-              {isPlaying ? (
-                <Pause className="h-4 w-4" />
-              ) : (
-                <Play className="h-4 w-4" />
-              )}
+            <Button variant="outline" onClick={() => openAppleMusic(selectedPlaylist)} data-testid="button-open-apple-selected">
+              Open in Apple Music
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleSkipForward}
-              data-testid="button-skip-forward"
-            >
-              <SkipForward className="h-4 w-4" />
-            </Button>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Volume2 className="h-4 w-4 text-muted-foreground shrink-0" />
-            <Slider
-              value={volume}
-              onValueChange={setVolume}
-              max={100}
-              step={1}
-              className="flex-1"
-              data-testid="slider-volume"
-            />
-            <span className="text-xs text-muted-foreground tabular-nums w-7 text-right" data-testid="text-volume-value">
-              {volume[0]}
-            </span>
           </div>
         </CardContent>
       </Card>

@@ -153,7 +153,7 @@ function PhonePreview({ name, logo, color, skin, features, mode }: {
 // ── Page ────────────────────────────────────────────────────────────────────
 export default function CoachWhiteLabel() {
   const { toast } = useToast();
-  const { data, isLoading } = useQuery<Payload>({ queryKey: KEY });
+  const { data, isLoading, error, refetch } = useQuery<Payload>({ queryKey: KEY, retry: 1 });
   const { data: subscribers } = useQuery<Subscriber[]>({ queryKey: ["/api/coach/app/subscribers"], enabled: !!data?.app });
 
   const [form, setForm] = useState({
@@ -218,7 +218,21 @@ export default function CoachWhiteLabel() {
   const eligible = !!data?.eligible;
   const lock = !eligible;
 
-  if (isLoading || !data) return <div style={{ padding: 24, color: C.t3 }}>Loading…</div>;
+  if (isLoading) return <div style={{ padding: 24, color: C.t3 }}>Loading…</div>;
+  if (error || !data) {
+    return (
+      <div style={{ padding: 24, maxWidth: 520 }} data-testid="state-white-label-error">
+        <div style={{ fontSize: 18, fontWeight: 600, color: C.t1 }}>Your app settings didn't load</div>
+        <div style={{ fontSize: 14, color: C.t2, lineHeight: 1.55, marginTop: 8 }}>
+          {(error as Error | null)?.message?.replace(/^\d+:\s*/, "") || "Something went wrong."} Finish coach setup first if you haven't, then try again.
+        </div>
+        <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
+          <button onClick={() => refetch()} style={{ padding: "10px 16px", borderRadius: 10, border: "none", background: C.volt, color: "var(--on-volt)", fontWeight: 600, cursor: "pointer" }}>Try again</button>
+          <a href="/coach/onboarding" style={{ padding: "10px 16px", borderRadius: 10, border: `1px solid ${C.seam}`, color: C.t1, textDecoration: "none" }}>Coach setup</a>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen" style={{ background: C.ink, color: C.t1, fontFamily: "var(--font-sans)" }} data-testid="page-coach-white-label">

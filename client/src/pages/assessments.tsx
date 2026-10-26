@@ -25,6 +25,7 @@ import { VoiceSettingsSheet } from "@/components/voice-settings-sheet";
 import { VoiceCoachIntro } from "@/components/voice-coach-intro";
 import { Button } from "@/components/ui/button";
 import { Settings as SettingsIcon } from "lucide-react";
+import { asDate } from "@/lib/dates";
 
 
 type AssessmentType = "parq_plus" | "nasm_opt" | "fms" | "y_balance" | "rom" | "adaptive";
@@ -340,7 +341,7 @@ function StatusBadge({ status }: { status: CardStatus }) {
 
 function formatRelative(iso: string | null | undefined): string {
   if (!iso) return "";
-  const t = new Date(iso).getTime();
+  const t = asDate(iso).getTime();
   if (!Number.isFinite(t)) return "";
   const diff = Date.now() - t;
   const day = 86_400_000;
@@ -348,7 +349,7 @@ function formatRelative(iso: string | null | undefined): string {
   if (diff < 2 * day) return "yesterday";
   if (diff < 7 * day) return `${Math.round(diff / day)}d ago`;
   if (diff < 30 * day) return `${Math.round(diff / (7 * day))}w ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return asDate(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 
@@ -631,7 +632,7 @@ function nasmCountFrom(r: NasmResult | undefined): number {
 
 function formatHistoryDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const d = asDate(iso);
   if (!Number.isFinite(d.getTime())) return "—";
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" });
 }

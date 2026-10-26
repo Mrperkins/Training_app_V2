@@ -11,6 +11,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import confetti from "canvas-confetti";
+import { useCapabilities } from "@/lib/capabilities";
 import {
   CHAT_PILL_OFFSET_BOTTOM_CSS,
   CHAT_PILL_CLEARANCE_CSS,
@@ -1123,7 +1124,11 @@ export default function Workout() {
     enabled: !!programId,
   });
 
-  const todayWorkout = (() => {
+  // Once the athlete taps Finish, the program advances server-side and the
+  // "current" workout becomes the next session. The summary must keep
+  // describing the session that was just done, so freeze it at finish.
+  const finishedWorkoutRef = useRef<ProgramWorkout | undefined>(undefined);
+  const liveTodayWorkout = (() => {
     if (!workouts) return undefined;
     // Resume override: if the athlete chose to resume a conflicting log,
     // use the workout that log belongs to so the rendered template
@@ -1141,6 +1146,7 @@ export default function Workout() {
     }
     return workouts.find(w => w.weekNumber === templateWeek && w.dayNumber === currentDay);
   })();
+  const todayWorkout = finishedWorkoutRef.current ?? liveTodayWorkout;
 
   const { data: programExercises } = useQuery<ProgramExerciseWithCircadian[]>({
     queryKey: ["/api/program-workouts", todayWorkout?.id, "exercises"],
@@ -1684,6 +1690,7 @@ export default function Workout() {
 
   const finishWorkoutMutation = useMutation({
     mutationFn: async () => {
+      finishedWorkoutRef.current = todayWorkout;
       const duration = Math.round((Date.now() - startTime) / 60000);
       const notesArray = Object.entries(exerciseNotes)
         .filter(([, note]) => note.trim())
@@ -1717,7 +1724,8 @@ export default function Workout() {
       const reduceMotion = typeof window !== "undefined"
         && typeof window.matchMedia === "function"
         && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reduceMotion) {
+      // No confetti for a session the athlete cut short.
+      if (reduceMotion || endedEarlyRef.current) {
         setShowShareCard(true);
       } else {
         setShowConfetti(true);
@@ -1740,7 +1748,9 @@ export default function Workout() {
           }
         })
         .catch(() => {});
-      toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
+      toast(endedEarlyRef.current
+        ? { title: "Session saved", description: "Everything you logged is kept." }
+        : { title: "Workout complete", description: "Great session." });
     },
     onError: () => {
       setShowShareCard(true);
@@ -4690,12 +4700,20 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
             </p>
           </div>
           <div style={{ textAlign: "right", flexShrink: 0 }}>
-            <span style={{ color: C.sapphire, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-              {Math.round(weightUnit === "kg" ? ex.volume / 2.20462262185 : ex.volume).toLocaleString()} {weightUnit}
-            </span>
-            <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
-              {ex.bestWeight > 0 ? `best: ${weightUnit === "kg" ? (ex.bestWeight / 2.20462262185).toFixed(1) : ex.bestWeight} ${weightUnit} × ${ex.bestReps}` : "bodyweight"}
-            </p>
+            {ex.setsCompleted === 0 ? (
+              <span style={{ color: C.t4, fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }} data-testid={`text-skipped-${ex.exerciseId}`}>
+                Skipped
+              </span>
+            ) : (
+              <>
+                <span style={{ color: C.sapphire, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                  {ex.volume > 0 ? `${Math.round(weightUnit === "kg" ? ex.volume / 2.20462262185 : ex.volume).toLocaleString()} ${weightUnit}` : `${ex.bestReps} reps`}
+                </span>
+                <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
+                  {ex.bestWeight > 0 ? `best: ${weightUnit === "kg" ? (ex.bestWeight / 2.20462262185).toFixed(1) : ex.bestWeight} ${weightUnit} × ${ex.bestReps}` : "bodyweight"}
+                </p>
+              </>
+            )}
             {ex.previousBestWeight != null && ex.previousBestWeight > 0 && (
               <p style={{ color: C.t5, fontSize: 9, marginTop: 1 }} data-testid={`text-prev-best-${ex.exerciseId}`}>
                 prev best: {weightUnit === "kg" ? (ex.previousBestWeight / 2.20462262185).toFixed(1) : ex.previousBestWeight} {weightUnit} × {ex.previousBestReps ?? 0}
@@ -4759,6 +4777,7 @@ function ComprehensiveWorkoutSummary(props: {
   onDone: () => void;
   toast: ReturnType<typeof useToast>["toast"];
 }) {
+  const caps = useCapabilities();
   const { workoutLogId, endedEarly, sessionStats, durationMin, totalVolume, totalReps, showConfetti, onDone, toast } = props;
   const { weightUnit } = useUnits();
   const volDisplay = (lb: number) => Math.round(weightUnit === "kg" ? lb / 2.20462262185 : lb).toLocaleString();
@@ -5115,9 +5134,11 @@ function ComprehensiveWorkoutSummary(props: {
                 data-testid="button-submit-feedback"
               >
                 {submitMutation.isPending ? (
-                  <><Dots /><span style={{ marginLeft: 6 }}>Getting insights…</span></>
-                ) : (
+                  <><Dots /><span style={{ marginLeft: 6 }}>{caps.ai ? "Getting insights…" : "Saving…"}</span></>
+                ) : caps.ai ? (
                   <><Ic n="cpu" sz={16} sx={{ marginRight: 6 }} />Submit & Get AI Insights</>
+                ) : (
+                  <>Submit</>
                 )}
               </Button>
               {feedbackScore === null && (

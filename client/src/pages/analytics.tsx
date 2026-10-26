@@ -20,6 +20,7 @@ import { C, tint } from "@/lib/volt";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUnits } from "@/hooks/use-units";
 import { lbToKg } from "@/lib/units";
+import { asDate } from "@/lib/dates";
 
 // ─── Local design tokens — map mockup palette onto Aithōs system ────────
 const D = {
@@ -1016,7 +1017,7 @@ export default function Analytics() {
     const priStart = now.getTime() - ms(days * 2);
     const inRange = (iso: string | null, lo: number, hi: number) => {
       if (!iso) return false;
-      const t = new Date(iso).getTime();
+      const t = asDate(iso).getTime();
       return t >= lo && t < hi;
     };
     // Sessions: count actual completed workouts in each window.
@@ -1036,7 +1037,7 @@ export default function Analytics() {
       let best = 0;
       for (const c of allCurves) {
         for (const p of c.dataPoints) {
-          const t = new Date(p.date).getTime();
+          const t = asDate(p.date).getTime();
           if (t >= lo && t < hi && p.e1rm > best) best = p.e1rm;
         }
       }

@@ -16,6 +16,7 @@ import { CoachEmptyState } from "@/components/coach-empty-state";
 import { CoachDataNotice } from "@/components/coach-data-notice";
 import { Briefcase, Users, UserPlus, Copy, ChevronRight, Dumbbell, Clock, Activity, CheckCircle2, Link2, User as UserIcon } from "lucide-react";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
+import { asDate } from "@/lib/dates";
 
 interface EnrichedClient {
   id: number;
@@ -51,7 +52,7 @@ type ClientStatus = "elite" | "active" | "at-risk";
 
 function daysSince(date: string | null): number {
   if (!date) return Infinity;
-  return Math.floor((Date.now() - new Date(date).getTime()) / 86400000);
+  return Math.floor((Date.now() - asDate(date).getTime()) / 86400000);
 }
 
 function timeAgo(date: string | null): string {
@@ -200,10 +201,9 @@ export default function CoachDashboard() {
             <Ic n="cpu" sz={18} col={C.volt} />
             <h1
               data-testid="text-coach-title"
-              className="truncate"
-              style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 24, color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase" }}
+              style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: "clamp(18px, 5.4vw, 24px)", color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase", lineHeight: 1.05, overflowWrap: "anywhere" }}
             >
-              {coachProfile?.businessName || "Coach Dashboard"}
+              {coachProfile?.businessName || "Roster"}
             </h1>
           </div>
           <button

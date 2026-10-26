@@ -6,6 +6,7 @@
 // an `aithos:ai-limit` event, and one global sheet (components/ai-usage.tsx)
 // explains it and offers credit packs. Screens just see a failed request.
 import type { AiLimitBody } from "@shared/ai-metering";
+import { asDate } from "@/lib/dates";
 
 export const AI_LIMIT_EVENT = "aithos:ai-limit";
 export const OPEN_CREDITS_EVENT = "aithos:open-credits";
@@ -51,7 +52,7 @@ export async function buyCredits(packId: string): Promise<{ ok: boolean; message
 
 export function formatResetTime(iso: string | null | undefined): string {
   if (!iso) return "";
-  const d = new Date(iso);
+  const d = asDate(iso);
   const sameDay = d.toDateString() === new Date().toDateString();
   return sameDay
     ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })

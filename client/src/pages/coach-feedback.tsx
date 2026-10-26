@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Link, useParams } from "wouter";
 import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 import type { VideoAudit } from "@shared/schema";
+import { asDate } from "@/lib/dates";
 
 interface ReportShape {
   tempo?: string;
@@ -23,7 +24,7 @@ interface ReportShape {
 
 function timeAgo(iso: string | Date | null): string {
   if (!iso) return "";
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = Date.now() - asDate(iso).getTime();
   const m = Math.floor(ms / 60000);
   if (m < 1) return "just now";
   if (m < 60) return `${m} min ago`;
@@ -143,7 +144,7 @@ function FeedbackList() {
             </div>
             <p style={{ color: C.t2, fontSize: 13, fontWeight: 600, marginBottom: 6 }}>No feedback yet</p>
             <p style={{ color: C.t4, fontSize: 12, marginBottom: 16 }}>
-              Submit a lift video and your coach will review it within minutes.
+              Submit a lift video and your coach will review it, usually within a day or two.
             </p>
             <Link href="/form-audit">
               <button style={voltBtnStyle}>

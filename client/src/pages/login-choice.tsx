@@ -203,7 +203,7 @@ function AuthForm({
   // A coach's app signs up their athletes only.
   const { tenant } = useTenant();
 
-  const [intent, setIntent] = useState<Intent>("athlete");
+  const [intent, setIntent] = useState<Intent>(() => new URLSearchParams(window.location.search).get("role") === "coach" ? "coach" : "athlete");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -431,7 +431,7 @@ export default function LoginChoice() {
   const params = new URLSearchParams(window.location.search);
   const pickRole = params.get("pick") === "role";
 
-  const [mode, setMode] = useState<Mode>("choose");
+  const [mode, setMode] = useState<Mode>(params.get("role") === "coach" ? "register" : "choose");
 
   if (pickRole) {
     return (

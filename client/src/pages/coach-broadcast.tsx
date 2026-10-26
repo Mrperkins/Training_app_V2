@@ -16,6 +16,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, Sparkles, Megaphone, Users, Eye, MessageCircle } from "lucide-react";
 import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
 import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
+import { asDate } from "@/lib/dates";
 
 type Audience = "all" | "active" | "atrisk" | "pathway" | "manual";
 
@@ -38,7 +39,7 @@ interface ClientRow {
 
 function timeAgo(date: string | null): string {
   if (!date) return "—";
-  const d = new Date(date);
+  const d = asDate(date);
   return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 

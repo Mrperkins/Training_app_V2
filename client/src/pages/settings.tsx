@@ -3,7 +3,7 @@
 // existing Stripe portal endpoint. The UI deliberately uses the standard
 // shadcn primitives (Card / Button / Input / Switch) so it inherits the
 // Aithōs dark-only theme tokens without any per-page color work.
-import { SKINS } from "@/lib/skins";
+import { SKINS, resolveSkinId } from "@/lib/skins";
 import { AiUsagePanel } from "@/components/ai-usage";
 import { useTenant, PoweredBy } from "@/lib/tenant";
 import { TenantPlans } from "@/components/tenant-plans";
@@ -36,6 +36,7 @@ import {
   Download, LogOut, Trash2, Loader2, ArrowLeft, ExternalLink,
   Sparkles as SparklesIcon,
 } from "lucide-react";
+import { asDate } from "@/lib/dates";
 
 const NOTIFICATION_ROWS: Array<{ key: NotificationPrefKey; label: string; hint: string }> = [
   { key: "notifTraining",      label: "Training",        hint: "Session reminders, deload alerts" },
@@ -131,7 +132,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
         </div>
         {!tenantSkinLocked && <div>
           <Label>Style</Label>
-          <Select value={(prefs as any).skinPreference ?? "atlas"} onValueChange={(v) => mutation.mutate({ skinPreference: v } as any)}>
+          <Select value={resolveSkinId((prefs as any).skinPreference)} onValueChange={(v) => mutation.mutate({ skinPreference: v } as any)}>
             <SelectTrigger data-testid="select-skin"><SelectValue /></SelectTrigger>
             <SelectContent>
               {SKINS.map((sk) => <SelectItem key={sk.id} value={sk.id}>{sk.label}</SelectItem>)}
@@ -234,7 +235,7 @@ function ConnectionsSection() {
   const providers = data?.providers ?? [];
   const fmtSync = (iso: string | null) => {
     if (!iso) return "never synced";
-    const d = new Date(iso);
+    const d = asDate(iso);
     const mins = Math.round((Date.now() - d.getTime()) / 60000);
     if (mins < 1) return "synced just now";
     if (mins < 60) return `synced ${mins}m ago`;

@@ -47,7 +47,11 @@ export const queryClient = new QueryClient({
       queryFn: getQueryFn({ on401: "throw" }),
       refetchInterval: false,
       refetchOnWindowFocus: false,
-      staleTime: Infinity,
+      // Data written by someone else (a client joining a coach, a coach
+      // editing a plan) never shows up under staleTime: Infinity. Thirty
+      // seconds keeps navigation instant while letting screens refresh when
+      // they're opened again.
+      staleTime: 30_000,
       retry: false,
     },
     mutations: {

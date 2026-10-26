@@ -980,9 +980,10 @@ function OverviewTab({
                 ? (g.current != null && g.current === g.goal ? 1 : 0)
                 : Math.max(0, Math.min(1, moved / totalDistance));
               // Goal reached when current is on the goal-side of start.
-              const onTrack = g.current != null && g.start != null
+              // No measurements yet → no verdict (it used to say "On Track").
+              const onTrack: boolean | null = g.current != null && g.start != null
                 ? (g.invert ? g.current <= g.start : g.current >= g.start)
-                : true;
+                : null;
               return (
                 <div key={g.id} data-testid={`goal-row-${g.id}`}>
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
@@ -990,9 +991,9 @@ function OverviewTab({
                     <span style={{
                       fontSize: 8, fontWeight: 700, padding: "2px 7px", borderRadius: 20,
                       textTransform: "uppercase", letterSpacing: 0.8,
-                      color: onTrack ? C.emerald : C.amber,
-                      background: tint(onTrack ? C.emerald : C.amber, 12),
-                    }}>{onTrack ? "On Track" : "Behind"}</span>
+                      color: onTrack == null ? C.t3 : onTrack ? C.emerald : C.amber,
+                      background: tint(onTrack == null ? C.t3 : onTrack ? C.emerald : C.amber, 12),
+                    }}>{onTrack == null ? "No data yet" : onTrack ? "On Track" : "Behind"}</span>
                   </div>
                   <div style={{
                     display: "flex", justifyContent: "space-between",

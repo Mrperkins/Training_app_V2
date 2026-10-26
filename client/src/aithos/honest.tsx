@@ -10,9 +10,12 @@ import { useTenant } from "@/lib/tenant";
 import { brandAccents } from "@shared/white-label";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Icon } from "./runtime";
 import { useAithosData } from "./data";
+import { asDate } from "@/lib/dates";
+import { useCapabilities, AI_ONLY_PATHS } from "@/lib/capabilities";
 
 const KitCtx = createContext(null);
 const useKit = () => useContext(KitCtx);
@@ -91,7 +94,8 @@ function noProgramCopy(tenant, canBuild, where) {
 
 function useVisibleActions(actions) {
   const { isEnabled } = useTenant();
-  return actions.filter((a) => !a.to || isEnabled(a.to));
+  const caps = useCapabilities();
+  return actions.filter((a) => !a.to || (isEnabled(a.to) && (caps.ai || !AI_ONLY_PATHS.includes(a.to))));
 }
 
 function Empty({ title, body, actions: allActions = [], testId }) {
@@ -106,6 +110,44 @@ function Empty({ title, body, actions: allActions = [], testId }) {
           {actions.map((a, i) => <Btn key={a.label} primary={i === 0} onClick={a.onClick}>{a.label}</Btn>)}
         </div>
       )}
+    </Panel>
+  );
+}
+
+// Onboarding picks a program for the athlete (user_profiles.recommended_program_id)
+// but never started it, so Today opened on "No program running". Offer it
+// as a one-tap start; fall back to the generic empty state otherwise.
+function NoProgram({ testId, body, go }) {
+  const { T } = useKit();
+  const { data: profile } = useQuery<any>({ queryKey: ["/api/profile"] });
+  const { data: programs } = useQuery<any[]>({ queryKey: ["/api/programs"] });
+  const rec = profile?.recommendedProgramId ? programs?.find((p) => p.id === profile.recommendedProgramId) : null;
+  const start = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/user-programs", { programId: rec.id, currentWeek: 1, currentDay: 1, isActive: true })).json(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user-programs"] });
+    },
+  });
+  if (!rec) {
+    return <Empty testId={testId} title="No program running" body={body}
+      actions={[{ label: "Build with AI", to: "/ai-program", onClick: () => go("/ai-program") }, { label: "Browse programs", to: "/programs", onClick: () => go("/programs") }]} />;
+  }
+  const meta = [rec.daysPerWeek ? `${rec.daysPerWeek} days a week` : null, rec.totalWeeks ? `${rec.totalWeeks} weeks` : null].filter(Boolean).join(" · ");
+  return (
+    <Panel testId={`${testId}-recommended`}>
+      <Label>Recommended for you</Label>
+      <div style={{ color: T.t1, fontSize: 20, fontWeight: 500, marginTop: 6 }}>{rec.name}</div>
+      {meta && <Body size={12} style={{ marginTop: 4 }}>{meta}</Body>}
+      <Body style={{ marginTop: 8 }}>Picked from your answers during setup. Start it now and your first session is ready today.</Body>
+      {start.isError && <Body size={12} style={{ marginTop: 8, color: T.t2 }}>Couldn't start it. Try again.</Body>}
+      <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+        <Btn primary style={{ flex: 1 }} disabled={start.isPending} onClick={() => start.mutate()} testId="button-start-recommended">
+          {start.isPending ? "Starting…" : "Start this plan"}
+        </Btn>
+        <Btn onClick={() => go("/programs")}>See others</Btn>
+      </div>
     </Panel>
   );
 }
@@ -430,6 +472,7 @@ function FuelSummary({ onLog }) {
 }
 
 export function HomeScreen() {
+  const caps = useCapabilities();
   const D = useAithosData();
   const { T } = useKit();
   const [, go] = useLocation();
@@ -468,9 +511,7 @@ export function HomeScreen() {
           </div>
         </Panel>
       ) : (
-        <Empty testId="empty-session" title="No program running"
-          body={noProgramCopy(tenant, hasFeature("ai_programs"), "home")}
-          actions={[{ label: "Build with AI", to: "/ai-program", onClick: () => go("/ai-program") }, { label: "Browse programs", to: "/programs", onClick: () => go("/programs") }]} />
+        <NoProgram testId="empty-session" go={go} body={noProgramCopy(tenant, hasFeature("ai_programs"), "home")} />
       )}
 
       {D.live.anyData && D.synthesis ? (
@@ -481,7 +522,7 @@ export function HomeScreen() {
             { role: "Recovery Coach", text: D.synthesis.recovery?.note },
           ]}
           actions={[{ label: "Talk to your team", to: "/aithos-coach", onClick: () => go("/aithos-coach"), testId: "button-talk-team" }]} />
-      ) : (
+      ) : caps.ai ? (
         <Panel testId="card-team-intro">
           <Label>Your coaching team</Label>
           <Body size={13} color={T.t1} style={{ marginTop: 8 }}>
@@ -492,7 +533,7 @@ export function HomeScreen() {
             <Btn onClick={() => go("/coach-hub")}>Meet the team</Btn>
           </div>
         </Panel>
-      )}
+      ) : null}
 
       {D.live.history && (
         <Panel>
@@ -604,9 +645,7 @@ export function TrainScreen() {
           <Btn primary style={{ width: "100%", marginTop: 14 }} onClick={() => go("/workout")} testId="button-begin-session">Begin session</Btn>
         </Panel>
       ) : (
-        <Empty testId="empty-session" title="No program running"
-          body={noProgramCopy(tenant, hasFeature("ai_programs"), "train")}
-          actions={[{ label: "Build with AI", to: "/ai-program", onClick: () => go("/ai-program") }, { label: "Browse programs", to: "/programs", onClick: () => go("/programs") }]} />
+        <NoProgram testId="empty-session" go={go} body={noProgramCopy(tenant, hasFeature("ai_programs"), "train")} />
       )}
       {D.live.history && (
         <Panel>
@@ -762,7 +801,7 @@ export function ProgressScreen() {
   );
 }
 function shortDate(iso) {
-  const d = new Date(iso);
+  const d = asDate(iso);
   return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 

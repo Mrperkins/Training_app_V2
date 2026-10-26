@@ -17,6 +17,7 @@ import { ArrowLeft, Inbox, Sparkles, AlertTriangle, CheckCircle2, MessageCircle,
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import { CoachEmptyState } from "@/components/coach-empty-state";
 import { CoachDataNotice } from "@/components/coach-data-notice";
+import { asDate } from "@/lib/dates";
 
 type ThreadStatus = "escalated" | "auto_handled" | "resolved";
 
@@ -43,7 +44,7 @@ interface ThreadDetail {
 
 function timeAgo(date: string | null): string {
   if (!date) return "—";
-  const diff = Date.now() - new Date(date).getTime();
+  const diff = Date.now() - asDate(date).getTime();
   const m = Math.floor(diff / 60000);
   if (m < 1) return "just now";
   if (m < 60) return `${m}m`;

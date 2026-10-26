@@ -17,6 +17,7 @@ import { useUnits } from "@/hooks/use-units";
 import { lbToKg } from "@/lib/units";
 import { Dumbbell, Clock, Shield, Award, TrendingUp, Flame, Target, Activity as ActivityIcon, Trophy, ChevronLeft, ChevronRight, Snowflake, ChevronDown, ChevronUp } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { asDate } from "@/lib/dates";
 
 interface ActivityWorkout {
   id: number;
@@ -226,7 +227,7 @@ function groupByMonth(workouts: ActivityWorkout[]): Map<string, { label: string;
 }
 
 function formatWorkoutDate(dateStr: string): string {
-  const date = new Date(dateStr);
+  const date = asDate(dateStr);
   return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 

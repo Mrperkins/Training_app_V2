@@ -1,3 +1,4 @@
+import { useCapabilities, AI_ONLY_PATHS } from "@/lib/capabilities";
 import { useTenant, PoweredBy } from "@/lib/tenant";
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "wouter";
@@ -29,48 +30,30 @@ export const AFFILIATE_NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+// Launch menu: the screens an athlete uses every week. Specialist and
+// pathway screens stay reachable from where they're relevant (Today, Train,
+// Progress, a pathway's own cards) instead of all living here. The coach
+// group appears only for athletes who have a coach (see VoltSlideMenu).
 export const ATHLETE_NAV_GROUPS: NavGroup[] = [
-  {
-    title: "Your team",
-    items: [
-      { label: "Talk to your team", href: "/aithos-coach", icon: "cpu", color: C.volt },
-      { label: "Meet the team", href: "/coach-hub", icon: "grip" },
-      { label: "Rehab paths", href: "/recovery-coach", icon: "heart" },
-    ],
-  },
   {
     title: "Train",
     items: [
       { label: "Today's Workout", href: "/workout", icon: "bolt", color: C.volt },
       { label: "Programs", href: "/programs", icon: "trophy" },
       { label: "AI Program Builder", href: "/ai-program", icon: "cpu" },
-      { label: "Program Builder", href: "/program-builder", icon: "pencil" },
-      { label: "Customize Plan", href: "/customize-plan", icon: "pencil" },
+      { label: "Video Form Check", href: "/video-coach", icon: "person" },
       { label: "Import Program", href: "/import-program", icon: "plus" },
       { label: "Exercise Library", href: "/exercises", icon: "person" },
-      { label: "Micro Session", href: "/micro", icon: "activity" },
-      { label: "AI Spotter", href: "/ai-spotter", icon: "cpu" },
-      { label: "Form Audit", href: "/form-audit", icon: "check" },
-      { label: "Video Coach", href: "/video-coach", icon: "person" },
-      { label: "Workout Music", href: "/workout-music", icon: "activity" },
     ],
   },
   {
     title: "Progress",
     items: [
-      { label: "Activity Feed", href: "/activity", icon: "activity" },
       { label: "Body Comp", href: "/body", icon: "ruler" },
-      { label: "Nutrition", href: "/nutrition", icon: "drop" },
       { label: "Goals", href: "/goals", icon: "check" },
-      { label: "Lab Uploads", href: "/lab-uploads", icon: "plus" },
-      { label: "Recomp Quest", href: "/recomp", icon: "trend" },
-      { label: "Challenges", href: "/challenges", icon: "trophy" },
       { label: "Report Card", href: "/report-card", icon: "check" },
-      { label: "Assessments", href: "/assessments", icon: "check" },
+      { label: "Recomp Quest", href: "/recomp", icon: "trend" },
       { label: "Achievements", href: "/achievements", icon: "trophy", color: C.volt },
-      { label: "Mental Performance", href: "/mental-performance", icon: "heart" },
-      { label: "Competition Peak", href: "/competition-peak", icon: "trend" },
-      { label: "Power Profile", href: "/power-profile", icon: "activity" },
     ],
   },
   {
@@ -78,20 +61,16 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Daily Check-in", href: "/recovery", icon: "heart" },
       { label: "Sleep", href: "/sleep", icon: "activity" },
-      { label: "Healthspan", href: "/healthspan", icon: "heart" },
-      { label: "Cardio", href: "/cardio", icon: "activity" },
-      { label: "Creatine", href: "/creatine", icon: "drop" },
-      { label: "Pelvic Floor Health", href: "/pelvic-floor", icon: "heart" },
-      { label: "Clean Sport", href: "/clean-sport", icon: "check" },
+      { label: "Talk to your team", href: "/aithos-coach", icon: "cpu" },
     ],
   },
   {
-    title: "Coaches",
+    title: "Coach",
     items: [
-      { label: "Find a Coach", href: "/coaches", icon: "person", color: C.volt },
+      { label: "Messages", href: "/messages", icon: "pencil" },
       { label: "Schedule", href: "/schedule", icon: "calendar" },
       { label: "My Sessions", href: "/sessions", icon: "pencil" },
-      { label: "Messages", href: "/messages", icon: "pencil" },
+      { label: "Form Audit", href: "/form-audit", icon: "check" },
       { label: "Coach Feedback", href: "/coach-feedback", icon: "pencil" },
     ],
   },
@@ -99,11 +78,10 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Account",
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
-      { label: "Change Pathway", href: "/profile?pathway=change", icon: "refresh", color: C.volt },
+      { label: "Find a Coach", href: "/coaches", icon: "person" },
       { label: "Connections", href: "/connections", icon: "refresh" },
-      { label: "Progress Share", href: "/progress-share", icon: "refresh" },
       { label: "Settings", href: "/settings", icon: "pencil" },
-      { label: "Pricing", href: "/pricing", icon: "bolt" },
+      { label: "Plans", href: "/pricing", icon: "bolt" },
     ],
   },
 ];
@@ -157,8 +135,34 @@ export function VoltSlideMenu({
       .filter((g) => g.items.length > 0);
   }, [groups, tenant, isEnabled]);
 
+  // Coach screens only make sense with a coach; "Find a Coach" only when
+  // the directory has someone in it; AI screens only with a model key.
+  const isAthleteMenu = groups === ATHLETE_NAV_GROUPS;
+  const caps = useCapabilities();
+  const { data: myCoach, isFetched: coachFetched } = useQuery<unknown | null>({
+    queryKey: ["/api/me/coach"], enabled: open && isAthleteMenu, staleTime: 5 * 60_000,
+  });
+  const { data: directory } = useQuery<unknown[]>({
+    queryKey: ["/api/coaches", "menu"],
+    queryFn: async () => { const r = await fetch("/api/coaches", { credentials: "include" }); return r.ok ? r.json() : []; },
+    enabled: open && isAthleteMenu && !tenant && coachFetched && !myCoach, staleTime: 5 * 60_000,
+  });
+  const contextGroups = useMemo<NavGroup[]>(() => {
+    if (!isAthleteMenu) return tenantGroups;
+    const hasCoach = !!myCoach || !!tenant;
+    return tenantGroups
+      .filter((g) => g.title !== "Coach" || hasCoach)
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((i) =>
+          (caps.ai || !AI_ONLY_PATHS.includes(i.href))
+          && (i.href !== "/coaches" || (!hasCoach && (directory?.length ?? 0) > 0))),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [isAthleteMenu, tenantGroups, myCoach, tenant, caps.ai, directory]);
+
   const renderedGroups = useMemo<NavGroup[]>(() => {
-    const groups = tenantGroups;
+    const groups = contextGroups;
     if (!showAffiliate) return groups;
     // If any group already exposes /affiliate (e.g. the affiliate-only
     // shell, which leads with "Affiliate Dashboard" in its Earn group),
@@ -173,7 +177,7 @@ export function VoltSlideMenu({
           }
         : g,
     );
-  }, [tenantGroups, showAffiliate]);
+  }, [contextGroups, showAffiliate]);
 
   if (!open) return null;
   return (

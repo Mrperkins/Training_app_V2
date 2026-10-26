@@ -5,6 +5,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from "@/components/ui/textarea";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
+import { asDate } from "@/lib/dates";
 
 interface BookSessionModalProps {
   coachUserId: string;
@@ -138,7 +139,7 @@ function buildDaySlots(
     for (let h = w.startHour; h < w.endHour; h++) {
       if (seen.has(h)) continue;
       seen.add(h);
-      const slotStart = new Date(day);
+      const slotStart = asDate(day);
       slotStart.setHours(h, 0, 0, 0);
       const slotEnd = new Date(slotStart.getTime() + SLOT_DURATION_MIN * 60 * 1000);
 
