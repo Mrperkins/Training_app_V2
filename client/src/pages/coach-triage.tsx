@@ -16,6 +16,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, Inbox, Sparkles, AlertTriangle, CheckCircle2, MessageCircle, User } from "lucide-react";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import { CoachEmptyState } from "@/components/coach-empty-state";
+import { CoachDataNotice } from "@/components/coach-data-notice";
 
 type ThreadStatus = "escalated" | "auto_handled" | "resolved";
 
@@ -398,6 +399,7 @@ export default function CoachTriage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by client or message…"
+          aria-label="Search triage messages"
           style={{
             width: "100%", background: C.ink3,
             border: `1px solid ${C.seam}`, borderRadius: 8,
@@ -418,6 +420,7 @@ export default function CoachTriage() {
               (t.lastMessage?.body?.toLowerCase().includes(q) ?? false);
           });
           if (threadsQ.isLoading) return [1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full rounded-lg" />);
+          if (threadsQ.isError) return <CoachDataNotice testId="error-coach-triage" title="Couldn't load this inbox" description="Messages may still need your attention. Retry to check this lane." onRetry={() => { void threadsQ.refetch(); }} retrying={threadsQ.isFetching} />;
           if (filtered.length === 0) {
             const filterActive = search.trim().length > 0;
             return (
@@ -532,3 +535,4 @@ export default function CoachTriage() {
     </div>
   );
 }
+

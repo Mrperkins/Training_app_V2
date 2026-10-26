@@ -1,3 +1,5 @@
+import { CoachDataNotice } from "@/components/coach-data-notice";
+import { getCoachPlanRestriction } from "@shared/coach-plan-status";
 /**
  * client/src/pages/coach-client-detail.tsx
  *
@@ -744,6 +746,7 @@ const EMPTY_EXERCISE: CustomExercise = { name: "", sets: 3, reps: "8-10", rpe: 7
 // /api/coach/clients/:clientId/state-machine endpoint here so a coach can
 // see what the engine has decided WITHOUT impersonating the athlete.
 interface CoachClientStateMachineSnapshot {
+  forcedRestUntil?: string | null;
   activeSubProgramKey: string | null;
   activeSubProgramLabel: string | null;
   activeSubProgramRationale: string | null;
@@ -757,15 +760,22 @@ interface CoachClientStateMachineSnapshot {
   coachBlockedTransitions: boolean;
 }
 
-function CoachClientSubProgramBlock({ clientId }: { clientId: string }) {
-  const { data, isLoading } = useQuery<CoachClientStateMachineSnapshot | null>({
+function useCoachClientStateMachine(clientId: string) {
+  return useQuery<CoachClientStateMachineSnapshot | null>({
     queryKey: ["/api/coach/clients", clientId, "state-machine"],
     queryFn: async () => {
       const res = await fetch(`/api/coach/clients/${clientId}/state-machine`, { credentials: "include" });
-      if (!res.ok) return null;
+      if (!res.ok) throw new Error("Couldn't load training restrictions");
       return res.json();
     },
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
+}
+
+function CoachClientSubProgramBlock({ clientId }: { clientId: string }) {
+  const { data, isLoading, isError } = useCoachClientStateMachine(clientId);
+  if (isError) return null; // The prominent plan banner owns the retry notice.
   if (isLoading) {
     return (
       <div
@@ -780,13 +790,14 @@ function CoachClientSubProgramBlock({ clientId }: { clientId: string }) {
   return (
     <div data-testid="block-coach-sub-program">
       <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)] mb-2">
-        State Machine — Active Block
+        Active Training Block
       </h3>
       <div
         style={{
-          background: "var(--ink2, #111)",
-          border: "1px solid var(--seam, #333)",
-          borderLeft: "3px solid var(--volt, #d4ff00)",
+          background: C.ink2,
+          color: C.t1,
+          border: `1px solid ${C.seam}`,
+          borderLeft: `3px solid ${C.volt}`,
           padding: 12,
         }}
       >
@@ -794,9 +805,6 @@ function CoachClientSubProgramBlock({ clientId }: { clientId: string }) {
           <div>
             <div className="text-sm font-bold" data-testid="text-coach-sub-program-label">
               {data.activeSubProgramLabel ?? data.activeSubProgramKey}
-            </div>
-            <div className="text-[10px] text-muted-foreground" data-testid="text-coach-sub-program-key">
-              {data.activeSubProgramKey}
             </div>
           </div>
           <div className="flex flex-col items-end gap-1">
@@ -962,6 +970,7 @@ function HealthspanCoachSection({ clientId }: { clientId: string }) {
 // one at-a-glance read instead of cross-referencing the training, nutrition,
 // and recovery tabs. Self-hides until a synthesis exists.
 function CoachSynthesisBanner({ clientId }: { clientId: string }) {
+  const stateQuery = useCoachClientStateMachine(clientId);
   const { data } = useQuery<{
     headline: string;
     priority: "normal" | "elevated" | "high";
@@ -979,6 +988,14 @@ function CoachSynthesisBanner({ clientId }: { clientId: string }) {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  if (stateQuery.isPending) return <p role="status" className="text-sm p-3">Checking training restrictions…</p>;
+  if (stateQuery.isError) return <CoachDataNotice testId="error-coach-plan-status" title="Training restrictions unavailable" description="Check the athlete's current plan before assigning training." onRetry={() => { void stateQuery.refetch(); }} retrying={stateQuery.isFetching} />;
+  const restriction = getCoachPlanRestriction(stateQuery.data);
+  if (restriction) return <div role="alert" data-testid="card-coach-plan-restriction" className="p-4 rounded-lg border space-y-2" style={{ borderColor: C.amber, background: C.ink2, color: C.t1 }}>
+    <p className="text-sm font-bold">{restriction}</p>
+    <p className="text-sm">{stateQuery.data?.activeSubProgramRationale || "Review the active training block before assigning training."}</p>
+    <p className="text-xs" style={{ color: C.t2 }}>An active restriction takes precedence over the daily summary. Review the athlete's plan before proceeding.</p>
+  </div>;
   if (!data || !data.headline) return null;
   const accent = data.priority === "high" ? C.crimson : data.priority === "elevated" ? C.amber : C.volt;
   const train = data.training.directive === "rest" ? "Rest"
@@ -2835,9 +2852,9 @@ export default function CoachClientDetail() {
             endpoint the athlete dashboard uses, fetched per-client. */}
         <CoachClientSubProgramBlock clientId={clientId} />
       <div>
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Assignments</h3>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 min-w-0">
             <GhostBtn style={{ padding: "6px 8px", fontSize: 10, borderColor: tint(C.orchid, 40), color: C.orchid }} onClick={() => setShowCheckinDialog(true)} data-testid="button-send-checkin">
               <Calendar className="h-3 w-3" strokeWidth={1.6} /> Check-In
             </GhostBtn>
@@ -5917,3 +5934,4 @@ function CommitmentContractCoachPanel({ clientUserId }: { clientUserId: string }
     </div>
   );
 }
+
