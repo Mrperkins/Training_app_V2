@@ -1,3 +1,4 @@
+import { CoachDataNotice } from "@/components/coach-data-notice";
 /**
  * client/src/pages/coach-form-audits.tsx
  *
@@ -17,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Play, Clock, Edit3, Send, Video, Activity, AlertCircle } from "lucide-react";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import type { VideoAudit } from "@shared/schema";
+import { asDate } from "@/lib/dates";
 
 interface ReportShape {
   tempo?: string;
@@ -91,7 +93,7 @@ function StatusPill({ status, testId }: { status: string; testId?: string }) {
 
 function timeAgo(iso: string | Date | null): string {
   if (!iso) return "";
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = Date.now() - asDate(iso).getTime();
   const m = Math.floor(ms / 60000);
   if (m < 1) return "just now";
   if (m < 60) return `${m} min ago`;
@@ -107,7 +109,7 @@ const cardSx = {
 };
 
 function FormAuditList() {
-  const { data: audits, isLoading } = useQuery<AuditWithAthlete[]>({
+  const { data: audits, isLoading, isError, isFetching, refetch } = useQuery<AuditWithAthlete[]>({
     queryKey: ["/api/coach/form-audits"],
   });
 
@@ -175,7 +177,9 @@ function FormAuditList() {
 
       {isLoading && <Skeleton className="h-32 w-full" />}
 
-      {!isLoading && (audits ?? []).length === 0 && (
+      {isError && <CoachDataNotice testId="error-coach-form-audits" title="Form audits unavailable" description="The review queue could not be loaded. Try again to check for athlete uploads." onRetry={() => { void refetch(); }} retrying={isFetching} />}
+
+      {!isLoading && !isError && (audits ?? []).length === 0 && (
         <div style={{ ...cardSx, borderStyle: "dashed", padding: 32, textAlign: "center" }}>
           <Activity className="h-8 w-8 mx-auto mb-2" style={{ color: C.t4 }} />
           <p style={{ color: C.t2, fontSize: 13, fontWeight: 600, marginBottom: 4 }}>No form audits yet</p>
@@ -249,7 +253,7 @@ function FormAuditDetail({ id }: { id: number }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ReportShape>({});
 
-  const { data: audit, isLoading } = useQuery<AuditWithAthlete>({
+  const { data: audit, isLoading, isError, isFetching, refetch } = useQuery<AuditWithAthlete>({
     queryKey: ["/api/coach/form-audits", id],
     queryFn: async () => {
       const res = await fetch(`/api/coach/form-audits/${id}`, { credentials: "include" });
@@ -310,6 +314,7 @@ function FormAuditDetail({ id }: { id: number }) {
       </div>
     );
   }
+  if (isError) return <div className="p-4"><CoachDataNotice testId="error-coach-form-audit-detail" title="Couldn't load this form audit" description="The audit could not be retrieved. Try again or return to the review queue." onRetry={() => { void refetch(); }} retrying={isFetching} /></div>;
   if (!audit) {
     return (
       <div className="p-4 max-w-lg mx-auto text-center" style={{ background: C.ink, minHeight: "100vh", color: C.t3, fontSize: 13 }}>
@@ -905,3 +910,4 @@ export default function CoachFormAudits() {
   if (params.id) return <FormAuditDetail id={parseInt(params.id)} />;
   return <FormAuditList />;
 }
+

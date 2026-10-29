@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -658,14 +659,7 @@ export default function BodyCompositionPage() {
               ? `Week ${currentWeek} of ${totalWeeks} · ${phase}`
               : `${phase}`}
           </div>
-          <div style={{
-            fontFamily: "var(--font-display)",
-            fontSize: 52, color: C.t1, lineHeight: 0.88, letterSpacing: 1.5, fontWeight: 700,
-          }} data-testid="text-display-title-line1">BODY</div>
-          <div style={{
-            fontFamily: "var(--font-display)",
-            fontSize: 52, color: C.volt, lineHeight: 0.88, letterSpacing: 1.5, fontWeight: 700,
-          }} data-testid="text-display-title-line2">COMPOSITION</div>
+          <div data-testid="text-display-title-line1" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Body Composition</div>
 
           {checkinDue && (
             <button
@@ -933,9 +927,9 @@ function OverviewTab({
           </Arc>
           <div style={{ flex: 1 }}>
             <div style={{
-              fontFamily: "var(--font-display)",
-              fontSize: 24, color: scoreColor, letterSpacing: 1, lineHeight: 1,
-            }} data-testid="text-score-label">{scoreLabel.toUpperCase()}</div>
+              fontFamily: "var(--font-sans)",
+              fontSize: 20, fontWeight: 500, color: scoreColor, letterSpacing: "-0.01em", lineHeight: 1.1,
+            }} data-testid="text-score-label">{scoreLabel}</div>
             <div style={{ fontSize: 11, color: C.t3, marginTop: 4, lineHeight: 1.4 }}>
               {score == null
                 ? "Log a few check-ins to unlock your composition score."
@@ -986,9 +980,10 @@ function OverviewTab({
                 ? (g.current != null && g.current === g.goal ? 1 : 0)
                 : Math.max(0, Math.min(1, moved / totalDistance));
               // Goal reached when current is on the goal-side of start.
-              const onTrack = g.current != null && g.start != null
+              // No measurements yet → no verdict (it used to say "On Track").
+              const onTrack: boolean | null = g.current != null && g.start != null
                 ? (g.invert ? g.current <= g.start : g.current >= g.start)
-                : true;
+                : null;
               return (
                 <div key={g.id} data-testid={`goal-row-${g.id}`}>
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
@@ -996,9 +991,9 @@ function OverviewTab({
                     <span style={{
                       fontSize: 8, fontWeight: 700, padding: "2px 7px", borderRadius: 20,
                       textTransform: "uppercase", letterSpacing: 0.8,
-                      color: onTrack ? C.emerald : C.amber,
-                      background: tint(onTrack ? C.emerald : C.amber, 12),
-                    }}>{onTrack ? "On Track" : "Behind"}</span>
+                      color: onTrack == null ? C.t3 : onTrack ? C.emerald : C.amber,
+                      background: tint(onTrack == null ? C.t3 : onTrack ? C.emerald : C.amber, 12),
+                    }}>{onTrack == null ? "No data yet" : onTrack ? "On Track" : "Behind"}</span>
                   </div>
                   <div style={{
                     display: "flex", justifyContent: "space-between",
@@ -1522,7 +1517,7 @@ function CheckinSubmitted({
         </div>
       </div>
 
-      <Section title="Aithos AI Summary" accent={C.volt}>
+      <Section title={`${brandName()} AI Summary`} accent={C.volt}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {insights.map(i => (
             <div key={i.label} data-testid={`insight-${i.label.toLowerCase().replace(/\s/g, "-")}`}>

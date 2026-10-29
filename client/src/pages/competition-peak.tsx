@@ -42,6 +42,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { Link } from "wouter";
+import { asDate } from "@/lib/dates";
 
 // ─── Types ────────────────────────────────────────────────────────────
 
@@ -95,7 +96,7 @@ const D = {
   red: C.crimson,
   gold: "#F5C842",
   sans: "var(--font-sans)",
-  disp: "'Rajdhani',var(--font-sans)",
+  disp: "var(--font-sans)",
 };
 
 // ─── Phase color map ──────────────────────────────────────────────────
@@ -123,12 +124,12 @@ function phaseIcon(type: PeriodizationPhase["phaseType"]) {
 // ─── Helpers ──────────────────────────────────────────────────────────
 
 function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return asDate(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 function weeksUntil(dateStr: string): number {
   const now = new Date();
-  const target = new Date(dateStr);
+  const target = asDate(dateStr);
   const ms = target.getTime() - now.getTime();
   return Math.max(0, Math.ceil(ms / (1000 * 60 * 60 * 24 * 7)));
 }

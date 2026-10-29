@@ -14,6 +14,7 @@ import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
+import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise } from "./train-with";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -27,6 +28,9 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
   const block = message.content.find(b => b.type === "text");
   return block?.text ?? "";
 }
+import { applyAiQuota } from "./hardening";
+import { applyAiMeter, tryConsume } from "./ai-meter";
+import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
@@ -46,6 +50,7 @@ import { computeDosing, lbToKg, loadingDaysElapsedFromDate, SUPPLEMENT_CATALOG, 
 import { computeAdaptation, type PathwayKey, PATHWAY_KEYS, CLINICAL_PATHWAY_KEYS, PATHWAYS } from "@shared/pathways";
 import { buildToneModifier } from "@shared/coach-agent";
 import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from "@shared/squat-anthropometry";
+import * as formEngine from "@shared/form-engine";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
   ensemble1RM,
@@ -297,6 +302,9 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
   await setupAuth(app);
+  applyAiQuota(app);
+  applyAiMeter(app);
+  applyTenantFeatureGuard(app);
   registerAuthRoutes(app);
 
   // Task #413 — Equipment-aware swap engine. Add biomechanical metadata
@@ -611,7 +619,7 @@ export async function registerRoutes(
         ADD COLUMN IF NOT EXISTS time_format text DEFAULT '12h',
         ADD COLUMN IF NOT EXISTS language text DEFAULT 'en',
         ADD COLUMN IF NOT EXISTS theme_preference text DEFAULT 'system',
-        ADD COLUMN IF NOT EXISTS skin_preference text DEFAULT 'atlas',
+        ADD COLUMN IF NOT EXISTS skin_preference text DEFAULT 'signature',
         ADD COLUMN IF NOT EXISTS notif_training boolean DEFAULT true,
         ADD COLUMN IF NOT EXISTS notif_recovery boolean DEFAULT true,
         ADD COLUMN IF NOT EXISTS notif_nutrition boolean DEFAULT true,
@@ -625,9 +633,9 @@ export async function registerRoutes(
     console.log("[migration] task #397: settings preferences columns ensured");
     // Redesign migration: 'volt' is now a legacy alias of the Atlas direction;
     // move stored rows + column defaults so new users land on the handoff design.
-    await db.execute(sql`ALTER TABLE user_profiles ALTER COLUMN skin_preference SET DEFAULT 'atlas'`);
+    await db.execute(sql`ALTER TABLE user_profiles ALTER COLUMN skin_preference SET DEFAULT 'signature'`);
     await db.execute(sql`ALTER TABLE user_profiles ALTER COLUMN theme_preference SET DEFAULT 'system'`);
-    await db.execute(sql`UPDATE user_profiles SET skin_preference = 'atlas' WHERE skin_preference = 'volt'`);
+    await db.execute(sql`UPDATE user_profiles SET skin_preference = 'signature' WHERE skin_preference = 'volt'`);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[migration] task #397 settings preferences FAILED:", msg);
@@ -845,9 +853,9 @@ export async function registerRoutes(
         -- Spec: novice <12mo AND <40 workouts; intermediate 1-3yr OR
         -- 40-199 workouts; advanced >=3yr OR >=200 workouts.
         experience_tier = CASE
-          WHEN COALESCE(p.years_training, 0) >= 3 THEN 'advanced'
+          WHEN COALESCE(p.years_training, CASE p.training_experience WHEN 'advanced' THEN 3 WHEN 'intermediate' THEN 1 ELSE 0 END) >= 3 THEN 'advanced'
           WHEN COALESCE(c.workouts, 0) >= 200 THEN 'advanced'
-          WHEN COALESCE(p.years_training, 0) >= 1 THEN 'intermediate'
+          WHEN COALESCE(p.years_training, CASE p.training_experience WHEN 'advanced' THEN 3 WHEN 'intermediate' THEN 1 ELSE 0 END) >= 1 THEN 'intermediate'
           WHEN COALESCE(c.workouts, 0) >= 40 THEN 'intermediate'
           ELSE 'novice'
         END,
@@ -2376,6 +2384,19 @@ export async function registerRoutes(
   // Task #399 — Friends, streaks, leaderboards, feed.
   registerSocialRoutes(app, isAuthenticated, getUserId);
 
+  // Battle buddies + Train With creator channels (server/train-with.ts).
+  registerTrainWithRoutes(app, isAuthenticated, getUserId);
+
+  // White-label coach apps (server/white-label.ts).
+  registerWhiteLabelRoutes(app, {
+    isAuthenticated,
+    getUserId,
+    addToRoster: async (coachUserId, clientUserId) => {
+      const r = await enforceAndAddCoachClient(coachUserId, clientUserId);
+      return r.ok ? { ok: true } : { ok: false, message: r.message };
+    },
+  });
+
 
   app.get("/api/app-info", async (_req, res) => {
     const exercises = await storage.getExercises();
@@ -3053,6 +3074,8 @@ export async function registerRoutes(
     // Stamp the persisted log with the resolved owner so storage never
     // sees the (now-validated-equal) body userId as the source of truth.
     const created = await storage.createWorkoutLog({ ...parsed.data, userId: ownerId });
+    // Creators with auto-live go live the moment they start a workout.
+    onWorkoutStartedForTrainWith(ownerId, created.id).catch(() => {});
     // Fire-and-forget state-machine evaluation. Re-evaluates the athlete's
     // active sub-program after every logged workout so anchor-date pathways
     // (wedding peak roll-over), mesocycle completion, and pain-rule signals
@@ -3127,6 +3150,7 @@ export async function registerRoutes(
     if (parsed.data.isFinished && updated?.userId) {
       fireInboxGenerate(updated.userId, "workout");
       emitWorkoutCompletedFeedEvent(updated.userId, id).catch(() => {});
+      onWorkoutFinishedForTrainWith(updated.userId, id).catch(() => {});
     }
     res.json(updated);
   });
@@ -3631,7 +3655,12 @@ export async function registerRoutes(
           scoredAltList = availableExercises.map(e => `• ${e.name}${e.equipment ? ` (${e.equipment})` : ""}`).join("\n");
         }
       }
-      const system = `You are Aithos AI, an elite personal traer assistant embedded in a live workout session. You are direct, precise, and energizing — like a knowledgeable coach standing next to the athlete. Keep responses under 3 sentences.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${toneModifier ? `\n\n${toneModifier}` : ""}`;
+      let teamCtxWorkout = "";
+      try {
+        const { buildTeamSystemPrompt } = await import("./team-brain");
+        teamCtxWorkout = await buildTeamSystemPrompt(userId, "head", { channel: "workout" });
+      } catch { /* best-effort: the session still works without the brief */ }
+      const system = `${teamCtxWorkout ? `${teamCtxWorkout}\n\n` : ""}IN-SESSION INSTRUCTIONS: You are standing next to the athlete during a live workout. Be direct, precise, and energizing. Keep responses under 3 sentences. Respect today's team plan (load ceiling, pain flags) when giving load or exercise advice.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${!teamCtxWorkout && toneModifier ? `\n\n${toneModifier}` : ""}`;
       const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
 
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
@@ -3691,6 +3720,7 @@ export async function registerRoutes(
     } catch (e) {
       const message = e instanceof Error ? e.message : "Chat unavailable";
       console.error("workout chat error:", e);
+      res.locals.aiNoCharge = true; // failed AI call → not metered
       sse("error", { message });
       res.end();
     }
@@ -3745,14 +3775,16 @@ export async function registerRoutes(
         return res.json({ workoutLog: log, alertEmitted: false, idempotent: true });
       }
 
-      // Generate AI insight
+      // Generate AI insight — metered, but never blocks saving the rating:
+      // with no AI allowance left the session is logged with a plain note.
       let insight = "";
+      const { tryConsume } = await import("./ai-meter");
+      const canDebrief = await tryConsume(userId, "workout_debrief");
       try {
-        const { buildMemoryContext: buildMemCtx } = await import("./coaching-memory-service");
-        const memCtx = await buildMemCtx(userId);
-        const pwProfile = await storage.getUserProfile(userId);
-        const pwTone = buildToneModifier(pwProfile?.motivationStyle, pwProfile?.coachStyle);
-        const sys = `${memCtx ? memCtx + "\n\n" : ""}You are Aithos AI post-workout analysis. Given a workout rating and details, generate 2–3 specific, actionable insights. Address: what this data means for next session, any recovery adjustments, and one encouraging observation. Be direct and precise — no generic motivational filler. Format as short labeled paragraphs.${pwTone ? `\n\n${pwTone}` : ""}`;
+        if (!canDebrief) throw new Error("ai_allowance_exhausted");
+        const { buildTeamSystemPrompt } = await import("./team-brain");
+        const teamCtx = await buildTeamSystemPrompt(userId, "head", { channel: "none" });
+        const sys = `${teamCtx}\n\nPOST-WORKOUT TEAM DEBRIEF: The athlete just finished and rated a session. Write the team's debrief as three short labeled lines — "Head Coach:" what this means for the next session; "Recovery Coach:" the recovery adjustment for the next 24 hours; "Nutritionist:" what to eat or drink now. Be specific to the data given and to today's team plan. No generic motivational filler.`;
         const feedbackText = ratingFeedbackText || ratingNote || "none";
         const scoreLabel = ratingScore !== undefined ? ` (score: ${ratingScore}/10)` : "";
         const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
@@ -3762,6 +3794,14 @@ export async function registerRoutes(
           max_completion_tokens: 500,
         });
         insight = c.choices?.[0]?.message?.content?.trim() || "Session logged. Rest up and come back strong.";
+        // Post the debrief into the athlete's team thread so the chat — and
+        // every specialist reading the shared log — knows about this session.
+        if (c.choices?.[0]?.message?.content) {
+          storage.addCoachAgentMessage({
+            userId, role: "assistant", specialist: "head", source: "debrief", action: null,
+            content: `Session debrief — ${sessionStats.sessionLabel ?? "today's workout"}:\n${insight}`,
+          }).catch(() => { /* best-effort */ });
+        }
       } catch (err) {
         console.error("insight generation failed:", err);
         insight = "Session logged. Rest up and come back strong.";
@@ -5161,6 +5201,12 @@ export async function registerRoutes(
   });
 
   app.post("/api/set-logs", isAuthenticated, async (req, res) => {
+    // Freeform sets (an exercise the plan doesn't have) arrive without a
+    // programExerciseId; give them one so they can be stored and mirrored live.
+    if (req.body && req.body.programExerciseId == null && req.body.exerciseId != null && req.body.workoutLogId != null) {
+      const peId = await resolveFreeformExercise(getUserId(req), Number(req.body.workoutLogId), Number(req.body.exerciseId)).catch(() => null);
+      if (peId) req.body.programExerciseId = peId;
+    }
     const parsed = insertSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
@@ -5199,6 +5245,8 @@ export async function registerRoutes(
       const ov = await storage.findApprovedOverrideForSetLog(ownerId, parsed.data.programExerciseId);
       if (ov) await storage.markSuggestionApplied(ov.id);
     }
+    // A live creator's set reaches watching fans right away.
+    onSetLoggedForTrainWith(ownerId, created.workoutLogId).catch(() => {});
     res.json(created);
   });
 
@@ -5214,6 +5262,7 @@ export async function registerRoutes(
     if (!workoutAccess) return;
 
     const updated = await storage.updateSetLog(id, parsed.data);
+    if (updated?.workoutLogId) onSetLoggedForTrainWith(getUserId(req), updated.workoutLogId).catch(() => {});
 
     // Wire tempoTutCalculator: when a set is completed, compute target TUT
     // for the logged rep count using a default hypertrophy tempo (3-1-1-0).
@@ -8229,11 +8278,20 @@ export async function registerRoutes(
       shoulders: 0, chest: 0, arms: 0, core: 0, back: 0, legs: 0,
     };
 
+    // Keys are normalized (lowercase, "_"/space-free) because the exercise
+    // library mixes "Chest", "chest" and "full_body"; unmatched groups used to
+    // fall through to core, so every squat and press landed there.
     const muscleGroupMap: Record<string, string> = {
-      "Chest": "chest", "Shoulders": "shoulders", "Triceps": "arms", "Biceps": "arms",
-      "Back": "back", "Lats": "back", "Quads": "legs", "Hamstrings": "legs",
-      "Glutes": "legs", "Calves": "legs", "Core": "core", "Abs": "core",
-      "Traps": "back", "Forearms": "arms", "Full Body": "core",
+      chest: "chest", pecs: "chest", shoulders: "shoulders", delts: "shoulders",
+      triceps: "arms", biceps: "arms", forearms: "arms", arms: "arms",
+      back: "back", lats: "back", traps: "back", upperback: "back", lowerback: "back",
+      legs: "legs", quads: "legs", hamstrings: "legs", glutes: "legs", calves: "legs", adductors: "legs", hips: "legs",
+      core: "core", abs: "core", obliques: "core",
+    };
+    const regionFor = (group: string | null | undefined): string | null => {
+      const k = (group || "").toLowerCase().replace(/[\s_-]+/g, "");
+      if (k === "fullbody") return null; // split evenly below
+      return muscleGroupMap[k] ?? null;
     };
 
     const allExercises = await storage.getExercises();
@@ -8244,8 +8302,14 @@ export async function registerRoutes(
         if (set.completed && set.weight && set.reps) {
           const exercise = exerciseMap.get(set.exerciseId);
           if (exercise) {
-            const region = muscleGroupMap[exercise.muscleGroup] || "core";
-            muscleXP[region] += Math.round(set.weight * set.reps * 0.1);
+            const xp = Math.round(set.weight * set.reps * 0.1);
+            const region = regionFor(exercise.muscleGroup);
+            if (region) muscleXP[region] += xp;
+            else {
+              // Full-body or unknown: share across the major regions.
+              const share = Math.round(xp / 4);
+              muscleXP.legs += share; muscleXP.back += share; muscleXP.chest += share; muscleXP.shoulders += share;
+            }
           }
         }
       }
@@ -8380,7 +8444,15 @@ HEALTHSPAN PROGRAMMING BIAS (mandatory for longevity pathway):
 - Rationale: ${bias.cardioWeek.rationale} ${bias.resistanceBias.rationale}`;
       }
 
-      const prompt = `You are an expert strength and conditioning coach. Based on the following client profile, create a complete training program.
+      // What the rest of the team knows (PT pain flags, recovery trend, nutrition,
+      // recent conversations) so the program respects it instead of ignoring it.
+      let teamBlockProgram = "";
+      try {
+        const { buildTeamBrief } = await import("./team-brain");
+        const brief = await buildTeamBrief(userId, { channel: "none" });
+        if (brief) teamBlockProgram = `\n\nWHAT THE REST OF THE COACHING TEAM KNOWS (respect every pain/injury flag and recovery constraint here; program around them):\n${brief}`;
+      } catch { /* best-effort */ }
+      const prompt = `You are the Head Coach on the athlete's Aithōs coaching team. Based on the following client profile and what your teammates know, create a complete training program.
 
 CLIENT PROFILE:
 - Experience: ${quiz.experienceLevel}
@@ -8394,7 +8466,7 @@ ${quiz.cardioDaysPerWeek ? `- Cardio Days/Week: ${quiz.cardioDaysPerWeek}` : ""}
 ${quiz.currentLifts ? `- Current Lifts (lbs): Bench ${quiz.currentLifts.benchPress || "unknown"}, Squat ${quiz.currentLifts.squat || "unknown"}, Deadlift ${quiz.currentLifts.deadlift || "unknown"}, OHP ${quiz.currentLifts.ohp || "unknown"}` : ""}
 ${quiz.currentVo2max ? `- Current VO2max: ${quiz.currentVo2max}` : ""}
 ${quiz.weakPoints?.length ? `- Weak Points: ${quiz.weakPoints.join(", ")}` : ""}
-${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}${healthspanBiasBlock}${assessmentBlock}
+${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}${healthspanBiasBlock}${assessmentBlock}${teamBlockProgram}
 
 Generate a ${quiz.daysPerWeek}-day program for 8 weeks. For each training day, specify exercises with sets, reps, and RPE.
 
@@ -8734,6 +8806,58 @@ Use evidence-based exercise selection. Include compound movements first, then is
   // Goal is derived (never stored): 35 ml/kg bodyweight baseline, +500 ml on
   // a day the athlete completed a workout, floored at 2 L. Returns today's
   // entries + running total + goal so the dashboard ring renders in one call.
+  // ─── AI usage meter + à-la-carte credits (server/ai-meter.ts) ─────────
+  app.get("/api/ai/usage", isAuthenticated, async (req, res) => {
+    try {
+      const { getUsageSummary } = await import("./ai-meter");
+      res.json(await getUsageSummary(getUserId(req)));
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  app.post("/api/ai/credits/checkout", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const parsed = z.object({ packId: z.string(), returnPath: z.string().max(200).optional() }).safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid pack" });
+      const { packById } = await import("@shared/ai-metering");
+      const pack = packById(parsed.data.packId);
+      if (!pack) return res.status(400).json({ message: "Unknown pack" });
+      const { createAiCreditCheckout } = await import("./stripe-service");
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const result = await createAiCreditCheckout({
+        userId, packId: pack.id, credits: pack.credits, priceCents: pack.priceCents, label: pack.label,
+        origin, returnPath: parsed.data.returnPath,
+      });
+      if (!result.configured || !result.url) return res.status(503).json({ message: result.message ?? "Payments unavailable" });
+      res.json({ url: result.url });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
+  // Success-page confirmation: credits the pack immediately even if the
+  // webhook is still in flight. Idempotent with the webhook (unique session).
+  app.post("/api/ai/credits/confirm", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const sessionId = String(req.body?.sessionId ?? "");
+      if (!sessionId.startsWith("cs_")) return res.status(400).json({ message: "Invalid session" });
+      const { retrieveCheckoutSession } = await import("./stripe-service");
+      const session = await retrieveCheckoutSession(sessionId);
+      if (!session || session.metadata?.kind !== "ai_credits" || session.metadata?.athleteUserId !== userId) {
+        return res.status(404).json({ message: "Purchase not found" });
+      }
+      if (session.payment_status !== "paid") return res.status(409).json({ message: "Payment not completed yet" });
+      const { packById } = await import("@shared/ai-metering");
+      const pack = packById(session.metadata.packId ?? "");
+      if (!pack) return res.status(400).json({ message: "Unknown pack" });
+      const { creditPurchase, getUsageSummary } = await import("./ai-meter");
+      const credited = await creditPurchase({
+        userId, packId: pack.id, credits: pack.credits,
+        amountCents: session.amount_total ?? pack.priceCents, stripeSessionId: session.id,
+      });
+      res.json({ credited, credits: pack.credits, usage: await getUsageSummary(userId) });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
   app.get("/api/hydration", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -10063,7 +10187,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
       }
       return { ...m, content: stripFences(m.content) || m.content, proposedPlan, proposedShop };
     });
-    res.json({ messages });
+    // One team conversation: also show what the athlete discussed with the
+    // Nutritionist in the team chat (negative ids keep keys unique).
+    const { teamChatTurnsFor } = await import("./team-brain");
+    const fromTeam = (await teamChatTurnsFor(userId, ["nutrition"])).map(t => ({
+      id: -t.id, userId, role: t.role, content: t.content, createdAt: t.createdAt,
+      hasPlan: false, hasShop: false, proposedPlan: null, proposedShop: null, fromTeamChat: true,
+    }));
+    const merged = [...messages, ...fromTeam].sort((a: any, b: any) =>
+      new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime());
+    res.json({ messages: merged });
   });
 
   // DELETE — clear the transcript (used by "Reset chat")
@@ -10146,9 +10279,11 @@ Use evidence-based exercise selection. Include compound movements first, then is
         f: acc.f + (l.fatG || 0),
       }), { cal: 0, p: 0, c: 0, f: 0 });
 
-      const { buildMemoryContext: buildMemCtxDiet } = await import("./coaching-memory-service");
-      const memCtxDiet = await buildMemCtxDiet(userId);
-      const systemPrompt = `${memCtxDiet ? memCtxDiet + "\n\n" : ""}You are Aithos AI Dietitian — a world-class sports nutritionist and registered dietitian. Your name is "Aithos Dietitian." You specialize in performance nutrition for strength athletes and bodybuilders.
+      // Shared team brain: same brief, same plan for today, and what the athlete
+      // told the other specialists — so the Nutritionist acts as part of the team.
+      const { buildTeamSystemPrompt } = await import("./team-brain");
+      const teamCtxDiet = await buildTeamSystemPrompt(userId, "nutrition", { channel: "nutrition" });
+      const systemPrompt = `${teamCtxDiet}\n\nNUTRITIONIST INSTRUCTIONS: You specialise in performance nutrition. You are not a registered dietitian or a medical provider; for medical nutrition therapy (diabetes management, eating disorders, kidney disease, allergies) refer the athlete to a licensed professional.
 
 USER PROFILE:
 - Goal: ${goalLine}
@@ -10178,16 +10313,18 @@ Be conversational but precise. Max 3 sentences for casual replies. For plans and
 
 EXPLICIT PLAN REQUEST: The athlete is asking for a meal plan. You MUST emit a complete 7-day plan inside a single \`\`\`mealplan\`\`\` JSON fence. The "days" array MUST contain exactly 7 entries with day names "Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday" in that order. Each day MUST include Breakfast, Lunch, Dinner and Snacks. Every day's macros must sum to roughly today's pathway-adjusted calorie target.` : ""}${requestShopping ? `
 
-EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You MUST emit it inside a single \`\`\`shoppinglist\`\`\` JSON fence with categories Produce, Protein, Grains, Other (each an array of {name, qty}). Aggregate quantities sensibly across the week.` : ""}${(() => { const t = buildToneModifier(profile?.motivationStyle, profile?.coachStyle); return t ? `\n\n${t}` : ""; })()}`;
+EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You MUST emit it inside a single \`\`\`shoppinglist\`\`\` JSON fence with categories Produce, Protein, Grains, Other (each an array of {name, qty}). Aggregate quantities sensibly across the week.` : ""}`;
 
       // Persist user turn first so it shows up even on AI failure.
       // Wizard generation passes `silent: true` to skip persistence so its
       // internal prompts never leak into Dietitian Chat history.
+      const teamBrain = await import("./team-brain");
       if (!silent) {
         await storage.appendDietitianMessage({
           userId, role: "user", content: userTurn,
           hasPlan: false, hasShop: false,
         });
+        await teamBrain.mirrorToTeamThread(userId, "user", userTurn, "nutrition", "dietitian");
       }
 
       // Build the API replay. Prefer the client-supplied transcript when
@@ -10201,12 +10338,16 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         apiMsgs = parsed.data.messages;
       } else {
         const history = await storage.getDietitianMessages(userId, 20);
-        apiMsgs = history.map(m => ({
-          role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
-          content: m.content,
-        }));
+        const teamTurns = await teamBrain.teamChatTurnsFor(userId, ["nutrition"], 20);
+        const { normalizeTurns } = await import("@shared/team");
+        const mergedHistory = [
+          ...history.map(m => ({ at: new Date(m.createdAt ?? 0).getTime(), role: m.role === "assistant" ? ("assistant" as const) : ("user" as const), content: m.content })),
+          ...teamTurns.map(t => ({ at: new Date(t.createdAt).getTime(), role: t.role, content: t.content })),
+        ].sort((a, b) => a.at - b.at);
+        apiMsgs = normalizeTurns(mergedHistory.map(({ role, content }) => ({ role, content }))) as typeof apiMsgs;
         if (silent) {
           apiMsgs.push({ role: "user", content: userTurn });
+          apiMsgs = normalizeTurns(apiMsgs) as typeof apiMsgs;
         }
       }
 
@@ -10235,6 +10376,10 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         proposedShop: (shopJson as object | null) ?? null,
       });
 
+      if (saved) {
+        const extra = [planJson ? "I've proposed a 7-day meal plan — review it in your Meal plan." : "", shopJson ? "A shopping list is ready to review." : ""].filter(Boolean).join(" ");
+        await teamBrain.mirrorToTeamThread(userId, "assistant", [cleanReply === "(no response)" ? "" : cleanReply, extra].filter(Boolean).join("\n\n"), "nutrition", "dietitian");
+      }
       res.json({
         message: saved ? { ...saved, content: cleanReply } : null,
         proposedPlan: planJson,
@@ -13479,7 +13624,23 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       }
 
       const program = activeProgram ? await storage.getProgram(activeProgram.programId) : null;
-      const expectedWorkouts = program ? (period === "monthly" ? program.daysPerWeek * 4 : program.daysPerWeek) : (period === "monthly" ? 16 : 4);
+      // Prorate against how long the athlete has actually been training: a
+      // new account shouldn't get an F for the six days before it existed.
+      const periodDays = period === "monthly" ? 30 : 7;
+      const authUser = await authStorage.getUser(userId);
+      const firstLog = allLogs.reduce<Date | null>((min, l) => {
+        const d = l.completedAt ? new Date(l.completedAt) : null;
+        return d && (!min || d < min) ? d : min;
+      }, null);
+      const candidates = [activeProgram?.startedAt, authUser?.createdAt, firstLog]
+        .filter(Boolean).map((d) => new Date(d as Date));
+      const trackingStart = candidates.length ? new Date(Math.min(...candidates.map((d) => d.getTime()))) : startDate;
+      const windowStart = trackingStart > startDate ? trackingStart : startDate;
+      const daysTracked = Math.max(1, Math.ceil((now.getTime() - windowStart.getTime()) / 86_400_000));
+      const fullExpected = program ? (period === "monthly" ? program.daysPerWeek * 4 : program.daysPerWeek) : (period === "monthly" ? 16 : 4);
+      const expectedWorkouts = Math.max(1, Math.round(fullExpected * Math.min(1, daysTracked / periodDays)));
+      const provisional = (now.getTime() - trackingStart.getTime()) < 7 * 86_400_000;
+      const gradedFrom = new Date(trackingStart.getTime() + 7 * 86_400_000);
       const adherenceRate = Math.min(100, Math.round((periodLogs.length / Math.max(1, expectedWorkouts)) * 100));
       const setCompletionRate = periodSets > 0 ? Math.round((completedSets / periodSets) * 100) : 0;
       const volumeChange = prevVolume > 0 ? Math.round(((periodVolume - prevVolume) / prevVolume) * 100) : 0;
@@ -13501,13 +13662,15 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         adherenceRate,
         adherenceGrade: letterGrade(adherenceRate),
         setCompletionRate,
-        completionGrade: letterGrade(setCompletionRate),
+        completionGrade: periodSets > 0 ? letterGrade(setCompletionRate) : "—",
         totalVolume: Math.round(periodVolume),
         volumeChange,
-        volumeGrade: volumeChange >= 5 ? "A" : volumeChange >= 0 ? "B" : volumeChange >= -5 ? "C" : "D",
+        volumeGrade: periodVolume === 0 && prevVolume === 0 ? "—" : prevVolume === 0 ? "—" : volumeChange >= 5 ? "A" : volumeChange >= 0 ? "B" : volumeChange >= -5 ? "C" : "D",
         weightChange,
         overallScore,
         overallGrade: letterGrade(overallScore),
+        provisional,
+        gradedFrom: gradedFrom.toISOString(),
       });
     } catch (e: any) {
       console.error("Report card error:", e);
@@ -14013,13 +14176,58 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
       // Validate request payload BEFORE touching the daily counter so a
       // malformed client request can't burn through the user's quota.
-      const { exercise, reps, frameData } = req.body;
+      //
+      // The client measures the set on-device (shared/form-engine.ts: reps,
+      // ROM, tempo, per-rep faults) and sends those metrics plus up to three
+      // keyframes captured at the bottom of reps. The AI explains and
+      // prioritises the measurements; the score is the measured one.
+      const { exercise, reps } = req.body;
       if (!exercise || typeof exercise !== "string" || reps === undefined || typeof reps !== "number") {
         return res.status(400).json({ message: "Exercise name (string) and reps (number) required" });
       }
+      const { sanitizeSummary, describeSummary, memoryLine } = await import("@shared/form-engine");
+      const metrics = sanitizeSummary(req.body.metrics);
       const MAX_FRAME_SIZE = 2 * 1024 * 1024;
-      if (frameData && (typeof frameData !== "string" || frameData.length > MAX_FRAME_SIZE)) {
-        return res.status(400).json({ message: "Frame data too large or invalid" });
+      const rawFrames: unknown[] = Array.isArray(req.body.keyframes)
+        ? req.body.keyframes
+        : (req.body.frameData ? [req.body.frameData] : []);
+      if (rawFrames.length > 3 || rawFrames.some((f) => typeof f !== "string" || f.length > MAX_FRAME_SIZE || !f.startsWith("data:image/"))) {
+        return res.status(400).json({ message: "Keyframes too large or invalid" });
+      }
+      const keyframes = rawFrames as string[];
+
+      // What we can say from the measurements alone. Used when there is
+      // nothing for the AI to add (no reps tracked), when AI isn't
+      // configured, or when the AI call fails — never invented feedback.
+      const measuredOnly = (note: string) => {
+        if (!metrics) return null;
+        const d = describeSummary(metrics);
+        return {
+          analysis: [d.lines.join(" "), note].filter(Boolean).join(" "),
+          score: metrics.score,
+          scoreNote: metrics.scoreNote,
+          goodPoints: d.goodPoints,
+          tips: d.tips,
+          aiUsed: false,
+        };
+      };
+      const remember = async () => {
+        if (!metrics || metrics.reps === 0) return;
+        try {
+          const localDate = typeof req.body.localDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.localDate) ? req.body.localDate : getUtcDateString();
+          await storage.upsertCoachingMemory(userId, "latest_form_check", memoryLine({ ...metrics, exercise }, localDate));
+        } catch { /* best-effort */ }
+      };
+
+      const aiConfigured = !!(process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY);
+      if (metrics && (metrics.reps === 0 || !aiConfigured || keyframes.length === 0)) {
+        await remember();
+        return res.json(measuredOnly(
+          metrics.reps === 0 ? "" : !aiConfigured ? "Coach commentary is unavailable right now, so these are your measured results." : "",
+        ));
+      }
+      if (!metrics && keyframes.length === 0) {
+        return res.status(400).json({ message: "Nothing to analyse — no measured reps or frames." });
       }
 
       // Daily per-user cap so a single account can't run up the OpenAI bill.
@@ -14053,6 +14261,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         && coach.billingStatus === "active";
 
       let overageCharged = false;
+      let servedFromDailyCounter = false;
       let coachPoolUsed = false;
       let coachPoolOverageCents = 0;
       // Quota response surfaced to the client. The semantics depend on the
@@ -14118,17 +14327,16 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
             });
           }
         } else {
+          servedFromDailyCounter = true;
           remainingAfter = Math.max(0, limit - newCount);
           usedAfter = newCount;
         }
       }
 
       // Task #268 — for squat-pattern lifts inject the athlete's
-      // leverage bucket so the single-frame OpenAI prompt also produces
-      // build-specific cues. We can't run per-rep angle analysis from
-      // one frame, so we pass the rules-based framing only (uses the
-      // unknown-anthropometry / no-rep branches in buildCoachingNote
-      // when measurements aren't recorded).
+      // leverage bucket so the prompt also produces
+      // build-specific cues (rules-based framing from recorded
+      // measurements; unknown-anthropometry branch when absent).
       let anthropometryFraming = "";
       if (isSquatPatternExercise(exercise)) {
         const { computeFemurTorsoRatio, bucketForFemurTorso, buildCoachingNote } =
@@ -14144,51 +14352,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         anthropometryFraming = `\n\nAthlete leverage context (use this; do NOT issue a generic "knees over toes" warning):\n${note}`;
       }
 
-      const prompt = `You are an expert strength coach analyzing a ${exercise} set of ${reps} reps from a video frame. Provide form feedback in JSON format with exactly these fields:
-- "analysis": A 2-3 sentence overall assessment of the lift technique
-- "score": A number from 1-10 rating the form quality
-- "goodPoints": An array of 1-3 specific things done well
-- "tips": An array of 1-3 specific actionable improvements
-
-Consider: range of motion, bar/body path, joint alignment, tempo control, and muscle engagement.${anthropometryFraming}
-Return ONLY valid JSON, no markdown.`;
-
-      const messages: any[] = [{ role: "user", content: [] as any[] }];
-
-      if (frameData && frameData.startsWith("data:image")) {
-        messages[0].content.push({
-          type: "image_url",
-          image_url: { url: frameData, detail: "low" },
-        });
-      }
-
-      messages[0].content.push({ type: "text", text: prompt });
-
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
-        messages,
-        max_tokens: 500,
-        temperature: 0.7,
-      });
-
-      const raw = completion.choices[0]?.message?.content || "";
-      let feedback;
-      try {
-        const cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
-        feedback = JSON.parse(cleaned);
-      } catch {
-        feedback = {
-          analysis: `Good effort on ${reps} reps of ${exercise}. Focus on maintaining consistent form throughout each rep.`,
-          score: 7,
-          goodPoints: ["Completed the set", "Maintained control"],
-          tips: ["Focus on full range of motion", "Control the eccentric phase"],
-        };
-      }
-
-      feedback.score = Math.max(1, Math.min(10, Math.round(feedback.score || 7)));
-      feedback.goodPoints = Array.isArray(feedback.goodPoints) ? feedback.goodPoints.slice(0, 3) : [];
-      feedback.tips = Array.isArray(feedback.tips) ? feedback.tips.slice(0, 3) : [];
-      feedback.quota = {
+      const quota = {
         // `limitOut` is the cap that applied to this analysis: the athlete's
         // daily limit when served from the per-athlete counter, or the
         // coach's monthly pool cap when served from the coach pool.
@@ -14197,23 +14361,82 @@ Return ONLY valid JSON, no markdown.`;
         remaining: remainingAfter,
         resetsAt,
         overageCharged,
-        // When the analysis was served from the coach's pooled allowance,
-        // surface that fact so the UI can show "Used coach plan" instead of
-        // "1 less in your daily cap" — and report the per-analysis overage
-        // amount if the coach pool was exhausted and the coach was billed.
         coachPoolUsed,
         coachPoolOverageCents,
       };
 
-      res.json(feedback);
+      const measuredBlock = metrics ? [
+        `Measured on-device from pose tracking (trust these numbers; do not contradict them):`,
+        ...describeSummary(metrics).lines.map((l) => `- ${l}`),
+        `- Score from measured faults: ${metrics.score ?? "not scored"}${metrics.scoreNote ? ` (${metrics.scoreNote})` : ""}`,
+        `- Tracking quality: ${Math.round(metrics.trackingQuality * 100)}% of frames judgeable`,
+        metrics.faults.length
+          ? `- Faults: ${metrics.faults.map((f) => `${f.label} on reps ${f.reps.join(", ")}`).join("; ")}`
+          : "- Faults: none measured",
+        ...metrics.repDetails.slice(0, 12).map((r) =>
+          `- Rep ${r.index}: bottom ${r.bottomAngle}°, ROM ${r.romDeg}°, ${(r.eccentricMs / 1000).toFixed(1)}s lowering / ${(r.concentricMs / 1000).toFixed(1)}s lifting, torso ${r.torsoLeanAtBottom}° from vertical${r.faults.length ? `, faults: ${r.faults.map((f) => `${f.label} (${f.detail})`).join(", ")}` : ""}`),
+      ].join("\n") : "No on-device measurements were provided; judge only what is clearly visible.";
+
+      const frameNote = keyframes.length
+        ? `The attached image${keyframes.length > 1 ? "s are" : " is"} the camera frame at the bottom of ${keyframes.length > 1 ? "the first and last tracked reps" : "a tracked rep"}.`
+        : "";
+      const prompt = `You are the athlete's strength coach reviewing one set of ${exercise} (${reps} reps), filmed on their phone.
+
+${measuredBlock}
+
+${frameNote}
+
+Write feedback as JSON with exactly these fields:
+- "analysis": 2-3 sentences. Lead with the most important thing. Refer to specific reps when the data does.
+- "goodPoints": 0-3 short things that were genuinely good according to the measurements or clearly visible. Use an empty array rather than generic praise.
+- "tips": 0-3 short, specific cues, most important first, tied to the measured faults. Only add a fault that was not measured if it is clearly visible in the frames, and say so.
+
+Do not invent numbers. Do not give a score. Do not comment on things you can't see (e.g. grip, breathing).${anthropometryFraming}
+Return ONLY valid JSON, no markdown.`;
+
+      const content: any[] = keyframes.map((url) => ({ type: "image_url", image_url: { url, detail: "low" } }));
+      content.push({ type: "text", text: prompt });
+
+      let parsed: any = null;
+      try {
+        const completion = await openai.chat.completions.create({
+          model: "gpt-4o-mini",
+          messages: [{ role: "user", content }],
+          max_tokens: 500,
+          temperature: 0.3,
+        });
+        const raw = completion.choices[0]?.message?.content || "";
+        parsed = JSON.parse(raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim());
+        if (!parsed || typeof parsed.analysis !== "string") parsed = null;
+      } catch (aiErr: any) {
+        console.error("[video-coach] AI analysis failed:", aiErr?.message);
+        parsed = null;
+      }
+
+      if (!parsed) {
+        // The athlete didn't get coach commentary, so give the form check back.
+        if (servedFromDailyCounter) await storage.refundVideoCoachUsage(userId, usageDate).catch(() => {});
+        await remember();
+        const fallback = measuredOnly("Coach commentary didn't come through, so these are your measured results. This check wasn't counted.");
+        if (fallback) return res.json({ ...fallback, quota: servedFromDailyCounter ? { ...quota, used: Math.max(0, quota.used - 1), remaining: quota.remaining + 1 } : quota });
+        return res.status(502).json({ message: "Form analysis is unavailable right now. Your check wasn't counted." });
+      }
+
+      await remember();
+      const strings = (v: any) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).slice(0, 3) : []);
+      res.json({
+        analysis: parsed.analysis.slice(0, 600),
+        // The score is measured, never the model's guess.
+        score: metrics ? metrics.score : null,
+        scoreNote: metrics?.scoreNote ?? "Not scored — no on-device measurements.",
+        goodPoints: strings(parsed.goodPoints),
+        tips: strings(parsed.tips),
+        aiUsed: true,
+        quota,
+      });
     } catch (e: any) {
       console.error("Video coach analysis error:", e);
-      res.json({
-        analysis: `Set completed with ${req.body?.reps || 0} reps of ${req.body?.exercise || "exercise"}. Keep working on your form consistency.`,
-        score: 7,
-        goodPoints: ["Set completed successfully", "Good effort"],
-        tips: ["Focus on controlled movement", "Maintain proper breathing"],
-      });
+      res.status(500).json({ message: "Form analysis failed. Please try again." });
     }
   });
 
@@ -14246,6 +14469,17 @@ Return ONLY valid JSON, no markdown.`;
       } catch { return "(angle parse failed)"; }
     })();
     const dur = angles?.durationSec ?? null;
+    const engine = angles?.summary?.engine ?? null;
+    const engineBlock = engine
+      ? `\n\nMeasured rep by rep with the on-device form engine (trust these; do not contradict them):\n${[
+          ...formEngine.describeSummary(engine).lines.map((l: string) => `- ${l}`),
+          engine.faults.length
+            ? `- Faults: ${engine.faults.map((f: any) => `${f.label} on reps ${f.reps.join(", ")}`).join("; ")}`
+            : "- Faults: none measured",
+          ...engine.repDetails.slice(0, 12).map((r: any) => `- Rep ${r.index}: bottom ${r.bottomAngle}°, ROM ${r.romDeg}°, ${(r.eccentricMs / 1000).toFixed(1)}s lowering / ${(r.concentricMs / 1000).toFixed(1)}s lifting${r.faults.length ? `, ${r.faults.map((f: any) => f.label).join(", ")}` : ""}`),
+          `- Tracking quality: ${Math.round((engine.trackingQuality ?? 0) * 100)}% of sampled frames`,
+        ].join("\n")}`
+      : "";
     const minKnee = angles?.summary?.minKnee ?? null;
     const minHip = angles?.summary?.minHip ?? null;
     const tempoCadence = angles?.summary?.cadenceSec ?? null;
@@ -14263,7 +14497,7 @@ Joint angle data extracted via MediaPipe Pose:
 - Min hip angle: ${minHip ?? "?"}°
 - Estimated cadence: ${tempoCadence ?? "?"}s/rep
 - Frame samples:
-${sample}${anthroBlock}
+${sample}${engineBlock}${anthroBlock}
 
 Return ONLY valid JSON (no markdown) with this exact shape:
 {
@@ -14274,7 +14508,7 @@ Return ONLY valid JSON (no markdown) with this exact shape:
   "confidence": 78,
   "summary": "2-3 sentence overall verdict for the trainer"
 }
-Be technical, specific, and identify 2-3 actionable issues a real lifter might have. Confidence 0-100 reflects the data quality.`;
+Be technical and specific. Base issues on the measurements above; don't invent problems the data doesn't show, and use fewer cues rather than generic ones. Confidence 0-100 reflects the data quality (tracking quality, reps tracked).`;
   }
 
   app.post("/api/form-audits", isAuthenticated, async (req, res) => {
@@ -14294,6 +14528,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
       // the rules-based coaching note alongside the raw frames. Only
       // squat-pattern lifts trigger the analysis; bench / rows / overhead
       // pressing fall through to the generic flow.
+      if (parsed.data.angleSeriesJson?.summary && "engine" in parsed.data.angleSeriesJson.summary) {
+        parsed.data.angleSeriesJson.summary.engine = formEngine.sanitizeSummary(parsed.data.angleSeriesJson.summary.engine);
+      }
       const athleteProfile = await storage.getUserProfile(userId);
       const isSquat = isSquatPatternExercise(parsed.data.exerciseName);
       const frames = parsed.data.angleSeriesJson?.frames as SquatFrameSample[] | undefined;
@@ -14361,13 +14598,18 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
           const cleaned = raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
           let report: any;
           try { report = JSON.parse(cleaned); } catch {
+            // Unreadable AI output: fall back to what was measured, never to
+            // generic cues presented as analysis.
+            const engine = (enrichedAngleSeries as any)?.summary?.engine;
+            if (!engine) throw new Error("AI report unreadable and no measurements to fall back on");
+            const d = formEngine.describeSummary(engine);
             report = {
-              tempo: "Tempo data unavailable.",
-              barPath: "Bar path data unavailable.",
-              depthRom: "ROM data unavailable.",
-              cues: ["Confirm full ROM each rep", "Brace before initiating descent", "Maintain neutral spine"],
-              confidence: 50,
-              summary: raw.slice(0, 400) || "Pre-report generated. Review with the lifter.",
+              tempo: d.lines.find((l: string) => l.startsWith("Average tempo")) ?? "Tempo not measured.",
+              barPath: "Not assessed — review the video.",
+              depthRom: engine.faults.length ? engine.faults.map((f: any) => `${f.label} on reps ${f.reps.join(", ")}`).join("; ") : "No depth or range faults measured.",
+              cues: d.tips,
+              confidence: Math.round((engine.trackingQuality ?? 0) * 60),
+              summary: `Measurements only (AI draft unavailable). ${d.lines.join(" ")}`,
             };
           }
           report.cues = Array.isArray(report.cues) ? report.cues.slice(0, 3) : [];
@@ -14386,6 +14628,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
               }
             : report;
 
+          // Charge the athlete's AI allowance only once the report exists.
+          await tryConsume(userId, "form_audit");
           await storage.updateVideoAudit(audit.id, {
             status: "ready",
             reportJson: report,
@@ -14409,6 +14653,8 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         }
       })();
 
+      // Charged above when the async report succeeds, not on upload.
+      res.locals.aiNoCharge = true;
       res.json(audit);
     } catch (e: any) {
       console.error("create form audit error", e);
@@ -14419,7 +14665,10 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.get("/api/coach/form-audits", isAuthenticated, async (req, res) => {
     try {
       const coachId = getUserId(req);
-      const profile = await storage.getCoachProfile(coachId);
+      let profile = await storage.getCoachProfile(coachId);
+      if (!profile && (await storage.getUserProfile(coachId))?.role === "coach") {
+        profile = await storage.upsertCoachProfile({ coachUserId: coachId } as any);
+      }
       if (!profile) return res.status(403).json({ message: "Coach profile required" });
       const audits = await storage.getVideoAuditsForCoach(coachId);
       const enriched = await Promise.all(audits.map(async (a) => {
@@ -14548,7 +14797,15 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
   app.get("/api/coach/profile", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const profile = await storage.getCoachProfile(userId);
+      let profile = await storage.getCoachProfile(userId);
+      // Every coach needs a coach_profiles row (billing, white label, form
+      // audits all key off it). Registration only sets the role, so create
+      // the row the first time a coach loads it; onboardingComplete=false
+      // sends them through the setup wizard.
+      if (!profile) {
+        const up = await storage.getUserProfile(userId);
+        if (up?.role === "coach") profile = await storage.upsertCoachProfile({ coachUserId: userId } as any);
+      }
       res.json(profile || null);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -16979,6 +17236,16 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
     }
   });
 
+  // What this deployment can actually do, so the client hides actions that
+  // would only fail (AI features without a model key, billing without
+  // Stripe). Booleans only; never exposes key values.
+  app.get("/api/capabilities", (_req, res) => {
+    res.json({
+      ai: !!(process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY),
+      billing: !!process.env.STRIPE_SECRET_KEY,
+    });
+  });
+
   app.get("/api/me/coach", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -17081,9 +17348,9 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
         return res.json({ text: fallback, source: "fallback" });
       }
 
-      const { buildMemoryContext: buildMemCtxBriefing } = await import("./coaching-memory-service");
-      const memCtxBriefing = await buildMemCtxBriefing(userId);
-      const sys = `${memCtxBriefing ? memCtxBriefing + "\n\n" : ""}You are Aithos AI — the intelligence layer of a $100/month elite fitness platform. You write the first thing a serious athlete reads when they open the app. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
+      const { buildTeamSystemPrompt } = await import("./team-brain");
+      const teamCtxBriefing = await buildTeamSystemPrompt(userId, "head", { channel: "none" });
+      const sys = `${teamCtxBriefing}\n\nDAILY READ: You write, on behalf of the whole team, the first thing the athlete reads when they open the app. It must agree with today's team plan. Rules: 2 sentences only. Reference exactly one specific data point. No greetings. No emojis. No filler phrases ("Great job", "Keep it up"). Write like a world-class coach who has studied their data and is giving a direct, insightful observation. Start with the user's first name.`;
       const userMsg = [
         `Athlete: ${firstName}. Pathway: ${pathway}.`,
         `Streak: ${streak} days.`,
@@ -17096,7 +17363,7 @@ Be technical, specific, and identify 2-3 actionable issues a real lifter might h
 
       try {
         const r = await anthropic.messages.create({
-          model: "claude-sonnet-4-20250514",
+          model: "claude-sonnet-4-6",
           max_tokens: 240,
           system: sys,
           messages: [{ role: "user", content: userMsg }],
@@ -18416,13 +18683,14 @@ Return ONLY valid JSON with this exact structure:
           }
         }
 
-        const { buildMemoryContext: buildMemCtxMicro } = await import("./coaching-memory-service");
-        memCtxMicro = await buildMemCtxMicro(userId);
+        const { buildTeamBrief } = await import("./team-brain");
+        const b = await buildTeamBrief(userId, { channel: "none", includeTeamLog: false });
+        memCtxMicro = b ? `WHAT THE COACHING TEAM KNOWS (respect pain flags and today's plan):\n${b}` : "";
       } catch (ctxErr) {
         console.warn("[micro-session] context enrichment failed, using defaults:", ctxErr instanceof Error ? ctxErr.message : ctxErr);
       }
 
-      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are Aithos AI building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
+      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are the Head Coach on the athlete's Aithōs team building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
       const usr = `Build a ${input.durationMinutes}-minute ${input.intent} micro-session.\nEquipment available: ${input.equipment.join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;
@@ -19678,8 +19946,13 @@ async function registerWearableAndBillingRoutes(
         return res.json({ configured: true, ok: true, backfillStarted: isFirstConnect });
       }
 
+      if (!cfg.configured && process.env.NODE_ENV === "production") {
+        // No OAuth keys: never fake a connection (or sample data) for a real
+        // athlete. Development keeps the demo path below.
+        return res.status(503).json({ configured: false, message: `${cfg.label} isn't available yet.` });
+      }
       if (!cfg.configured) {
-        // Allow demo connection even without OAuth creds, but flag clearly.
+        // Dev only: demo connection without OAuth creds, flagged clearly.
         await storage.upsertWearableConnection({
           userId, provider, status: "connected",
           lastError: "Demo mode — provider OAuth keys not configured",
@@ -20663,7 +20936,14 @@ async function registerWearableAndBillingRoutes(
       try {
         const userId = getUserId(req);
         const rows = await storage.getRecoveryChatMessages(userId, 50);
-        res.json(rows);
+        // One team conversation: include the athlete's team-chat exchanges
+        // with the Recovery Coach and PT (negative ids keep keys unique).
+        const { teamChatTurnsFor } = await import("./team-brain");
+        const fromTeam = (await teamChatTurnsFor(userId, ["recovery", "pt"])).map(t => ({
+          id: -t.id, userId, role: t.role, content: t.content, createdAt: t.createdAt, fromTeamChat: true,
+        }));
+        res.json([...rows, ...fromTeam].sort((a: any, b: any) =>
+          new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime()));
       } catch (e: any) {
         res.status(500).json({ message: e.message });
       }
@@ -20682,16 +20962,20 @@ async function registerWearableAndBillingRoutes(
         await storage.appendRecoveryChatMessage({
           userId, role: "user", content: parsed.data.content,
         });
+        const teamBrainRec = await import("./team-brain");
+        await teamBrainRec.mirrorToTeamThread(userId, "user", parsed.data.content, "recovery", "recovery");
 
         const ctx = await loadHubContext(userId);
         const history = await storage.getRecoveryChatMessages(userId, 20);
-        const messages = history.map(m => ({
-          role: m.role === "assistant" ? "assistant" as const : "user" as const,
-          content: m.content,
-        }));
+        const teamTurnsRec = await teamBrainRec.teamChatTurnsFor(userId, ["recovery", "pt"], 20);
+        const { normalizeTurns: normalizeRec } = await import("@shared/team");
+        const messages = normalizeRec([
+          ...history.map(m => ({ at: new Date(m.createdAt).getTime(), role: m.role === "assistant" ? "assistant" as const : "user" as const, content: m.content })),
+          ...teamTurnsRec.map(t => ({ at: new Date(t.createdAt).getTime(), role: t.role, content: t.content })),
+        ].sort((a, b) => a.at - b.at).map(({ role, content }) => ({ role, content }))) as Array<{ role: "user" | "assistant"; content: string }>;
 
-        const { buildMemoryContext: buildMemCtxRecovery } = await import("./coaching-memory-service");
-        const memCtxRecovery = await buildMemCtxRecovery(userId);
+        const { buildTeamSystemPrompt } = await import("./team-brain");
+        const teamCtxRecovery = await buildTeamSystemPrompt(userId, "recovery", { channel: "recovery" });
         const baseSystem = buildCoachSystemPrompt({
           readiness: ctx.readiness,
           hrvMs: ctx.hrv,
@@ -20704,7 +20988,7 @@ async function registerWearableAndBillingRoutes(
           trainingGoal: ctx.trainingGoal,
           cyclePhase: ctx.cyclePhase,
         });
-        const system = memCtxRecovery ? `${memCtxRecovery}\n\n${baseSystem}` : baseSystem;
+        const system = `${teamCtxRecovery}\n\nRECOVERY COACH INSTRUCTIONS:\n${baseSystem}`;
 
         let assistantText = "";
         try {
@@ -20722,11 +21006,13 @@ async function registerWearableAndBillingRoutes(
         } catch (aiErr: any) {
           console.error("[recovery/chat] Anthropic call failed:", aiErr?.message || aiErr);
           assistantText = "Connection issue. Please try again.";
+          res.locals.aiNoCharge = true;
         }
 
         const saved = await storage.appendRecoveryChatMessage({
           userId, role: "assistant", content: assistantText,
         });
+        await teamBrainRec.mirrorToTeamThread(userId, "assistant", assistantText, "recovery", "recovery");
         res.json({ message: saved, passiveOnly: ctx.passiveOnly });
       } catch (e: any) {
         res.status(500).json({ message: e.message });
@@ -22014,6 +22300,11 @@ async function registerWearableAndBillingRoutes(
 
   app.post("/api/commitment-contract", isAuthenticated, async (req, res) => {
     try {
+      // Real-money stakes stay off until the owner has reviewed the terms
+      // and refund flow. Opt in with ENABLE_COMMITMENT_CONTRACTS=1.
+      if (process.env.NODE_ENV === "production" && process.env.ENABLE_COMMITMENT_CONTRACTS !== "1") {
+        return res.status(403).json({ message: "Commitment contracts aren't available yet." });
+      }
       const userId = getUserId(req);
       const stripeSvc = await import("./stripe-service");
       const { isCommitmentCharityKey } = await import("@shared/commitment-charities");
@@ -22971,12 +23262,13 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         message: z.string().max(2000).optional().default(""),
         image: z.string().optional(),
         mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]).optional(),
-        focus: z.enum(["trainer", "nutrition", "recovery", "pt", "longevity"]).optional(),
+        focus: z.enum(["trainer", "nutrition", "recovery", "pt", "longevity", "form"]).optional(),
       }).refine((d) => (d.message && d.message.trim().length > 0) || !!d.image, {
         message: "Provide a message or an image.",
       }).parse(req.body);
       const { runCoachAgentTurn } = await import("./coach-agent-service");
       const turn = await runCoachAgentTurn(userId, parsed.message, parsed.image, parsed.mediaType, parsed.focus);
+      if ((turn as any).degraded) res.locals.aiNoCharge = true; // AI unreachable → not metered
       res.json(turn);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid message" });

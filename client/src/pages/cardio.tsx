@@ -207,7 +207,7 @@ function HeroCard({ profile }: { profile: CardioProfile | null }) {
             </defs>
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-3xl font-bold text-white tabular-nums" data-testid="text-hero-vo2">
+            <span className="text-3xl font-bold text-foreground tabular-nums" data-testid="text-hero-vo2">
               {vo2 ? vo2.toFixed(1) : "—"}
             </span>
             <span className="text-[10px] text-[var(--t3)] uppercase tracking-wider">VO2max</span>
@@ -218,12 +218,12 @@ function HeroCard({ profile }: { profile: CardioProfile | null }) {
           <div>
             <Badge
               variant="secondary"
-              className={`text-[10px] mb-1.5 ${vo2 ? "bg-white/10 border-white/10 text-white" : "bg-white/5 text-[var(--t3)]"}`}
+              className={`text-[10px] mb-1.5 ${vo2 ? "bg-white/10 border-white/10 text-foreground" : "bg-white/5 text-[var(--t3)]"}`}
               data-testid="badge-fitness-level"
             >
               {vo2Label(vo2)}
             </Badge>
-            <p className="text-white text-sm font-medium">
+            <p className="text-foreground text-sm font-medium">
               {vo2 && goal
                 ? `${Math.round(progress * 100)}% to goal (${goal})`
                 : vo2
@@ -235,19 +235,19 @@ function HeroCard({ profile }: { profile: CardioProfile | null }) {
           <div className="flex gap-4">
             {profile?.hrMax && (
               <div>
-                <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-hrmax">{profile.hrMax}</p>
+                <p className="text-lg font-bold text-foreground tabular-nums" data-testid="text-hero-hrmax">{profile.hrMax}</p>
                 <p className="text-[10px] text-[var(--t3)]">HR Max</p>
               </div>
             )}
             {profile?.daysPerWeek && (
               <div>
-                <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-days">{profile.daysPerWeek}</p>
+                <p className="text-lg font-bold text-foreground tabular-nums" data-testid="text-hero-days">{profile.daysPerWeek}</p>
                 <p className="text-[10px] text-[var(--t3)]">Days/Wk</p>
               </div>
             )}
             {profile?.hrRest && (
               <div>
-                <p className="text-lg font-bold text-white tabular-nums" data-testid="text-hero-hrrest">{profile.hrRest}</p>
+                <p className="text-lg font-bold text-foreground tabular-nums" data-testid="text-hero-hrrest">{profile.hrRest}</p>
                 <p className="text-[10px] text-[var(--t3)]">HR Rest</p>
               </div>
             )}

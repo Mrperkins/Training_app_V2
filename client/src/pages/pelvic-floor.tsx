@@ -315,11 +315,8 @@ export default function PelvicFloor() {
   } as const;
 
   const titleStyle = {
-    fontFamily: "var(--font-display)",
-    fontSize: 32,
-    lineHeight: 0.95,
-    letterSpacing: 1.2,
-    textTransform: "uppercase" as const,
+    fontFamily: "var(--font-sans)",
+    fontSize: 26, fontWeight: 500, lineHeight: 1.15, letterSpacing: "-0.02em",
   };
 
   const sectionTitle = {

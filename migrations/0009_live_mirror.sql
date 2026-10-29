@@ -1,0 +1,1 @@
+ALTER TABLE "creator_live_sessions" ADD COLUMN "mirror" boolean DEFAULT false NOT NULL;

@@ -4,6 +4,7 @@
 // boundary so existing data math doesn't need to change.
 
 export type WeightUnit = "lb" | "kg";
+import { asDate } from "@/lib/dates";
 export type DistanceUnit = "mi" | "km";
 export type TimeFormat = "12h" | "24h";
 
@@ -40,7 +41,7 @@ export function formatDistance(
 }
 
 export function formatTime(date: Date | string | number, format: TimeFormat): string {
-  const d = date instanceof Date ? date : new Date(date);
+  const d = date instanceof Date ? date : asDate(date);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleTimeString(undefined, {
     hour: "numeric",

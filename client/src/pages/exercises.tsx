@@ -19,35 +19,13 @@ import { getMuscleGroupImageUrl, getMuscleGroupLabel } from "@shared/muscle-grou
 import type { ReactNode } from "react";
 
 import imgBackSquat from "@/assets/images/exercises/back-squat.jpg";
-import imgBenchPress from "@/assets/images/exercises/barbell-bench-press.jpg";
-import imgBarbellCurl from "@/assets/images/exercises/barbell-curl.jpg";
-import imgBarbellRow from "@/assets/images/exercises/barbell-row.jpg";
-import imgBulgarianSplit from "@/assets/images/exercises/bulgarian-split-squat.jpg";
-import imgCableFly from "@/assets/images/exercises/cable-fly.jpg";
-import imgCalfRaise from "@/assets/images/exercises/calf-raise.jpg";
-import imgDeadlift from "@/assets/images/exercises/deadlift.jpg";
-import imgDip from "@/assets/images/exercises/dip.jpg";
-import imgDumbbellCurl from "@/assets/images/exercises/dumbbell-curl.jpg";
-import imgFacePull from "@/assets/images/exercises/face-pull.jpg";
 import imgFrontSquat from "@/assets/images/exercises/front-squat.jpg";
-import imgGoodMorning from "@/assets/images/exercises/good-morning.jpg";
-import imgHammerCurl from "@/assets/images/exercises/hammer-curl.jpg";
-import imgHangingLeg from "@/assets/images/exercises/hanging-leg-raise.jpg";
-import imgHipThrust from "@/assets/images/exercises/hip-thrust.jpg";
-import imgInclinePress from "@/assets/images/exercises/incline-press.jpg";
-import imgLateralRaise from "@/assets/images/exercises/lateral-raise.jpg";
-import imgLatPulldown from "@/assets/images/exercises/lat-pulldown.jpg";
-import imgLegCurl from "@/assets/images/exercises/leg-curl.jpg";
-import imgLegExtension from "@/assets/images/exercises/leg-extension.jpg";
-import imgLegPress from "@/assets/images/exercises/leg-press.jpg";
-import imgOverheadPress from "@/assets/images/exercises/overhead-press.jpg";
+import imgDumbbellCurl from "@/assets/images/exercises/dumbbell-curl.jpg";
 import imgPlank from "@/assets/images/exercises/plank.jpg";
-import imgPullUp from "@/assets/images/exercises/pull-up.jpg";
-import imgPushUp from "@/assets/images/exercises/push-up.jpg";
-import imgRdl from "@/assets/images/exercises/romanian-deadlift.jpg";
-import imgShrug from "@/assets/images/exercises/shrug.jpg";
-import imgSkullCrusher from "@/assets/images/exercises/skull-crusher.jpg";
-import imgTricepsPressdown from "@/assets/images/exercises/triceps-pressdown.jpg";
+// File names don't match content for these two; named here by what they show.
+import imgBarbellBench from "@/assets/images/exercises/overhead-press.jpg";
+import imgDumbbellPress from "@/assets/images/exercises/incline-press.jpg";
+import imgLegPressMachine from "@/assets/images/exercises/push-up.jpg";
 
 // ─── Hero KPI cell — matches analytics/programs hero strip ───────────
 function HeroKpi({
@@ -86,117 +64,24 @@ function HeroKpi({
   );
 }
 
-// Per-exercise stock photos. Keyed by lowercase exercise name (the same form
-// used in the seed list). The lookup falls back to the muscle-group webp when
-// no specific image is mapped, so unmapped exercises still get visuals.
-const NAME_TO_IMAGE: Record<string, string> = {
-  // Squats
-  "back squat": imgBackSquat,
-  "low-bar back squat": imgBackSquat,
-  "pause high-bar squat": imgBackSquat,
-  "sumo box squat": imgBackSquat,
-  "front squat": imgFrontSquat,
-  // Bench / chest press
-  "barbell bench press": imgBenchPress,
-  "pause barbell bench press": imgBenchPress,
-  "flat-back barbell bench press": imgBenchPress,
-  "barbell floor press": imgBenchPress,
-  "close-grip bench press": imgBenchPress,
-  "dumbbell incline press": imgInclinePress,
-  "incline barbell press": imgInclinePress,
-  "incline dumbbell press": imgInclinePress,
-  "standing arnold dumbbell press": imgOverheadPress,
-  "dumbbell seated shoulder press": imgOverheadPress,
-  // Deadlift family
-  "deadlift": imgDeadlift,
-  "pause deadlift": imgDeadlift,
-  "block pull": imgDeadlift,
-  "romanian deadlift": imgRdl,
-  "snatch-grip romanian deadlift": imgRdl,
-  "pull-through": imgRdl,
-  // Overhead press
-  "overhead press": imgOverheadPress,
-  "military press": imgOverheadPress,
-  // Pull-ups / chin-ups
-  "weighted pull-up": imgPullUp,
-  "neutral grip pull-up": imgPullUp,
-  "eccentric-accentuated pull-up": imgPullUp,
-  "chin-up": imgPullUp,
-  "single-arm lat pulldown": imgLatPulldown,
-  "lat pulldown": imgLatPulldown,
-  "behind-neck lat pulldown": imgLatPulldown,
-  "neutral-grip pulldown": imgLatPulldown,
-  "lat pullover": imgLatPulldown,
-  // Dips
-  "weighted dip": imgDip,
-  "assisted dip": imgDip,
-  // Rows
-  "pendlay row": imgBarbellRow,
-  "helms row": imgBarbellRow,
-  "chest-supported dumbbell row": imgBarbellRow,
-  "chest-supported t-bar row": imgBarbellRow,
-  "dumbbell row": imgBarbellRow,
-  "single-arm row": imgBarbellRow,
-  // Hip / glute
-  "hip thrust": imgHipThrust,
-  "hip abduction": imgHipThrust,
-  "band lateral walk": imgHipThrust,
-  "barbell 45 degree hyperextension": imgGoodMorning,
-  "good morning": imgGoodMorning,
-  // Bulgarian / lunge
-  "bulgarian split squat": imgBulgarianSplit,
-  "dumbbell walking lunge": imgBulgarianSplit,
-  // Leg machines
-  "leg extension": imgLegExtension,
-  "single-leg leg extension": imgLegExtension,
-  "leg curl": imgLegCurl,
-  "lying leg curl": imgLegCurl,
-  "nordic ham curl": imgLegCurl,
-  "glute ham raise": imgLegCurl,
-  // Curl family
-  "barbell curl": imgBarbellCurl,
-  "ez bar curl": imgBarbellCurl,
-  "single-arm cable curl": imgBarbellCurl,
-  "dumbbell supinated curl": imgDumbbellCurl,
-  "incline dumbbell curl": imgDumbbellCurl,
-  "concentration bicep curl": imgDumbbellCurl,
-  "hammer curl": imgHammerCurl,
-  // Triceps
-  "triceps pressdown": imgTricepsPressdown,
-  "single-arm rope tricep extension": imgTricepsPressdown,
-  "barbell skull crusher": imgSkullCrusher,
-  "floor skull crusher": imgSkullCrusher,
-  // Lateral raise / shoulders / face pull
-  "dumbbell lateral raise": imgLateralRaise,
-  "lean-away lateral raise": imgLateralRaise,
-  "cable lateral raise": imgLateralRaise,
-  "upright row": imgLateralRaise,
-  "face pull": imgFacePull,
-  "seated face pull": imgFacePull,
-  "band pull-apart": imgFacePull,
-  // Chest flye / pec
-  "pec flye": imgCableFly,
-  "pec deck": imgCableFly,
-  "reverse pec deck": imgCableFly,
-  "cable flye": imgCableFly,
-  // Push-up / plank
-  "deficit push-up": imgPushUp,
-  // Calves
-  "standing calf raise": imgCalfRaise,
-  "seated calf raise": imgCalfRaise,
-  // Traps
-  "dumbbell shrug": imgShrug,
-  "incline shrug": imgShrug,
-  // Core
-  "hanging leg raise": imgHangingLeg,
-  "v sit-up": imgHangingLeg,
-  "bicycle crunch": imgHangingLeg,
-};
+// Per-exercise photos — only where the photo actually shows that movement.
+// (Several bundled stock photos showed unrelated scenes — park benches for
+// bench press, antelopes for calf raises — so they're no longer used.)
+// Everything else uses the muscle-group visual.
+const VERIFIED_IMAGES: Array<[RegExp, string | null]> = [
+  [/split squat|bulgarian|pistol/i, null],
+  [/front squat/i, imgFrontSquat],
+  [/squat/i, imgBackSquat],
+  [/leg press/i, imgLegPressMachine],
+  [/(dumbbell|db)\b.*\b(bench|incline|chest|floor) press|incline.*(dumbbell|db)/i, imgDumbbellPress],
+  [/bench press|floor press/i, imgBarbellBench],
+  [/(?<!leg )curl/i, imgDumbbellCurl],
+  [/plank/i, imgPlank],
+];
 
 function imageForExercise(ex: { name: string; muscleGroup: string }): string {
-  const k = ex.name.toLowerCase().trim();
-  if (NAME_TO_IMAGE[k]) return NAME_TO_IMAGE[k];
-  return getMuscleGroupImageUrl(ex.muscleGroup);
+  const hit = VERIFIED_IMAGES.find(([re]) => re.test(ex.name));
+  return hit?.[1] ?? getMuscleGroupImageUrl(ex.muscleGroup);
 }
 
 function muscleSlug(mg: string): string {
@@ -1298,34 +1183,7 @@ export default function ExercisesPage() {
               >
                 {todayStr} · {totalCount} EXERCISE{totalCount === 1 ? "" : "S"}
               </div>
-              <div
-                data-testid="text-display-title-line1"
-                style={{
-                  fontFamily: DISP,
-                  fontSize: 52,
-                  color: C.t1,
-                  letterSpacing: 1.5,
-                  lineHeight: 0.88,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                }}
-              >
-                EXERCISE
-              </div>
-              <div
-                data-testid="text-display-title-line2"
-                style={{
-                  fontFamily: DISP,
-                  fontSize: 52,
-                  color: C.volt,
-                  letterSpacing: 1.5,
-                  lineHeight: 0.88,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                }}
-              >
-                LIBRARY
-              </div>
+              <div data-testid="text-display-title-line1" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Exercise Library</div>
             </div>
             <div
               style={{

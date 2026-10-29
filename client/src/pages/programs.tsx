@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useMemo, useEffect, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
@@ -14,7 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
 import type { Program, UserProgram, UserProfile, WorkoutLog } from "@shared/schema";
-import { PATHWAYS, type PathwayKey, pathwayMatchesText } from "@shared/pathways";
+import { PATHWAYS, type PathwayKey, pathwayMatchesText, pathwayInk } from "@shared/pathways";
 
 // ─── Pathway compatibility (server-side screen) ─────────────────────────
 // One row per program for the caller's active pathway. `conflicts` lists
@@ -38,7 +39,7 @@ import programFullbody from "../assets/images/program-fullbody.webp";
 import programUpperlower from "../assets/images/program-upperlower.webp";
 import programBodypart from "../assets/images/program-bodypart.webp";
 
-// ─── Local design tokens — mirror Progress page palette over Aithos.Fit ──────
+// ─── Local design tokens — mirror Progress page palette over Aithōs ──────
 const D = {
   bg: C.ink,
   card: C.ink2,
@@ -220,11 +221,13 @@ function HeroStat({
 const SectionTitle = ({ children, testId }: { children: ReactNode; testId?: string }) => (
   <div
     style={{
-      fontFamily: D.disp,
-      fontSize: 22,
-      letterSpacing: 1,
+      fontFamily: "var(--font-mono, ui-monospace, monospace)",
+      fontSize: 11,
+      letterSpacing: "0.14em",
+      textTransform: "uppercase",
+      fontWeight: 500,
       marginBottom: 10,
-      color: D.white,
+      color: "var(--t3)",
     }}
     data-testid={testId}
   >
@@ -952,29 +955,7 @@ function ProgramsTabContent() {
                   {todayStr}
                   {currentWeek != null ? ` · Week ${currentWeek}` : ""}
                 </div>
-                <div
-                  style={{
-                    fontFamily: D.disp,
-                    fontSize: 52,
-                    color: D.white,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                  }}
-                >
-                  PROGRAM
-                </div>
-                <div
-                  style={{
-                    fontFamily: D.disp,
-                    fontSize: 52,
-                    color: D.volt,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                  }}
-                  data-testid="text-programs-title"
-                >
-                  LIBRARY
-                </div>
+                <div data-testid="text-programs-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Program Library</div>
               </div>
               <div
                 style={{
@@ -1311,7 +1292,7 @@ function ProgramsTabContent() {
               <SideTile
                 accent={D.volt}
                 icon="cpu"
-                label="Aithos AI · CUSTOM"
+                label={`${brandName()} AI · CUSTOM`}
                 title="Program Builder"
                 subtitle="A few questions → personalized plan"
                 onClick={() => setLocation("/ai-program")}
@@ -1349,7 +1330,7 @@ function ProgramsTabContent() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
                     style={{
-                      fontSize: 9, fontWeight: 800, color: userPathwayDef.color,
+                      fontSize: 9, fontWeight: 800, color: pathwayInk(userPathwayDef.color),
                       letterSpacing: 1.4, textTransform: "uppercase", marginBottom: 4,
                       fontFamily: D.sans,
                     }}
@@ -1358,7 +1339,7 @@ function ProgramsTabContent() {
                     {userPathwayDef.badge && (
                       <span style={{
                         marginLeft: 6,
-                        background: `${userPathwayDef.color}1f`, color: userPathwayDef.color,
+                        background: `${userPathwayDef.color}1f`, color: pathwayInk(userPathwayDef.color),
                         padding: "1px 5px", borderRadius: 3, fontSize: 8,
                         letterSpacing: 1, fontWeight: 800,
                       }}>{userPathwayDef.badge}</span>
@@ -1439,7 +1420,7 @@ function ProgramsTabContent() {
                     alignItems: "center",
                     gap: 6,
                     background: pathwaySafeOnly ? userPathwayDef.color : "transparent",
-                    color: pathwaySafeOnly ? "#000" : userPathwayDef.color,
+                    color: pathwaySafeOnly ? "#000" : pathwayInk(userPathwayDef.color),
                     border: `1px solid ${pathwaySafeOnly ? userPathwayDef.color : tint(userPathwayDef.color, 35)}`,
                     borderRadius: 999,
                     padding: "6px 12px",
@@ -1451,7 +1432,7 @@ function ProgramsTabContent() {
                     cursor: "pointer",
                   }}
                 >
-                  <Ic n="check" sz={11} col={pathwaySafeOnly ? "#000" : userPathwayDef.color} />
+                  <Ic n="check" sz={11} col={pathwaySafeOnly ? "#000" : pathwayInk(userPathwayDef.color)} />
                   Pathway-safe only
                 </button>
                 {pathwaySafeOnly && (
@@ -1603,8 +1584,9 @@ function ProgramsTabContent() {
                           <div
                             data-testid={`pill-pathway-match-${program.id}`}
                             style={{
-                              background: userPathwayDef.color,
-                              color: "#000",
+                              background: "transparent",
+                              border: "1px solid var(--seam-b)",
+                              color: "var(--t2)",
                               fontSize: 9,
                               fontWeight: 800,
                               letterSpacing: 1.2,
@@ -1616,7 +1598,7 @@ function ProgramsTabContent() {
                               gap: 4,
                             }}
                           >
-                            <Ic n="check" sz={9} col="#000" />
+                            <Ic n="check" sz={9} col="var(--t2)" />
                             Matches your pathway
                           </div>
                         )}
@@ -1802,13 +1784,13 @@ function ProgramsTabContent() {
                           fontWeight: 700,
                           letterSpacing: 1,
                           textTransform: "uppercase",
-                          color: userPathwayDef.color,
+                          color: pathwayInk(userPathwayDef.color),
                           display: "flex",
                           alignItems: "center",
                           gap: 6,
                         }}
                       >
-                        <Ic n="activity" sz={11} col={userPathwayDef.color} />
+                        <Ic n="activity" sz={11} col={pathwayInk(userPathwayDef.color)} />
                         Not recommended for {userPathwayDef.label}
                       </div>
                     )}
@@ -1849,7 +1831,7 @@ function ProgramsTabContent() {
                                 fontWeight: 800,
                                 letterSpacing: 1.4,
                                 textTransform: "uppercase",
-                                color: userPathwayDef.color,
+                                color: pathwayInk(userPathwayDef.color),
                                 marginBottom: 8,
                               }}
                             >

@@ -30,548 +30,17 @@ import { useTacticalAudio, emitTacticalEvent } from "@/lib/tactical-audio";
 import { VoiceSettingsSheet } from "@/components/voice-settings-sheet";
 import { VoiceCoachIntro } from "@/components/voice-coach-intro";
 
+import {
+  RepTracker, resolveExercise, computeAngles, detectOrientation, trackedSide, MIN_RELIABLE_FPS,
+  framingHint as engineFramingHint,
+  type Angles, type SideAngles, type ExerciseProfile, type SetSummary, type RepFault, type Lm,
+} from "@shared/form-engine";
+import { createPoseLandmarker } from "@/lib/mediapipe";
+import { FormResults, measuredFeedback, localDateKey, type FormFeedback } from "@/components/form-results";
+
 interface Landmark { x: number; y: number; z?: number; visibility: number }
 
-interface JointAngles {
-  leftKnee: number;
-  rightKnee: number;
-  leftHip: number;
-  rightHip: number;
-  leftElbow: number;
-  rightElbow: number;
-  leftShoulder: number;
-  rightShoulder: number;
-  leftAnkle: number;
-  rightAnkle: number;
-  torsoAngle: number;
-}
-
-interface FormFeedback {
-  analysis: string;
-  score: number;
-  tips: string[];
-  goodPoints: string[];
-}
-
-// MediaPipe Pose landmark indices used by the validators below.
-const LM = {
-  NOSE: 0,
-  L_SHOULDER: 11, R_SHOULDER: 12,
-  L_ELBOW: 13, R_ELBOW: 14,
-  L_WRIST: 15, R_WRIST: 16,
-  L_HIP: 23, R_HIP: 24,
-  L_KNEE: 25, R_KNEE: 26,
-  L_ANKLE: 27, R_ANKLE: 28,
-  L_HEEL: 29, R_HEEL: 30,
-  L_FOOT_INDEX: 31, R_FOOT_INDEX: 32,
-};
-
-const VIS_THRESHOLD = 0.55;
-
-interface ExerciseConfig {
-  primaryJoint: "knee" | "elbow" | "hip" | "shoulder" | "ankle";
-  // Both ends — going below downThreshold = "down" candidate, above upThreshold = "up" candidate.
-  downThreshold: number;
-  upThreshold: number;
-  // Min ms the joint must dwell at each end before transitioning. Stops blips/swings counting.
-  dwellMs: number;
-  // Landmarks that MUST be visible (>= VIS_THRESHOLD) for any rep to count.
-  requiredLandmarks: number[];
-  // Returns null if framing is fine, else a short hint to show the user.
-  framingHint: (lm: Landmark[]) => string | null;
-  // Preferred camera orientation. "side" lifts read joint angles cleanly only when the
-  // athlete is rotated 90° to the camera (RDL, deadlift, hip thrust, calf raise, row).
-  // "front" lifts need the athlete facing the camera so left/right symmetry is visible
-  // (lateral raise, overhead press). "either" skips the orientation check entirely.
-  preferredOrientation: "front" | "side" | "either";
-  // Returns true if the *secondary* joint pattern corroborates the primary. Stops arm waves
-  // counting as squats etc. by requiring a second body part to actually move.
-  corroborate: (a: JointAngles, phase: "down" | "up") => boolean;
-  formChecks: string[];
-}
-
-function vis(lm: Landmark[], idx: number): boolean {
-  const p = lm[idx];
-  return !!p && (p.visibility ?? 0) >= VIS_THRESHOLD;
-}
-
-function allVisible(lm: Landmark[], indices: number[]): boolean {
-  return indices.every(i => vis(lm, i));
-}
-
-// Standing posture: hips clearly above knees, shoulders clearly above hips. Y grows downward.
-function isStanding(lm: Landmark[]): boolean {
-  const lHip = lm[LM.L_HIP], rHip = lm[LM.R_HIP];
-  const lKnee = lm[LM.L_KNEE], rKnee = lm[LM.R_KNEE];
-  const lSh = lm[LM.L_SHOULDER], rSh = lm[LM.R_SHOULDER];
-  if (!lHip || !rHip || !lKnee || !rKnee || !lSh || !rSh) return false;
-  const hipY = (lHip.y + rHip.y) / 2;
-  const kneeY = (lKnee.y + rKnee.y) / 2;
-  const shY = (lSh.y + rSh.y) / 2;
-  return hipY < kneeY - 0.05 && shY < hipY - 0.05;
-}
-
-function fullBodyVisible(lm: Landmark[]): string | null {
-  const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE];
-  if (!allVisible(lm, need)) return "Step back so we can see your full body";
-  if (!isStanding(lm)) return "Get into starting position";
-  return null;
-}
-
-function upperBodyVisible(lm: Landmark[]): string | null {
-  const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST];
-  if (!allVisible(lm, need)) return "Frame your upper body so arms are visible";
-  return null;
-}
-
-// Side-on framing for supine hip-extension lifts (hip thrust, glute bridge).
-// We don't require standing posture — the athlete is on the floor / on a bench.
-function lyingHingeFraming(lm: Landmark[]): string | null {
-  const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE];
-  if (!allVisible(lm, need)) return "Set up side-on so we can see your shoulder, hip, and knee";
-  return null;
-}
-
-// Detect whether the athlete is facing the camera ("front") or rotated 90° to it ("side").
-// We compare the horizontal span of the shoulders + hips to the torso height (shoulder→hip
-// vertical distance). When facing the camera both shoulders and both hips are spread apart
-// horizontally, so width/height ≈ 0.6–1.0. When sideways one shoulder occludes the other
-// and the same is true for the hips, so width/height collapses below ~0.2. Return "unknown"
-// when we don't have confident landmarks or the torso is too small to judge.
-function detectOrientation(lm: Landmark[]): "front" | "side" | "unknown" {
-  const need = [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP];
-  if (!allVisible(lm, need)) return "unknown";
-  const lSh = lm[LM.L_SHOULDER], rSh = lm[LM.R_SHOULDER];
-  const lHip = lm[LM.L_HIP], rHip = lm[LM.R_HIP];
-  const shoulderWidth = Math.abs(lSh.x - rSh.x);
-  const hipWidth = Math.abs(lHip.x - rHip.x);
-  const avgWidth = (shoulderWidth + hipWidth) / 2;
-  const torsoHeight = Math.abs(((lSh.y + rSh.y) / 2) - ((lHip.y + rHip.y) / 2));
-  if (torsoHeight < 0.05) return "unknown";
-  const ratio = avgWidth / torsoHeight;
-  if (ratio > 0.35) return "front";
-  if (ratio < 0.18) return "side";
-  return "unknown";
-}
-
-// Combine the orientation check with the per-exercise framing hint. Orientation comes
-// first because if the athlete is the wrong way round, the rest of the hint won't help.
-function getFramingHint(lm: Landmark[], config: ExerciseConfig): string | null {
-  if (config.preferredOrientation !== "either") {
-    const orientation = detectOrientation(lm);
-    if (orientation !== "unknown" && orientation !== config.preferredOrientation) {
-      return config.preferredOrientation === "side"
-        ? "Turn sideways to the camera"
-        : "Face the camera";
-    }
-  }
-  return config.framingHint(lm);
-}
-
-// Calf raise needs the foot itself in frame so we can read ankle plantarflexion.
-function calfRaiseFraming(lm: Landmark[]): string | null {
-  const need = [LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE, LM.L_FOOT_INDEX, LM.R_FOOT_INDEX];
-  if (!allVisible(lm, need)) return "Frame from the side so we can see your knees and feet";
-  return null;
-}
-
-const EXERCISE_CONFIGS: Record<string, ExerciseConfig> = {
-  // Single-leg lower-body lifts. Listed BEFORE "squat" so substring matching in
-  // getExerciseConfig (lower.includes(key)) doesn't pick up "squat" first for
-  // names like "split squat" or "bulgarian split squat".
-  //
-  // For all three the working leg flexes deeply while the trailing/support leg
-  // moves through a much smaller (or different) range. Math.min(leftKnee,
-  // rightKnee) consistently tracks the working leg through the whole rep, so
-  // the primary joint is "knee" with the standard min selector. Crucially the
-  // corroborate function does NOT require left/right symmetry — split-stance
-  // lifts are inherently asymmetric, and the generic detector double-counted
-  // because it expected both legs to mirror each other.
-  //
-  // Bulgarian split squat — rear foot elevated, front leg works. The rear knee
-  // stays partially flexed throughout because the bench is behind/below the
-  // hip, so up-phase thresholds are intentionally lower than a back squat.
-  "bulgarian split squat": {
-    primaryJoint: "knee",
-    downThreshold: 105, upThreshold: 145, dwellMs: 250,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "either",
-    // Use the more-flexed hip at the bottom (front/working leg) and the more-
-    // extended hip at the top (working leg drives back to lockout). Don't
-    // demand bilateral hip symmetry.
-    corroborate: (a, phase) => phase === "down"
-      ? Math.min(a.leftHip, a.rightHip) < 130
-      : Math.max(a.leftHip, a.rightHip) > 150,
-    formChecks: ["Front knee tracking", "Torso upright", "Even tempo each leg"],
-  },
-  // Split squat — both feet on the floor in a static lunge stance. Working
-  // (front) leg gets the deep ROM; trailing leg also bends but less. Both
-  // knees can extend close to straight at the top so upThreshold is higher
-  // than the Bulgarian variant.
-  "split squat": {
-    primaryJoint: "knee",
-    downThreshold: 105, upThreshold: 155, dwellMs: 250,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "either",
-    corroborate: (a, phase) => phase === "down"
-      ? Math.min(a.leftHip, a.rightHip) < 140
-      : Math.max(a.leftHip, a.rightHip) > 155,
-    formChecks: ["Front knee tracking", "Torso upright", "Even tempo each leg"],
-  },
-  // Step-up — athlete drives through one planted leg to stand on a box, then
-  // lowers under control. One full up+down cycle = one rep. Working knee goes
-  // ~90° (foot just on box) → ~170° (standing tall on box) → back to ~90°
-  // when stepping down. Math.min tracks the working leg the whole way.
-  "step-up": {
-    primaryJoint: "knee",
-    downThreshold: 115, upThreshold: 160, dwellMs: 250,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "either",
-    corroborate: (a, phase) => phase === "down"
-      ? Math.min(a.leftHip, a.rightHip) < 135
-      : Math.max(a.leftHip, a.rightHip) > 155,
-    formChecks: ["Drive through working leg", "Stand fully tall at top", "Lower under control"],
-  },
-  // Space-separated alias so labels like "step up" or "DB step up" match too —
-  // substring matching on "step-up" alone won't catch the un-hyphenated form.
-  "step up": {
-    primaryJoint: "knee",
-    downThreshold: 115, upThreshold: 160, dwellMs: 250,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "either",
-    corroborate: (a, phase) => phase === "down"
-      ? Math.min(a.leftHip, a.rightHip) < 135
-      : Math.max(a.leftHip, a.rightHip) > 155,
-    formChecks: ["Drive through working leg", "Stand fully tall at top", "Lower under control"],
-  },
-  squat: {
-    primaryJoint: "knee",
-    downThreshold: 100, upThreshold: 160, dwellMs: 200,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "either",
-    // Squat = knees flex AND hips drop together.
-    corroborate: (a, phase) => phase === "down"
-      ? Math.min(a.leftHip, a.rightHip) < 130
-      : Math.min(a.leftHip, a.rightHip) > 150,
-    formChecks: ["Knee tracking over toes", "Back angle", "Depth below parallel"],
-  },
-  // Must be matched BEFORE "deadlift" since "romanian deadlift" also includes "deadlift".
-  "romanian deadlift": {
-    primaryJoint: "hip",
-    downThreshold: 115, upThreshold: 170, dwellMs: 250,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ANKLE, LM.R_ANKLE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "side",
-    // RDL = hip hinge with mostly straight legs. Knees stay relatively extended throughout
-    // (distinguishes it from a conventional deadlift / squat). Reject reps where knees
-    // collapse below ~140° at the bottom.
-    corroborate: (a, phase) => {
-      const minKnee = Math.min(a.leftKnee, a.rightKnee);
-      if (minKnee < 140) return false;
-      return phase === "down"
-        ? Math.min(a.leftHip, a.rightHip) < 125
-        : Math.min(a.leftHip, a.rightHip) > 160;
-    },
-    formChecks: ["Soft knee bend only", "Hip hinge pattern", "Neutral spine"],
-  },
-  rdl: {
-    primaryJoint: "hip",
-    downThreshold: 115, upThreshold: 170, dwellMs: 250,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ANKLE, LM.R_ANKLE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "side",
-    corroborate: (a, phase) => {
-      const minKnee = Math.min(a.leftKnee, a.rightKnee);
-      if (minKnee < 140) return false;
-      return phase === "down"
-        ? Math.min(a.leftHip, a.rightHip) < 125
-        : Math.min(a.leftHip, a.rightHip) > 160;
-    },
-    formChecks: ["Soft knee bend only", "Hip hinge pattern", "Neutral spine"],
-  },
-  deadlift: {
-    primaryJoint: "hip",
-    downThreshold: 110, upThreshold: 170, dwellMs: 250,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_SHOULDER, LM.R_SHOULDER],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "side",
-    // Hip hinge corroborated by knee bend at the bottom.
-    corroborate: (a, phase) => phase === "down"
-      ? Math.min(a.leftKnee, a.rightKnee) < 160
-      : Math.min(a.leftKnee, a.rightKnee) > 165,
-    formChecks: ["Back neutrality", "Hip hinge pattern", "Lockout position"],
-  },
-  lunge: {
-    primaryJoint: "knee",
-    downThreshold: 100, upThreshold: 160, dwellMs: 200,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "either",
-    corroborate: (a, phase) => phase === "down"
-      ? Math.min(a.leftHip, a.rightHip) < 140
-      : Math.min(a.leftHip, a.rightHip) > 150,
-    formChecks: ["Front knee tracking", "Torso upright", "Step length"],
-  },
-  "bench press": {
-    primaryJoint: "elbow",
-    downThreshold: 75, upThreshold: 155, dwellMs: 150,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
-    framingHint: upperBodyVisible,
-    // Bench is supine on a bench — orientation depends on phone placement, so don't force it.
-    preferredOrientation: "either",
-    // Both elbows must move together — stops a single arm wave from counting.
-    corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35,
-    formChecks: ["Elbow tuck angle", "Bar path", "Shoulder blade position"],
-  },
-  "overhead press": {
-    primaryJoint: "elbow",
-    downThreshold: 80, upThreshold: 160, dwellMs: 200,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
-    framingHint: upperBodyVisible,
-    preferredOrientation: "front",
-    corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35
-      && (phase === "up"
-        ? Math.min(a.leftShoulder, a.rightShoulder) > 140
-        : Math.min(a.leftShoulder, a.rightShoulder) < 130),
-    formChecks: ["Bar path overhead", "Core bracing", "Elbow position"],
-  },
-  // Acronym alias so labels like "OHP" or "DB OHP" still match the overhead press config.
-  ohp: {
-    primaryJoint: "elbow",
-    downThreshold: 80, upThreshold: 160, dwellMs: 200,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
-    framingHint: upperBodyVisible,
-    preferredOrientation: "front",
-    corroborate: (a, phase) => Math.abs(a.leftElbow - a.rightElbow) < 35
-      && (phase === "up"
-        ? Math.min(a.leftShoulder, a.rightShoulder) > 140
-        : Math.min(a.leftShoulder, a.rightShoulder) < 130),
-    formChecks: ["Bar path overhead", "Core bracing", "Elbow position"],
-  },
-  // Catches barbell row, bent-over row, dumbbell row, seated row, etc.
-  row: {
-    primaryJoint: "elbow",
-    downThreshold: 80, upThreshold: 160, dwellMs: 200,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
-    framingHint: upperBodyVisible,
-    // Side view shows the bent-over torso angle and the elbow drive behind the body.
-    preferredOrientation: "side",
-    // Both elbows must flex roughly together AND the wrists should travel toward the
-    // torso (wrist ends up near or behind the shoulder line at the top of the row).
-    // This rejects bicep curls (wrists go up to shoulder, not back to hip).
-    corroborate: (a, phase) => {
-      if (Math.abs(a.leftElbow - a.rightElbow) > 40) return false;
-      // At the top of a row, shoulder angle (elbow-shoulder-hip) opens up as the elbow
-      // travels behind the body. Require some shoulder extension to corroborate.
-      return phase === "up"
-        ? Math.max(a.leftShoulder, a.rightShoulder) > 30
-        : true;
-    },
-    formChecks: ["Back angle consistency", "Pulling to hip/chest", "Elbow drive"],
-  },
-  "pull-up": {
-    primaryJoint: "elbow",
-    downThreshold: 70, upThreshold: 160, dwellMs: 250,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
-    framingHint: upperBodyVisible,
-    preferredOrientation: "either",
-    // Both elbows must flex together. At the top, the shoulder angle (elbow-shoulder-hip)
-    // is large because the arms are overhead — distinguishes from a curl/row where the
-    // upper arms hang at the sides.
-    corroborate: (a, phase) => {
-      if (Math.abs(a.leftElbow - a.rightElbow) > 30) return false;
-      return Math.min(a.leftShoulder, a.rightShoulder) > 110
-        && (phase === "down"
-          ? Math.min(a.leftElbow, a.rightElbow) < 80
-          : Math.max(a.leftElbow, a.rightElbow) > 150);
-    },
-    formChecks: ["Full range of motion", "Shoulder engagement", "Body sway"],
-  },
-  pullup: {
-    primaryJoint: "elbow",
-    downThreshold: 70, upThreshold: 160, dwellMs: 250,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
-    framingHint: upperBodyVisible,
-    preferredOrientation: "either",
-    corroborate: (a, phase) => {
-      if (Math.abs(a.leftElbow - a.rightElbow) > 30) return false;
-      return Math.min(a.leftShoulder, a.rightShoulder) > 110
-        && (phase === "down"
-          ? Math.min(a.leftElbow, a.rightElbow) < 80
-          : Math.max(a.leftElbow, a.rightElbow) > 150);
-    },
-    formChecks: ["Full range of motion", "Shoulder engagement", "Body sway"],
-  },
-  // Space-separated alias ("pull up") — substring of "pull-up" does NOT include this.
-  "pull up": {
-    primaryJoint: "elbow",
-    downThreshold: 70, upThreshold: 160, dwellMs: 250,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST, LM.L_HIP, LM.R_HIP],
-    framingHint: upperBodyVisible,
-    preferredOrientation: "either",
-    corroborate: (a, phase) => {
-      if (Math.abs(a.leftElbow - a.rightElbow) > 30) return false;
-      return Math.min(a.leftShoulder, a.rightShoulder) > 110
-        && (phase === "down"
-          ? Math.min(a.leftElbow, a.rightElbow) < 80
-          : Math.max(a.leftElbow, a.rightElbow) > 150);
-    },
-    formChecks: ["Full range of motion", "Shoulder engagement", "Body sway"],
-  },
-  "lateral raise": {
-    primaryJoint: "shoulder",
-    // Shoulder angle (elbow-shoulder-hip): arms at sides ≈ 10–20°, arms horizontal ≈ 85–95°.
-    // "Down" here means arms-at-sides (small angle), "up" means arms raised to ~horizontal.
-    downThreshold: 30, upThreshold: 75, dwellMs: 200,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_HIP, LM.R_HIP],
-    framingHint: upperBodyVisible,
-    // Side view collapses both arms onto each other so abduction can't be measured —
-    // we need the athlete facing the camera.
-    preferredOrientation: "front",
-    // Both shoulders must abduct together AND elbows stay relatively extended
-    // (rejects an overhead press where elbows are deeply bent).
-    corroborate: (a) => {
-      if (Math.abs(a.leftShoulder - a.rightShoulder) > 25) return false;
-      return Math.min(a.leftElbow, a.rightElbow) > 130;
-    },
-    formChecks: ["Lead with elbows", "Stop at shoulder height", "Avoid shrugging"],
-  },
-  // Hip thrust — supine, shoulders on bench, knees bent ~90°, hips drive up to lockout.
-  // Hip angle (shoulder-hip-knee) is small at the bottom (~90°) and ~170° at the top.
-  // Knees stay bent throughout, which is what distinguishes this from a deadlift/squat.
-  "hip thrust": {
-    primaryJoint: "hip",
-    downThreshold: 120, upThreshold: 160, dwellMs: 250,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
-    framingHint: lyingHingeFraming,
-    preferredOrientation: "side",
-    // Knees must stay flexed throughout — rejects squats/deadlifts where knees lock out.
-    corroborate: (a, phase) => {
-      if (Math.min(a.leftKnee, a.rightKnee) > 130) return false;
-      return phase === "down"
-        ? Math.min(a.leftHip, a.rightHip) < 130
-        : Math.min(a.leftHip, a.rightHip) > 150;
-    },
-    formChecks: ["Full hip lockout", "Ribs down at top", "Chin tucked"],
-  },
-  // Glute bridge — same pattern as hip thrust but on the floor (smaller ROM at the top).
-  "glute bridge": {
-    primaryJoint: "hip",
-    downThreshold: 120, upThreshold: 155, dwellMs: 250,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
-    framingHint: lyingHingeFraming,
-    preferredOrientation: "side",
-    corroborate: (a, phase) => {
-      if (Math.min(a.leftKnee, a.rightKnee) > 130) return false;
-      return phase === "down"
-        ? Math.min(a.leftHip, a.rightHip) < 130
-        : Math.min(a.leftHip, a.rightHip) > 145;
-    },
-    formChecks: ["Squeeze glutes at top", "Avoid arching low back", "Heels planted"],
-  },
-  // Calf raise — standing, ankle plantarflexes as the athlete rises onto the toes.
-  // Ankle angle (knee-ankle-foot_index) is ~90° flat-footed and OPENS toward ~160°+ at
-  // the top of the rep, when the foot lines up with the shin's extension.
-  // Convention here matches the rest of the configs: "down" = small angle (flat foot,
-  // bottom/reset of rep), "up" = large angle (on toes, contracted top of rep).
-  "calf raise": {
-    primaryJoint: "ankle",
-    downThreshold: 100, upThreshold: 140, dwellMs: 200,
-    requiredLandmarks: [LM.L_KNEE, LM.R_KNEE, LM.L_ANKLE, LM.R_ANKLE, LM.L_FOOT_INDEX, LM.R_FOOT_INDEX],
-    framingHint: calfRaiseFraming,
-    preferredOrientation: "side",
-    // Knees must stay extended — rejects squats where knee bend dominates the motion.
-    // Both ankles should plantarflex roughly together — rejects single-leg shifting.
-    corroborate: (a, phase) => {
-      if (Math.min(a.leftKnee, a.rightKnee) < 150) return false;
-      if (Math.abs(a.leftAnkle - a.rightAnkle) > 25) return false;
-      return phase === "up"
-        ? Math.min(a.leftAnkle, a.rightAnkle) > 130
-        : Math.max(a.leftAnkle, a.rightAnkle) < 110;
-    },
-    formChecks: ["Full ankle extension", "Pause at the top", "Controlled descent"],
-  },
-  curl: {
-    primaryJoint: "elbow",
-    downThreshold: 60, upThreshold: 155, dwellMs: 150,
-    requiredLandmarks: [LM.L_SHOULDER, LM.R_SHOULDER, LM.L_ELBOW, LM.R_ELBOW, LM.L_WRIST, LM.R_WRIST],
-    framingHint: upperBodyVisible,
-    preferredOrientation: "either",
-    // Allow single-arm curls — at least one arm has moved through full ROM.
-    corroborate: () => true,
-    formChecks: ["Upper arm stability", "Wrist position", "Full extension"],
-  },
-  default: {
-    primaryJoint: "knee",
-    downThreshold: 100, upThreshold: 160, dwellMs: 200,
-    requiredLandmarks: [LM.L_HIP, LM.R_HIP, LM.L_KNEE, LM.R_KNEE],
-    framingHint: fullBodyVisible,
-    preferredOrientation: "either",
-    corroborate: () => true,
-    formChecks: ["Range of motion", "Control and tempo", "Proper form"],
-  },
-};
-
-function getExerciseConfig(exerciseName: string): ExerciseConfig {
-  const lower = exerciseName.toLowerCase();
-  for (const [key, config] of Object.entries(EXERCISE_CONFIGS)) {
-    if (key !== "default" && lower.includes(key)) return config;
-  }
-  return EXERCISE_CONFIGS.default;
-}
-
-function calculateAngle(a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }): number {
-  const ba = { x: a.x - b.x, y: a.y - b.y };
-  const bc = { x: c.x - b.x, y: c.y - b.y };
-  const dot = ba.x * bc.x + ba.y * bc.y;
-  const magBA = Math.sqrt(ba.x * ba.x + ba.y * ba.y);
-  const magBC = Math.sqrt(bc.x * bc.x + bc.y * bc.y);
-  if (magBA === 0 || magBC === 0) return 180;
-  const cosAngle = Math.max(-1, Math.min(1, dot / (magBA * magBC)));
-  return Math.round((Math.acos(cosAngle) * 180) / Math.PI);
-}
-
-function getJointAngles(landmarks: Landmark[]): JointAngles {
-  const lHip = landmarks[23], rHip = landmarks[24];
-  const lKnee = landmarks[25], rKnee = landmarks[26];
-  const lAnkle = landmarks[27], rAnkle = landmarks[28];
-  const lShoulder = landmarks[11], rShoulder = landmarks[12];
-  const lElbow = landmarks[13], rElbow = landmarks[14];
-  const lWrist = landmarks[15], rWrist = landmarks[16];
-  const lFoot = landmarks[31], rFoot = landmarks[32];
-  const nose = landmarks[0];
-
-  return {
-    leftKnee: calculateAngle(lHip, lKnee, lAnkle),
-    rightKnee: calculateAngle(rHip, rKnee, rAnkle),
-    leftHip: calculateAngle(lShoulder, lHip, lKnee),
-    rightHip: calculateAngle(rShoulder, rHip, rKnee),
-    leftElbow: calculateAngle(lShoulder, lElbow, lWrist),
-    rightElbow: calculateAngle(rShoulder, rElbow, rWrist),
-    leftShoulder: calculateAngle(lElbow, lShoulder, lHip),
-    rightShoulder: calculateAngle(rElbow, rShoulder, rHip),
-    // Ankle angle (knee-ankle-foot_index): ~90° flat-footed, opens toward 180° on tiptoes
-    // because the foot lines up with the shin's extension during plantarflexion.
-    leftAnkle: lFoot ? calculateAngle(lKnee, lAnkle, lFoot) : 90,
-    rightAnkle: rFoot ? calculateAngle(rKnee, rAnkle, rFoot) : 90,
-    torsoAngle: calculateAngle(nose, { x: (lHip.x + rHip.x) / 2, y: (lHip.y + rHip.y) / 2 }, { x: (lHip.x + rHip.x) / 2, y: 1 }),
-  };
-}
-
-function getPrimaryAngle(angles: JointAngles, joint: ExerciseConfig["primaryJoint"]): number {
-  switch (joint) {
-    case "knee": return Math.min(angles.leftKnee, angles.rightKnee);
-    case "elbow": return Math.min(angles.leftElbow, angles.rightElbow);
-    case "hip": return Math.min(angles.leftHip, angles.rightHip);
-    case "shoulder": return Math.min(angles.leftShoulder, angles.rightShoulder);
-    case "ankle": return Math.min(angles.leftAnkle, angles.rightAnkle);
-  }
-}
+interface LiveState { angles: Angles; side: SideAngles; primary: number }
 
 function drawSkeleton(ctx: CanvasRenderingContext2D, landmarks: Landmark[], width: number, height: number) {
   const connections = [
@@ -604,49 +73,44 @@ function drawSkeleton(ctx: CanvasRenderingContext2D, landmarks: Landmark[], widt
   }
 }
 
-function LiveFormCue({ angles, config }: { angles: JointAngles | null; config: ExerciseConfig }) {
-  if (!angles) return null;
-  const primaryAngle = getPrimaryAngle(angles, config.primaryJoint);
-  const isDeep = primaryAngle < config.downThreshold;
-  const isLocked = primaryAngle > config.upThreshold;
-  const torsoUpright = angles.torsoAngle < 30;
-
+function LiveFormCue({ live, profile, lastFault }: { live: LiveState | null; profile: ExerciseProfile; lastFault: { rep: number; fault: RepFault } | null }) {
   const cues: { text: string; type: "good" | "warn" | "info" }[] = [];
-
-  if (config.primaryJoint === "knee") {
-    if (isDeep) cues.push({ text: "Good depth", type: "good" });
-    else if (primaryAngle < config.downThreshold + 20) cues.push({ text: "Go deeper", type: "warn" });
-    if (!torsoUpright) cues.push({ text: "Keep chest up", type: "warn" });
-  } else if (config.primaryJoint === "elbow") {
-    if (isDeep) cues.push({ text: "Full ROM", type: "good" });
-    if (isLocked) cues.push({ text: "Lockout", type: "info" });
-  } else if (config.primaryJoint === "hip") {
-    if (isDeep) cues.push({ text: "Good hinge", type: "good" });
-    if (Math.abs(angles.torsoAngle) > 45) cues.push({ text: "Keep back neutral", type: "warn" });
-  } else if (config.primaryJoint === "shoulder") {
-    // For lateral raise: "locked" = arms reached horizontal, "deep" = arms back at sides.
-    if (isLocked) cues.push({ text: "Shoulder height", type: "good" });
-    else if (primaryAngle > config.upThreshold - 15) cues.push({ text: "Almost there", type: "info" });
-    if (isDeep) cues.push({ text: "Reset", type: "info" });
-  } else if (config.primaryJoint === "ankle") {
-    // Calf raise: ankle angle OPENS as the athlete rises, so "locked" (large angle) is
-    // the contracted top of the rep and "deep" (small angle) is the flat-foot reset.
-    if (isLocked) cues.push({ text: "Top of the rep", type: "good" });
-    else if (primaryAngle > config.upThreshold - 10) cues.push({ text: "Push higher", type: "warn" });
-    if (isDeep) cues.push({ text: "Reset", type: "info" });
+  if (lastFault) {
+    cues.push({ text: `Rep ${lastFault.rep}: ${lastFault.fault.cue}`, type: "warn" });
+  } else if (live) {
+    const p = profile;
+    const angle = live.primary;
+    const isDeep = angle < p.down;
+    const isLocked = angle > p.up;
+    if (p.primaryJoint === "knee") {
+      if (isDeep) cues.push({ text: "Good depth", type: "good" });
+      else if (angle < p.down + 20) cues.push({ text: "Go deeper", type: "warn" });
+      if (p.checks.includes("forward_lean") && live.angles.torsoLean > 55) cues.push({ text: "Keep chest up", type: "warn" });
+    } else if (p.primaryJoint === "hip") {
+      if (isDeep) cues.push({ text: "Good hinge", type: "good" });
+      if (p.checks.includes("hinge_knee_bend") && live.side.knee < 140) cues.push({ text: "Soft knees — push hips back", type: "warn" });
+    } else if (p.primaryJoint === "elbow") {
+      if (isDeep) cues.push({ text: "Full range", type: "good" });
+      if (angle > 160) cues.push({ text: "Lockout", type: "info" });
+    } else if (p.primaryJoint === "shoulder") {
+      if (isLocked) cues.push({ text: "Shoulder height", type: "good" });
+      else if (angle > p.up - 15) cues.push({ text: "Almost there", type: "info" });
+    } else if (p.primaryJoint === "ankle") {
+      if (isLocked) cues.push({ text: "Top of the rep", type: "good" });
+      else if (angle > p.up - 10) cues.push({ text: "Push higher", type: "warn" });
+    }
   }
-
-  if (cues.length === 0) cues.push({ text: "Keep going", type: "info" });
+  if (cues.length === 0) return null;
 
   return (
-    <div className="absolute top-4 left-4 right-4 flex flex-col gap-1.5 z-20 pointer-events-none">
+    <div className="absolute top-4 left-4 right-16 flex flex-col gap-1.5 z-20 pointer-events-none" data-testid="live-form-cues">
       {cues.map((cue, i) => (
         <div
           key={i}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 backdrop-blur-sm ${
-            cue.type === "good" ? "bg-emerald-500/80 text-white" :
-            cue.type === "warn" ? "bg-amber-500/80 text-white" :
-            "bg-white/20 text-white"
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 backdrop-blur-sm self-start ${
+            cue.type === "good" ? "bg-emerald-600/85 text-white" :
+            cue.type === "warn" ? "bg-amber-600/90 text-white" :
+            "bg-black/55 text-white"
           }`}
         >
           {cue.type === "good" ? <CircleCheck className="h-3.5 w-3.5" /> :
@@ -879,7 +343,11 @@ export default function VideoCoach() {
   const [completedSets, setCompletedSets] = useState<{ reps: number }[]>([]);
   const completedSetsByPeRef = useRef<Map<number, { reps: number; weight: number }[]>>(new Map());
   const [currentPhase, setCurrentPhase] = useState<"up" | "down" | "neutral">("neutral");
-  const [currentAngles, setCurrentAngles] = useState<JointAngles | null>(null);
+  const [liveState, setLiveState] = useState<LiveState | null>(null);
+  const [lastFault, setLastFault] = useState<{ rep: number; fault: RepFault } | null>(null);
+  const lastFaultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [lastSummary, setLastSummary] = useState<SetSummary | null>(null);
+  const [slowTracking, setSlowTracking] = useState(false);
   const [framingHint, setFramingHint] = useState<string | null>(null);
   const [formFeedback, setFormFeedback] = useState<FormFeedback | null>(null);
   const [analyzingForm, setAnalyzingForm] = useState(false);
@@ -893,14 +361,18 @@ export default function VideoCoach() {
   const restIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Refs the rAF loop reads each frame.
-  const phaseRef = useRef<"up" | "down" | "neutral">("neutral");
   // Task #300 — Vision doming detector + camera bar-speed estimator,
   // lazy-init on first frame.
   const domingDetectorRef = useRef<import("@/lib/doming-detection").DomingDetector | null>(null);
   const lastDomingPostRef = useRef<number>(0);
   const barSpeedEstimatorRef = useRef<import("@/lib/bar-speed").BarSpeedEstimator | null>(null);
   const repCountRef = useRef(0);
-  const dwellStartRef = useRef<number>(0);
+  // On-device rep tracker for the current set (shared/form-engine.ts).
+  const trackerRef = useRef<RepTracker | null>(null);
+  // Frame at the deepest point of the rep in progress, and the keyframes
+  // (first and latest rep bottoms) sent with the set for coach review.
+  const bottomCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const keyframesRef = useRef<{ first: string | null; last: string | null }>({ first: null, last: null });
   const trackingRef = useRef(false);
   const targetRepsRef = useRef<number>(0);
   const finishCalledRef = useRef(false);
@@ -943,12 +415,6 @@ export default function VideoCoach() {
   // fault so a late-arriving response can't leak into the next set's
   // post-set summary.
   const setIdRef = useRef(0);
-  // Lowest primary-joint angle observed during the current down phase
-  // — used at rep completion to decide whether the rep was deep enough.
-  const repMinAngleRef = useRef<number>(Number.POSITIVE_INFINITY);
-  // Worst (max abs) torso lean observed during the current rep — drives
-  // the "Keep chest up / back neutral" tactical warning.
-  const repMaxTorsoLeanRef = useRef<number>(0);
 
   const { data: exercises } = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
   // Task #300 — scope vision doming detection to postpartum Phase 2 only.
@@ -1053,12 +519,12 @@ export default function VideoCoach() {
     }
   }, [currentGuidedStep, guidedMode]);
 
-  const exerciseConfig = getExerciseConfig(selectedExercise);
+  const exerciseProfile = useMemo(() => resolveExercise(selectedExercise), [selectedExercise]);
 
   // ----- Mutations -----------------------------------------------------------------------------
 
   const formAnalysisMutation = useMutation({
-    mutationFn: async (data: { exercise: string; reps: number; frameData: string }) => {
+    mutationFn: async (data: { exercise: string; reps: number; metrics: SetSummary; keyframes: string[]; localDate: string }) => {
       // Snapshot the current set id; the response handler compares
       // against the live ref to ignore stale results from a prior set.
       const requestSetId = setIdRef.current;
@@ -1077,7 +543,7 @@ export default function VideoCoach() {
         // counts and velocity callouts but not "stop"-level safety
         // cues like doming). The legacy speak() path below still runs
         // for the on-screen voice queue.
-        const lowConfidence = typeof data.score === "number" && data.score < 5;
+        const lowConfidence = typeof data.score === "number" && data.score < 4;
         const worstFault = data.tips[0]
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
@@ -1118,6 +584,7 @@ export default function VideoCoach() {
       }
     },
     onError: async (err: any) => {
+      // The measured results stay on screen; only the coach commentary failed.
       setAnalyzingForm(false);
       // apiRequest rejects with `${status}: ${body}`. Parse the body so we can
       // detect the structured `dailyLimitReached` payload and surface a
@@ -1130,13 +597,12 @@ export default function VideoCoach() {
       if (parsed?.dailyLimitReached) {
         queryClient.invalidateQueries({ queryKey: ["/api/video-coach/usage"] });
         toast({
-          title: "Daily limit reached",
-          description: parsed.message || "You've used all your AI form checks for today. Resets at midnight UTC.",
-          variant: "destructive",
+          title: "Daily coach reviews used",
+          description: "Your measured results are below. Coach reviews reset at midnight UTC.",
         });
         return;
       }
-      toast({ title: "Analysis failed", description: "Could not analyze form. Try again.", variant: "destructive" });
+      toast({ title: "Coach review unavailable", description: "Your measured results are below." });
     },
   });
 
@@ -1166,39 +632,11 @@ export default function VideoCoach() {
   const initPoseLandmarker = useCallback(async () => {
     setLoadingPose(true);
     try {
-      const { PoseLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
-      );
-      let landmarker;
-      try {
-        landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-            delegate: "GPU",
-          },
-          runningMode: "VIDEO",
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      } catch {
-        landmarker = await PoseLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-            delegate: "CPU",
-          },
-          runningMode: "VIDEO",
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
-        });
-      }
-      poseLandmarkerRef.current = landmarker;
+      poseLandmarkerRef.current = await createPoseLandmarker({ runningMode: "VIDEO" });
       setPoseReady(true);
     } catch (err) {
       console.error("MediaPipe init failed:", err);
-      toast({ title: "Pose detection unavailable", description: "Your browser may not support this feature.", variant: "destructive" });
+      toast({ title: "Pose detection unavailable", description: "Couldn't load pose tracking on this device. Check your connection and try again.", variant: "destructive" });
     }
     setLoadingPose(false);
   }, [toast]);
@@ -1412,8 +850,14 @@ export default function VideoCoach() {
         if (canvas && ctx) {
           drawSkeleton(ctx, mirroredLm, canvas.width, canvas.height);
         }
-        const angles = getJointAngles(mirroredLm);
-        setCurrentAngles(angles);
+        // 3D world landmarks make joint angles camera-angle independent
+        // (a squat filmed from the front barely changes the 2D knee angle).
+        const world = (result.worldLandmarks?.[0] as Lm[] | undefined) ?? null;
+        const profile = resolveExercise(selectedExercise);
+        const orientation = detectOrientation(mirroredLm);
+        const angles = computeAngles(mirroredLm, world);
+        const { angles: side } = trackedSide(angles, mirroredLm, profile, orientation);
+        setLiveState({ angles, side, primary: side[profile.primaryJoint] });
 
         // Task #300 — Vision doming detection. Lazy-init the detector and
         // ingest every frame; on a positive detection, dedupe to one POST
@@ -1561,123 +1005,60 @@ export default function VideoCoach() {
           }
         }
 
-        if (trackingRef.current) {
-          const config = getExerciseConfig(selectedExercise);
+        if (trackingRef.current && trackerRef.current) {
+          const r = trackerRef.current.push(mirroredLm, now, world);
+          setFramingHint(r.hint);
+          const fps = trackerRef.current.fps;
+          setSlowTracking(fps != null && fps < MIN_RELIABLE_FPS);
 
-          // (a) visibility gate.
-          const visOk = allVisible(mirroredLm, config.requiredLandmarks);
-          // (b) framing/orientation gate.
-          const hint = visOk ? getFramingHint(mirroredLm, config) : "Step into frame";
-          setFramingHint(hint);
-
-          if (!visOk || hint) {
-            // Pause counting; reset dwell timer so we don't count a transition that started off-frame.
-            dwellStartRef.current = 0;
-            animFrameRef.current = requestAnimationFrame(detectPose);
-            return;
+          // Keep the deepest frame of the rep in progress for coach review.
+          if (r.newBottom && video.videoWidth > 0) {
+            const c = bottomCanvasRef.current ?? (bottomCanvasRef.current = document.createElement("canvas"));
+            const scale = Math.min(1, 480 / video.videoWidth);
+            c.width = Math.round(video.videoWidth * scale);
+            c.height = Math.round(video.videoHeight * scale);
+            c.getContext("2d")?.drawImage(video, 0, 0, c.width, c.height);
           }
 
-          const primaryAngle = getPrimaryAngle(angles, config.primaryJoint);
-          const prevPhase = phaseRef.current;
+          if (r.rep) {
+            const rep = r.rep;
+            try {
+              const url = bottomCanvasRef.current?.toDataURL("image/jpeg", 0.65) ?? null;
+              if (rep.index === 1) keyframesRef.current.first = url;
+              else keyframesRef.current.last = url;
+            } catch { /* tainted canvas / memory — keyframes are optional */ }
 
-          const inDown = primaryAngle < config.downThreshold && config.corroborate(angles, "down");
-          const inUp = primaryAngle > config.upThreshold && config.corroborate(angles, "up");
+            repCountRef.current = trackerRef.current.repCount;
+            const newCount = repCountRef.current;
+            setRepCount(newCount);
 
-          // Task #421 — Track per-rep extremes so we can fire real-time
-          // form-fault events at rep completion (knees/depth/back).
-          if (phaseRef.current === "down" || inDown) {
-            if (primaryAngle < repMinAngleRef.current) repMinAngleRef.current = primaryAngle;
-            const lean = Math.abs(angles.torsoAngle);
-            if (lean > repMaxTorsoLeanRef.current) repMaxTorsoLeanRef.current = lean;
-          }
-
-          if (inDown) {
-            if (prevPhase !== "down") {
-              if (dwellStartRef.current === 0) dwellStartRef.current = now;
-              if (now - dwellStartRef.current >= config.dwellMs) {
-                phaseRef.current = "down";
-                dwellStartRef.current = 0;
-                // Fresh down phase — reset the per-rep extreme trackers.
-                repMinAngleRef.current = primaryAngle;
-                repMaxTorsoLeanRef.current = Math.abs(angles.torsoAngle);
+            // Measured faults for the rep that just finished: on screen
+            // always, and through tactical audio when the athlete has it on.
+            if (rep.faults.length) {
+              const top = rep.faults[0];
+              setLastFault({ rep: rep.index, fault: top });
+              if (lastFaultTimerRef.current) clearTimeout(lastFaultTimerRef.current);
+              lastFaultTimerRef.current = setTimeout(() => setLastFault(null), 2500);
+              for (const f of rep.faults) setFaultsRef.current.push(f.code);
+              if (cuesRef.current.prefs?.tacticalAudioEnabled && cuesRef.current.prefs?.formRemindersEnabled) {
+                emitTacticalEvent({
+                  kind: "form-fault",
+                  fault: top.code,
+                  message: top.cue,
+                  severity: "warn",
+                  occurredAt: performance.now(),
+                });
               }
             }
-          } else if (inUp) {
-            if (prevPhase === "down") {
-              if (dwellStartRef.current === 0) dwellStartRef.current = now;
-              if (now - dwellStartRef.current >= config.dwellMs) {
-                repCountRef.current += 1;
-                const newCount = repCountRef.current;
-                setRepCount(newCount);
-                phaseRef.current = "up";
-                dwellStartRef.current = 0;
-
-                // Task #421 — Synchronous in-set form-fault detection.
-                // Mirrors the rules in LiveFormCue but fires once per
-                // rep at the top, so the cue describes the rep that
-                // just finished. Each warn becomes a tactical event
-                // (severity "warn") and is recorded into setFaultsRef
-                // for the post-set summary.
-                if (cuesRef.current.prefs?.tacticalAudioEnabled
-                    && cuesRef.current.prefs?.formRemindersEnabled) {
-                  const minAngle = repMinAngleRef.current;
-                  const worstLean = repMaxTorsoLeanRef.current;
-                  const faults: { fault: string; message: string }[] = [];
-                  if (config.primaryJoint === "knee") {
-                    if (minAngle > config.downThreshold && minAngle < config.downThreshold + 20) {
-                      faults.push({ fault: "depth", message: "Go deeper next rep" });
-                    }
-                    if (worstLean > 30) {
-                      faults.push({ fault: "chest", message: "Chest up" });
-                    }
-                  } else if (config.primaryJoint === "hip") {
-                    if (worstLean > 45) {
-                      faults.push({ fault: "back-neutral", message: "Back neutral" });
-                    }
-                  } else if (config.primaryJoint === "elbow") {
-                    if (minAngle > config.downThreshold + 25) {
-                      faults.push({ fault: "rom", message: "Full range" });
-                    }
-                  } else if (config.primaryJoint === "shoulder" || config.primaryJoint === "ankle") {
-                    if (primaryAngle < config.upThreshold - 5) {
-                      faults.push({ fault: "lockout", message: "Push to the top" });
-                    }
-                  }
-                  for (const f of faults) {
-                    emitTacticalEvent({
-                      kind: "form-fault",
-                      fault: f.fault,
-                      message: f.message,
-                      severity: "warn",
-                      occurredAt: performance.now(),
-                    });
-                    setFaultsRef.current.push(f.fault);
-                  }
-                }
-                // Reset extremes for the next rep.
-                repMinAngleRef.current = Number.POSITIVE_INFINITY;
-                repMaxTorsoLeanRef.current = 0;
-
-                handleRepIncrement(newCount);
-              }
-            } else {
-              phaseRef.current = "up";
-              dwellStartRef.current = 0;
-            }
-          } else {
-            // Mid-range — clear pending dwell.
-            dwellStartRef.current = 0;
+            handleRepIncrement(newCount);
           }
-          setCurrentPhase(phaseRef.current);
+          setCurrentPhase(r.phase);
         } else {
-          // Not tracking — still surface framing hint so the user knows when they're set.
-          const config = getExerciseConfig(selectedExercise);
-          if (allVisible(mirroredLm, config.requiredLandmarks)) {
-            setFramingHint(getFramingHint(mirroredLm, config));
-          } else {
-            setFramingHint("Step back so we can see your full body");
-          }
+          // Not tracking — still surface the framing hint so the athlete knows when they're set.
+          setFramingHint(engineFramingHint(mirroredLm, profile, orientation));
         }
+      } else if (trackingRef.current) {
+        setFramingHint("Step into frame");
       }
     } catch {}
 
@@ -1703,8 +1084,11 @@ export default function VideoCoach() {
     setIsTracking(true);
     setRepCount(0);
     repCountRef.current = 0;
-    phaseRef.current = "neutral";
-    dwellStartRef.current = 0;
+    trackerRef.current = new RepTracker(selectedExercise);
+    keyframesRef.current = { first: null, last: null };
+    setLastFault(null);
+    setLastSummary(null);
+    setSlowTracking(false);
     finishCalledRef.current = false;
     setCurrentPhase("neutral");
     setShowResults(false);
@@ -1715,8 +1099,6 @@ export default function VideoCoach() {
     setVelocitiesRef.current = [];
     setFaultsRef.current = [];
     latestVelocityRef.current = null;
-    repMinAngleRef.current = Number.POSITIVE_INFINITY;
-    repMaxTorsoLeanRef.current = 0;
     setIdRef.current += 1;
     voiceRef.current.speak(currentGuidedStep ? `${currentGuidedStep.exercise.name}, set ${guidedSetsDoneThisStep + 1}` : "Start", "high", "completion");
     cuesRef.current.play("start", { preempt: true }).catch(() => {});
@@ -1757,35 +1139,22 @@ export default function VideoCoach() {
       });
     }
 
-    // Skip AI analysis if the user has already burned through today's quota —
-    // the server would 429 anyway and we want a friendly, immediate message.
-    if (dailyLimitReached) {
-      toast({
-        title: "Daily AI limit reached",
-        description: `You've used all ${videoCoachUsage?.limit} AI form checks for today. Resets at midnight UTC.`,
-        variant: "destructive",
-      });
-      finishingRef.current = false;
-      return;
-    }
-
-    // Capture frame for AI analysis.
-    setAnalyzingForm(true);
-    let frameData = "";
-    try {
-      const captureCanvas = document.createElement("canvas");
-      const video = videoRef.current;
-      if (video && video.videoWidth > 0) {
-        captureCanvas.width = video.videoWidth;
-        captureCanvas.height = video.videoHeight;
-        const captureCtx = captureCanvas.getContext("2d");
-        if (captureCtx) {
-          captureCtx.drawImage(video, 0, 0);
-          frameData = captureCanvas.toDataURL("image/jpeg", 0.7);
-        }
+    // Results from the on-device measurements appear immediately; the
+    // coach's commentary on them follows when a review is available. Sets
+    // with no tracked reps aren't sent (nothing to review, no check used).
+    const summary = trackerRef.current?.summary() ?? null;
+    if (summary) {
+      setLastSummary(summary);
+      const kf = [keyframesRef.current.first, keyframesRef.current.last].filter((x): x is string => !!x);
+      const canReview = summary.reps > 0 && kf.length > 0;
+      setFormFeedback(measuredFeedback(summary,
+        canReview && dailyLimitReached ? "You've used today's coach reviews, so this is what the camera measured." : ""));
+      setShowResults(true);
+      if (canReview && !dailyLimitReached) {
+        setAnalyzingForm(true);
+        formAnalysisMutation.mutate({ exercise: selectedExercise, reps: summary.reps, metrics: summary, keyframes: kf, localDate: localDateKey() });
       }
-    } catch {}
-    formAnalysisMutation.mutate({ exercise: selectedExercise, reps, frameData });
+    }
 
     // Guided mode: persist set + auto-advance.
     if (guidedMode && currentGuidedStep && guidedWorkoutLogId) {
@@ -1930,9 +1299,10 @@ export default function VideoCoach() {
     setSetCount(0);
     setCompletedSets([]);
     setFormFeedback(null);
+    setLastSummary(null);
     setShowResults(false);
     repCountRef.current = 0;
-    phaseRef.current = "neutral";
+    trackerRef.current = null;
     finishCalledRef.current = false;
   };
 
@@ -1960,10 +1330,10 @@ export default function VideoCoach() {
             <div className="w-20 h-20 rounded-2xl gradient-primary flex items-center justify-center mb-5 shadow-lg glow-primary">
               <Video className="h-10 w-10 text-primary-foreground" />
             </div>
-            <h2 className="text-lg font-bold text-white mb-2">
+            <h2 className="text-lg font-bold text-foreground mb-2">
               {guidedMode ? "Guided Workout with AI Coach" : "Real-Time Form Analysis"}
             </h2>
-            <p className="text-sm text-white/70 mb-6 max-w-xs">
+            <p className="text-sm text-muted-foreground mb-6 max-w-xs">
               {guidedMode
                 ? "We'll count your reps, call out the last few, and log every set automatically."
                 : "Record your lifts and get instant AI-powered form guidance for every rep with automatic rep counting."}
@@ -1989,7 +1359,7 @@ export default function VideoCoach() {
             </Button>
             {videoCoachUsage && (
               <p
-                className="mt-4 text-xs text-white/70"
+                className="mt-4 text-xs text-muted-foreground"
                 data-testid="text-video-coach-quota"
               >
                 {dailyLimitReached ? (
@@ -1998,7 +1368,7 @@ export default function VideoCoach() {
                   </span>
                 ) : (
                   <>
-                    AI form checks today: <span className="font-semibold text-white">{videoCoachUsage.used}/{videoCoachUsage.limit}</span> · {videoCoachUsage.remaining} left
+                    AI form checks today: <span className="font-semibold text-foreground">{videoCoachUsage.used}/{videoCoachUsage.limit}</span> · {videoCoachUsage.remaining} left
                   </>
                 )}
               </p>
@@ -2153,7 +1523,15 @@ export default function VideoCoach() {
           </div>
         )}
 
-        <LiveFormCue angles={currentAngles} config={exerciseConfig} />
+        {isTracking && slowTracking && !framingHint && (
+          <div className="absolute bottom-24 left-4 right-4 z-20 pointer-events-none flex justify-center">
+            <div className="bg-black/70 text-white text-[11px] font-medium px-3 py-1.5 rounded-lg" data-testid="text-slow-tracking">
+              Tracking is running slowly on this device — some reps may be missed
+            </div>
+          </div>
+        )}
+
+        {isTracking && <LiveFormCue live={liveState} profile={exerciseProfile} lastFault={lastFault} />}
 
         {isTracking && (
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20">
@@ -2306,7 +1684,7 @@ export default function VideoCoach() {
 
         {poseReady && !isTracking && (
           <div className="flex flex-wrap gap-2">
-            {exerciseConfig.formChecks.map((check, i) => (
+            {exerciseProfile.formChecks.map((check, i) => (
               <Badge key={i} variant="secondary" className="text-[10px] font-medium">
                 <Eye className="h-3 w-3 mr-1" />
                 {check}
@@ -2315,68 +1693,8 @@ export default function VideoCoach() {
           </div>
         )}
 
-        {analyzingForm && (
-          <Card className="animate-scale-in">
-            <CardContent className="p-5 flex items-center gap-4">
-              <Loader2 className="h-6 w-6 animate-spin text-primary shrink-0" />
-              <div>
-                <p className="text-sm font-semibold">Analyzing your form...</p>
-                <p className="text-xs text-muted-foreground">AI is reviewing your technique</p>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
         {showResults && formFeedback && (
-          <div className="space-y-3 animate-fade-in-up">
-            <Card className="overflow-hidden">
-              <div className="p-4 gradient-hero">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs text-white/60 uppercase tracking-widest font-medium">Form Score</p>
-                    <p className="text-3xl font-extrabold text-white stat-number">{formFeedback.score}/10</p>
-                  </div>
-                  <div className={`w-14 h-14 rounded-2xl flex items-center justify-center ${
-                    formFeedback.score >= 8 ? "bg-emerald-500" :
-                    formFeedback.score >= 6 ? "bg-amber-500" : "bg-red-500"
-                  }`}>
-                    {formFeedback.score >= 8 ? <Check className="h-7 w-7 text-white" /> :
-                     formFeedback.score >= 6 ? <AlertTriangle className="h-7 w-7 text-white" /> :
-                     <X className="h-7 w-7 text-white" />}
-                  </div>
-                </div>
-              </div>
-              <CardContent className="p-4">
-                <p className="text-sm text-foreground leading-relaxed">{formFeedback.analysis}</p>
-              </CardContent>
-            </Card>
-
-            {formFeedback.goodPoints.length > 0 && (
-              <Card>
-                <CardContent className="p-4 space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-widest text-emerald-500 flex items-center gap-1.5">
-                    <CircleCheck className="h-3.5 w-3.5" /> What you did well
-                  </p>
-                  {formFeedback.goodPoints.map((point, i) => (
-                    <p key={i} className="text-sm text-muted-foreground pl-5">{point}</p>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-
-            {formFeedback.tips.length > 0 && (
-              <Card>
-                <CardContent className="p-4 space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-widest text-amber-500 flex items-center gap-1.5">
-                    <TrendingUp className="h-3.5 w-3.5" /> Areas to improve
-                  </p>
-                  {formFeedback.tips.map((tip, i) => (
-                    <p key={i} className="text-sm text-muted-foreground pl-5">{tip}</p>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-          </div>
+          <FormResults feedback={formFeedback} summary={lastSummary} reviewing={analyzingForm} />
         )}
 
         {completedSets.length > 0 && (

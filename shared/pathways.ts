@@ -478,3 +478,13 @@ export function exerciseConflictsWithPathway(
   }
   return null;
 }
+
+/**
+ * A pathway's identity colour made readable as TEXT on the current theme.
+ * Raw pathway colours (e.g. hypertrophy lime) vanish on light surfaces; this
+ * mixes toward the theme's primary ink, so it darkens on light skins and
+ * stays bright on dark ones. Use the raw colour for fills/borders.
+ */
+export function pathwayInk(color: string): string {
+  return `color-mix(in srgb, ${color} 58%, var(--t1))`;
+}

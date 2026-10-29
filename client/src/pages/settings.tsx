@@ -2,7 +2,11 @@
 // /api/me/account, /api/me/change-password, /api/me/export, /api/me, and the
 // existing Stripe portal endpoint. The UI deliberately uses the standard
 // shadcn primitives (Card / Button / Input / Switch) so it inherits the
-// Aithos.Fit dark-only theme tokens without any per-page color work.
+// Aithōs dark-only theme tokens without any per-page color work.
+import { SKINS, resolveSkinId } from "@/lib/skins";
+import { AiUsagePanel } from "@/components/ai-usage";
+import { useTenant, PoweredBy } from "@/lib/tenant";
+import { TenantPlans } from "@/components/tenant-plans";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -30,7 +34,9 @@ import {
 import {
   Ruler, Bell, Plug, UserCog, Database, CreditCard,
   Download, LogOut, Trash2, Loader2, ArrowLeft, ExternalLink,
+  Sparkles as SparklesIcon,
 } from "lucide-react";
+import { asDate } from "@/lib/dates";
 
 const NOTIFICATION_ROWS: Array<{ key: NotificationPrefKey; label: string; hint: string }> = [
   { key: "notifTraining",      label: "Training",        hint: "Session reminders, deload alerts" },
@@ -65,6 +71,7 @@ function SectionCard({
 }
 
 function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
+  const tenantSkinLocked = !!useTenant().tenant?.skin;
   const { toast } = useToast();
   const mutation = useMutation({
     mutationFn: async (patch: Partial<UserPreferences>) => {
@@ -123,19 +130,25 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
             </SelectContent>
           </Select>
         </div>
-        <div className="sm:col-span-2">
+        {!tenantSkinLocked && <div>
+          <Label>Style</Label>
+          <Select value={resolveSkinId((prefs as any).skinPreference)} onValueChange={(v) => mutation.mutate({ skinPreference: v } as any)}>
+            <SelectTrigger data-testid="select-skin"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {SKINS.map((sk) => <SelectItem key={sk.id} value={sk.id}>{sk.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>}
+        <div>
           <Label>Theme</Label>
           <Select value={prefs.themePreference} onValueChange={(v) => mutation.mutate({ themePreference: v as "light" | "dark" | "system" })}>
             <SelectTrigger data-testid="select-theme"><SelectValue /></SelectTrigger>
             <SelectContent>
+              <SelectItem value="system">Match my device</SelectItem>
+              <SelectItem value="light">Light</SelectItem>
               <SelectItem value="dark">Dark</SelectItem>
-              <SelectItem value="light">Light (coming soon)</SelectItem>
-              <SelectItem value="system">Match system (coming soon)</SelectItem>
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground mt-2" data-testid="text-theme-note">
-            Aithos.Fit is dark-only today — your selection is saved and will apply when light mode ships.
-          </p>
         </div>
       </div>
     </SectionCard>
@@ -222,7 +235,7 @@ function ConnectionsSection() {
   const providers = data?.providers ?? [];
   const fmtSync = (iso: string | null) => {
     if (!iso) return "never synced";
-    const d = new Date(iso);
+    const d = asDate(iso);
     const mins = Math.round((Date.now() - d.getTime()) / 60000);
     if (mins < 1) return "synced just now";
     if (mins < 60) return `synced ${mins}m ago`;
@@ -523,6 +536,17 @@ export default function SettingsPage() {
     queryKey: ["/api/me/preferences"],
   });
   const prefs = data ?? DEFAULT_USER_PREFERENCES;
+  const { tenant } = useTenant();
+  const { toast } = useToast();
+  // Back from a coach-plan checkout.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("plan") !== "success") return;
+    toast({ title: "You're subscribed", description: "Your plan is active. It can take a moment to show here." });
+    queryClient.invalidateQueries({ queryKey: ["/api/tenant/subscription"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [toast]);
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-6 space-y-4 pb-24" data-testid="page-settings">
@@ -543,11 +567,19 @@ export default function SettingsPage() {
       ) : (
         <>
           <UnitsAndDisplay prefs={prefs} />
+          <SectionCard icon={SparklesIcon} title="AI coaching usage" description="Your plan's AI allowance and extra credits." testId="section-ai-usage">
+            <AiUsagePanel />
+          </SectionCard>
           <NotificationsSection prefs={prefs} />
           <ConnectionsSection />
           <AccountSection />
           <DataSection />
-          <SubscriptionSection />
+          {tenant ? (
+            <SectionCard icon={CreditCard} title={tenant.sellsPlans ? "Your plan" : "Membership"} description={`Your ${tenant.appName} membership.`} testId="section-tenant-plan">
+              <TenantPlans />
+            </SectionCard>
+          ) : <SubscriptionSection />}
+          <PoweredBy style={{ paddingTop: 8 }} />
         </>
       )}
     </div>

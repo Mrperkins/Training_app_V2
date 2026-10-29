@@ -206,7 +206,7 @@ export default function CoachMigration() {
               fontSize: 28, letterSpacing: -0.5, color: C.t1,
             }} data-testid="text-migration-title">BULK MIGRATION</h1>
             <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>
-              Move your roster onto Aithos.Fit with AI-mapped imports and staggered SMS magic links.
+              Move your roster onto Aithōs with AI-mapped imports and staggered SMS magic links.
             </p>
           </div>
           <GhostBtn onClick={() => setLocation("/coach/roster")} testid="button-back-roster">
@@ -300,7 +300,7 @@ function ImportListView({
         <div style={{ ...cardStyle, padding: 32, textAlign: "center" }} data-testid="card-no-imports">
           <Users className="h-10 w-10 mx-auto mb-3" style={{ color: C.t5 }} strokeWidth={1.6} />
           <p style={{ color: C.t2, fontSize: 13, fontWeight: 600 }}>No imports yet</p>
-          <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>Upload a roster to start moving clients onto Aithos.Fit.</p>
+          <p style={{ color: C.t4, fontSize: 11, marginTop: 4 }}>Upload a roster to start moving clients onto Aithōs.</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -589,7 +589,7 @@ function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBac
       </StepHeader>
       <div className="space-y-3">
         <p style={{ color: C.t4, fontSize: 12 }}>
-          Rows with historical workout notes can be converted into structured Aithos.Fit programs and attached to each client on activation. Skip this step if your import has none.
+          Rows with historical workout notes can be converted into structured Aithōs programs and attached to each client on activation. Skip this step if your import has none.
         </p>
 
         <div style={{ ...panelStyle, padding: 12 }} data-testid="card-paste-historical">
@@ -599,7 +599,7 @@ function TranslateStep({ detail, onBack, onNext }: { detail: ImportDetail; onBac
           </div>
           <div className="space-y-2">
             <p style={{ color: C.t4, fontSize: 10 }}>
-              Have program notes in a Doc, email, or training journal? Paste them here and we'll translate them into a structured Aithos.Fit program for that client.
+              Have program notes in a Doc, email, or training journal? Paste them here and we'll translate them into a structured Aithōs program for that client.
             </p>
             <select
               style={{

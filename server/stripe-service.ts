@@ -21,7 +21,11 @@ import {
   coachSessions,
   coachDiscountCodes,
   commitmentContracts,
+  coachAppPlans,
+  coachAppSubscriptions,
+  creatorFollows,
 } from "@shared/schema";
+import { tierAfterCoachPlanChange, type AccessLevel } from "@shared/white-label";
 import { eq, sql, and } from "drizzle-orm";
 import type Stripe from "stripe";
 
@@ -414,6 +418,9 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         case "customer.subscription.created":
         case "customer.subscription.updated": {
           const sub = event.data.object;
+          // White-label coach app plans (athlete pays the coach via Connect).
+          if (sub.metadata?.kind === "coach_app") { await applyCoachAppSubscriptionTx(tx, sub, false); break; }
+          if (sub.metadata?.kind === "creator_follow") { await applyCreatorFollowTx(tx, sub, false); break; }
           // Athlete subscriptions carry `athleteUserId` in metadata; coach
           // subscriptions carry `coachUserId`. Route by which key is present.
           const athleteUserId = sub.metadata?.athleteUserId;
@@ -488,6 +495,8 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         }
         case "customer.subscription.deleted": {
           const sub = event.data.object;
+          if (sub.metadata?.kind === "coach_app") { await applyCoachAppSubscriptionTx(tx, sub, true); break; }
+          if (sub.metadata?.kind === "creator_follow") { await applyCreatorFollowTx(tx, sub, true); break; }
           const athleteUserId = sub.metadata?.athleteUserId;
           if (athleteUserId) {
             await updateAthleteBillingTx(tx, athleteUserId, {
@@ -561,6 +570,21 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         case "checkout.session.completed": {
           const session = event.data.object;
           if (session.mode !== "payment") break;
+
+          // ── AI credit pack (à la carte) ────────────────────────────────
+          if (session.metadata?.kind === "ai_credits" && session.payment_status === "paid") {
+            const { packById } = await import("@shared/ai-metering");
+            const pack = packById(session.metadata.packId ?? "");
+            const userId = session.metadata.athleteUserId;
+            if (pack && userId) {
+              const { creditPurchase } = await import("./ai-meter");
+              await creditPurchase({
+                userId, packId: pack.id, credits: pack.credits,
+                amountCents: session.amount_total ?? pack.priceCents, stripeSessionId: session.id,
+              }, tx);
+            }
+            break;
+          }
 
           // ── Branch A: 1:1 coaching session payment ──────────────────────
           if (session.metadata?.kind === "coach_session") {
@@ -667,6 +691,16 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           const inv = event.data.object as any;
           const sub = inv.subscription;
           if (!sub) return;
+          if (inv.subscription_details?.metadata?.kind === "creator_follow") {
+            await tx.update(creatorFollows).set({ status: "past_due", updatedAt: new Date() })
+              .where(eq(creatorFollows.stripeSubscriptionId, typeof sub === "string" ? sub : sub.id));
+            break;
+          }
+          if (inv.subscription_details?.metadata?.kind === "coach_app") {
+            await tx.update(coachAppSubscriptions).set({ status: "past_due", updatedAt: new Date() })
+              .where(eq(coachAppSubscriptions.stripeSubscriptionId, typeof sub === "string" ? sub : sub.id));
+            break;
+          }
           // Athlete invoices: surface past_due locally. We don't run dunning
           // for athletes (Stripe's built-in retries cover them). Fall back to
           // customer-id lookup since Stripe's automatic retry invoices don't
@@ -702,6 +736,9 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         }
         case "invoice.payment_succeeded": {
           const inv = event.data.object as any;
+          // Coach app invoices: status is kept in sync by subscription events.
+          if (inv.subscription_details?.metadata?.kind === "coach_app") break;
+          if (inv.subscription_details?.metadata?.kind === "creator_follow") break;
           // Athlete first: clears `past_due` once Stripe collects.
           const athleteUserId = inv.subscription_details?.metadata?.athleteUserId
             || (typeof inv.customer === "string" ? await lookupAthleteIdByCustomerTx(tx, inv.customer) : null);
@@ -1203,6 +1240,53 @@ export async function createCommitmentContractCheckout(args: {
  * configured or the contract has no captured payment intent (dev/test
  * paths) so the caller can still mark the contract succeeded with a note.
  */
+/** One-time Checkout for an à-la-carte AI credit pack (shared/ai-metering.ts). */
+export async function createAiCreditCheckout(args: {
+  userId: string; packId: string; credits: number; priceCents: number; label: string; origin: string; returnPath?: string;
+}): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) {
+    return { configured: false, message: "Payments aren't set up on this server yet.", reason: "not_configured" } as CheckoutResult;
+  }
+  try {
+    const profile = await storage.getUserProfile(args.userId);
+    let customerId = profile?.stripeCustomerId || undefined;
+    if (!customerId) {
+      const customer = await stripe.customers.create({ metadata: { athleteUserId: args.userId } });
+      customerId = customer.id;
+      await storage.updateAthleteBilling(args.userId, { stripeCustomerId: customerId });
+    }
+    const back = args.returnPath && args.returnPath.startsWith("/") ? args.returnPath : "/settings";
+    const sep = back.includes("?") ? "&" : "?";
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      customer: customerId,
+      line_items: [{
+        price_data: {
+          currency: "usd",
+          product_data: {
+            name: `Aithōs AI credits — ${args.label}`,
+            description: "Extra AI coaching credits. Used only after your plan's daily or weekly allowance runs out. Never expire.",
+          },
+          unit_amount: args.priceCents,
+        },
+        quantity: 1,
+      }],
+      success_url: `${args.origin}${back}${sep}credits=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${args.origin}${back}${sep}credits=cancelled`,
+      metadata: { kind: "ai_credits", athleteUserId: args.userId, packId: args.packId, credits: String(args.credits) },
+      payment_intent_data: {
+        metadata: { kind: "ai_credits", athleteUserId: args.userId, packId: args.packId, credits: String(args.credits) },
+        description: `Aithōs AI credits — ${args.label}`,
+      },
+    });
+    return { configured: true, url: session.url || undefined, checkoutSessionId: session.id } as CheckoutResult;
+  } catch (e: any) {
+    log(`stripe: ai credit checkout error: ${e.message}`, "stripe");
+    return { configured: false, message: e.message, reason: "stripe_error" } as CheckoutResult;
+  }
+}
+
 export async function refundCommitmentStake(contract: { id: number; stripePaymentIntentId: string | null; stakeCents: number }): Promise<{ refundId: string | null; message?: string }> {
   const stripe = await getStripe();
   if (!stripe) return { refundId: null, message: "Stripe not configured" };
@@ -1478,4 +1562,269 @@ export async function verifyWebhookSignature(rawBody: Buffer, signature: string)
     log(`stripe: webhook signature failed: ${e.message}`, "stripe");
     return null;
   }
+}
+
+
+// ── White-label coach apps: Stripe Connect ───────────────────────────────────
+// Athletes subscribe to a coach's plan. The charge is made on behalf of the
+// coach's Express account (they're the merchant athletes see) and Aithōs
+// keeps an application fee percentage fixed when the plan's price was set.
+// Metadata deliberately avoids the `athleteUserId`/`coachUserId` keys the
+// Aithōs billing handlers above route on.
+
+export async function createCoachAppConnectLink(opts: {
+  coachUserId: string; email: string | null; accountId: string | null; returnUrl: string; refreshUrl: string;
+}): Promise<{ url: string; accountId: string } | { error: string }> {
+  const stripe = await getStripe();
+  if (!stripe) return { error: "Payments aren't configured yet." };
+  try {
+    let accountId = opts.accountId;
+    if (!accountId) {
+      const acct = await stripe.accounts.create({
+        type: "express",
+        email: opts.email || undefined,
+        capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+        metadata: { kind: "coach_app", appCoachId: opts.coachUserId },
+      });
+      accountId = acct.id;
+    }
+    const link = await stripe.accountLinks.create({
+      account: accountId, refresh_url: opts.refreshUrl, return_url: opts.returnUrl, type: "account_onboarding",
+    });
+    return { url: link.url, accountId };
+  } catch (e: any) {
+    return { error: e.message || "Couldn't start payout setup." };
+  }
+}
+
+export async function retrieveConnectStatus(accountId: string): Promise<{ chargesEnabled: boolean; detailsSubmitted: boolean } | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  try {
+    const a = await stripe.accounts.retrieve(accountId);
+    return { chargesEnabled: !!a.charges_enabled, detailsSubmitted: !!a.details_submitted };
+  } catch {
+    return null;
+  }
+}
+
+export async function createConnectDashboardLink(accountId: string): Promise<string | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  try { return (await stripe.accounts.createLoginLink(accountId)).url; } catch { return null; }
+}
+
+/** Create (or reuse the product and add) a price for a coach plan. Prices are immutable in Stripe. */
+export async function createCoachAppPrice(opts: {
+  coachUserId: string; appName: string; planName: string; priceCents: number; interval: "month" | "year"; productId: string | null;
+}): Promise<{ productId: string; priceId: string } | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  let productId = opts.productId;
+  if (!productId) {
+    const prod = await stripe.products.create({
+      name: `${opts.appName} — ${opts.planName}`,
+      metadata: { kind: "coach_app", appCoachId: opts.coachUserId },
+    });
+    productId = prod.id;
+  } else {
+    await stripe.products.update(productId, { name: `${opts.appName} — ${opts.planName}` }).catch(() => {});
+  }
+  const price = await stripe.prices.create({
+    product: productId, currency: "usd", unit_amount: opts.priceCents, recurring: { interval: opts.interval },
+    metadata: { kind: "coach_app", appCoachId: opts.coachUserId },
+  });
+  return { productId, priceId: price.id };
+}
+
+export async function archiveStripePrice(priceId: string | null): Promise<void> {
+  if (!priceId) return;
+  const stripe = await getStripe();
+  if (!stripe) return;
+  await stripe.prices.update(priceId, { active: false }).catch(() => {});
+}
+
+export async function createCoachAppCheckout(opts: {
+  athleteUserId: string; email: string | null; coachUserId: string; planId: number; priceId: string;
+  destinationAccountId: string; feePercent: number; customerId: string | null; successUrl: string; cancelUrl: string;
+}): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) return { configured: false, message: "Payments aren't configured yet." };
+  try {
+    const meta = { kind: "coach_app", appCoachId: opts.coachUserId, appAthleteId: opts.athleteUserId, planId: String(opts.planId) };
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      line_items: [{ price: opts.priceId, quantity: 1 }],
+      ...(opts.customerId ? { customer: opts.customerId } : { customer_email: opts.email || undefined }),
+      success_url: opts.successUrl,
+      cancel_url: opts.cancelUrl,
+      allow_promotion_codes: true,
+      metadata: meta,
+      subscription_data: {
+        application_fee_percent: opts.feePercent,
+        on_behalf_of: opts.destinationAccountId,
+        transfer_data: { destination: opts.destinationAccountId },
+        metadata: meta,
+      },
+    });
+    return { url: session.url ?? undefined, checkoutSessionId: session.id, configured: true };
+  } catch (e: any) {
+    return { configured: true, message: e.message };
+  }
+}
+
+export async function createCoachAppPortal(customerId: string, returnUrl: string): Promise<string | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  try { return (await stripe.billingPortal.sessions.create({ customer: customerId, return_url: returnUrl })).url; } catch { return null; }
+}
+
+async function applyCoachAppSubscriptionTx(tx: Tx, sub: Stripe.Subscription, deleted: boolean): Promise<void> {
+  const coachUserId = sub.metadata?.appCoachId;
+  const athleteUserId = sub.metadata?.appAthleteId;
+  const planId = parseInt(sub.metadata?.planId ?? "", 10);
+  if (!coachUserId || !athleteUserId || !Number.isFinite(planId)) return;
+  const status = deleted ? "canceled" : sub.status;
+  const periodEnd = (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end;
+  const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer?.id ?? null;
+  await tx.insert(coachAppSubscriptions).values({
+    coachUserId, athleteUserId, planId, stripeSubscriptionId: sub.id, stripeCustomerId: customerId, status,
+    currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null,
+  }).onConflictDoUpdate({
+    target: coachAppSubscriptions.stripeSubscriptionId,
+    set: { status, planId, currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null, updatedAt: new Date() },
+  });
+
+  const [plan] = await tx.select().from(coachAppPlans).where(eq(coachAppPlans.id, planId)).limit(1);
+  const [profile] = await tx.select().from(userProfiles).where(eq(userProfiles.userId, athleteUserId)).limit(1);
+  // If the athlete has another live plan with this coach, its access stands.
+  const others = await tx.select().from(coachAppSubscriptions).where(and(
+    eq(coachAppSubscriptions.athleteUserId, athleteUserId),
+    sql`${coachAppSubscriptions.stripeSubscriptionId} <> ${sub.id}`,
+    sql`${coachAppSubscriptions.status} in ('active','trialing','past_due')`,
+  ));
+  if (!deleted || others.length === 0) {
+    const next = tierAfterCoachPlanChange({
+      currentTier: profile?.subscriptionTier,
+      hasOwnAithosSubscription: !!profile?.stripeSubscriptionId,
+      planLevel: ((plan?.accessLevel as AccessLevel) ?? "pro"),
+      status,
+    });
+    if (next) {
+      await updateAthleteBillingTx(tx, athleteUserId, {
+        subscriptionTier: next,
+        subscriptionStatus: next === "free" ? "canceled" : "active",
+      });
+    }
+  }
+  // Paying for a coach's plan puts the athlete on their roster.
+  if (!deleted && ["active", "trialing"].includes(status)) {
+    const { storage: st } = await import("./storage");
+    const rel = await st.getClientCoach(athleteUserId).catch(() => undefined);
+    if (!rel) await st.addCoachClient({ coachUserId, clientUserId: athleteUserId } as any).catch(() => {});
+  }
+}
+
+
+// ── Train With creator channels ────────────────────────────────────────────
+// Fans pay a creator's monthly add-on. The charge is made on behalf of the
+// creator's Express account; Aithōs keeps PLATFORM_FEE_PERCENT as the
+// application fee (shared/train-with.ts). Metadata kind "creator_follow".
+
+export async function createCreatorConnectLink(opts: {
+  creatorUserId: string; email: string | null; accountId: string | null; returnUrl: string; refreshUrl: string;
+}): Promise<{ url: string; accountId: string } | { error: string }> {
+  const stripe = await getStripe();
+  if (!stripe) return { error: "Payments aren't configured yet." };
+  try {
+    let accountId = opts.accountId;
+    if (!accountId) {
+      const acct = await stripe.accounts.create({
+        type: "express",
+        email: opts.email || undefined,
+        capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+        metadata: { kind: "creator", creatorUserId: opts.creatorUserId },
+      });
+      accountId = acct.id;
+    }
+    const link = await stripe.accountLinks.create({
+      account: accountId, refresh_url: opts.refreshUrl, return_url: opts.returnUrl, type: "account_onboarding",
+    });
+    return { url: link.url, accountId };
+  } catch (e: any) {
+    return { error: e.message || "Couldn't start payout setup." };
+  }
+}
+
+export async function createCreatorPrice(opts: {
+  creatorId: number; channelName: string; priceCents: number; productId: string | null;
+}): Promise<{ productId: string; priceId: string } | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  let productId = opts.productId;
+  const name = `Train with ${opts.channelName}`;
+  if (!productId) {
+    productId = (await stripe.products.create({ name, metadata: { kind: "creator_follow", creatorId: String(opts.creatorId) } })).id;
+  } else {
+    await stripe.products.update(productId, { name }).catch(() => {});
+  }
+  const price = await stripe.prices.create({
+    product: productId, currency: "usd", unit_amount: opts.priceCents, recurring: { interval: "month" },
+    metadata: { kind: "creator_follow", creatorId: String(opts.creatorId) },
+  });
+  return { productId, priceId: price.id };
+}
+
+export async function createCreatorCheckout(opts: {
+  followerUserId: string; email: string | null; creatorId: number; priceId: string;
+  destinationAccountId: string; feePercent: number; successUrl: string; cancelUrl: string;
+}): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) return { configured: false, message: "Payments aren't configured yet." };
+  try {
+    const meta = { kind: "creator_follow", creatorId: String(opts.creatorId), followerUserId: opts.followerUserId };
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      line_items: [{ price: opts.priceId, quantity: 1 }],
+      customer_email: opts.email || undefined,
+      success_url: opts.successUrl,
+      cancel_url: opts.cancelUrl,
+      metadata: meta,
+      subscription_data: {
+        application_fee_percent: opts.feePercent,
+        on_behalf_of: opts.destinationAccountId,
+        transfer_data: { destination: opts.destinationAccountId },
+        metadata: meta,
+      },
+    });
+    return { url: session.url ?? undefined, checkoutSessionId: session.id, configured: true };
+  } catch (e: any) {
+    return { configured: true, message: e.message };
+  }
+}
+
+/** Stops renewal; access continues to the end of the paid month. */
+export async function cancelCreatorSubscription(subscriptionId: string): Promise<boolean> {
+  const stripe = await getStripe();
+  if (!stripe) return false;
+  try { await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }); return true; } catch { return false; }
+}
+
+async function applyCreatorFollowTx(tx: Tx, sub: Stripe.Subscription, deleted: boolean): Promise<void> {
+  const creatorId = parseInt(sub.metadata?.creatorId ?? "", 10);
+  const followerUserId = sub.metadata?.followerUserId;
+  if (!Number.isFinite(creatorId) || !followerUserId) return;
+  const status = deleted ? "canceled" : sub.status;
+  const periodEnd = (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end;
+  const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer?.id ?? null;
+  await tx.insert(creatorFollows).values({
+    creatorId, followerUserId, status, stripeSubscriptionId: sub.id, stripeCustomerId: customerId,
+    currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null,
+  }).onConflictDoUpdate({
+    target: [creatorFollows.creatorId, creatorFollows.followerUserId],
+    set: {
+      status, stripeSubscriptionId: sub.id, stripeCustomerId: customerId,
+      currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null, updatedAt: new Date(),
+    },
+  });
 }

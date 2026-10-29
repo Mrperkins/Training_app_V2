@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ import { useUnits } from "@/hooks/use-units";
 import { lbToKg, kgToLb } from "@/lib/units";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLocation } from "wouter";
-import { PATHWAYS, PATHWAY_KEYS, type PathwayKey } from "@shared/pathways";
+import { PATHWAYS, PATHWAY_KEYS, type PathwayKey, pathwayInk } from "@shared/pathways";
 import { resolveUiMode, type UiMode } from "@shared/ui-mode";
 import { useSubscription, getTierLabel, getTierColor } from "@/hooks/use-subscription";
 import { C, Ic, Label as VLabel, Num, ThinBar, Dots, tint } from "@/lib/volt";
@@ -29,6 +30,7 @@ import GoalSliders, { type GoalSlidersValue } from "@/components/onboarding/Goal
 import VoltOnboarding from "@/components/onboarding/volt-onboarding";
 import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, ReferenceDot } from "recharts";
+import { asDate } from "@/lib/dates";
 
 interface UserProfile {
   id: number;
@@ -154,7 +156,7 @@ export default function ProfilePage() {
   }
 
   if (showOnboarding) {
-    // Task #382 — Aithos.Fit-styled onboarding flow (3 phases: Core → Bridge →
+    // Task #382 — Aithōs-styled onboarding flow (3 phases: Core → Bridge →
     // optional Deep Profile → Generating). The legacy 6-step OnboardingFlow
     // function is retained below as dead code for the moment so its imports
     // (programs, MacroResult, etc.) keep type-checking — it will be removed
@@ -893,7 +895,7 @@ function ShiftScheduleCard() {
         )}
       </div>
       <div style={{ color: C.t4, fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>
-        Saved rotations let Aithos.Fit pre-empt heavy axial work and retime fueling without you flipping a switch each cycle.
+        Saved rotations let {brandName()} pre-empt heavy axial work and retime fueling without you flipping a switch each cycle.
       </div>
     </div>
   );
@@ -939,7 +941,7 @@ function AppModeCard({ profile }: { profile: UserProfile }) {
     <div data-testid="card-app-mode" style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}>
       <VLabel style={{ marginBottom: 4 }}>App Mode</VLabel>
       <div style={{ color: C.t4, fontSize: 11, marginBottom: 12, lineHeight: 1.5 }}>
-        How much of Aithos.Fit to show at once. You can change this anytime — nothing is lost, just tidied away.
+        How much of {brandName()} to show at once. You can change this anytime — nothing is lost, just tidied away.
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         {opts.map((o) => (
@@ -1123,7 +1125,7 @@ function SubscriptionCard() {
       ? "Nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching."
       : tier === "elite"
       ? "Full access including AI Video Coach (150 checks/day) and AI Spotter Mode."
-      : "Lifetime Pro access. Thanks for backing Aithos.Fit.";
+      : `Lifetime Pro access. Thanks for backing ${brandName()}.`;
 
   const isPaid = tier !== "free";
   const isStripeBacked = subscription.hasActiveSubscription; // true only for sub tiers, not lifetime/trial
@@ -1366,7 +1368,7 @@ interface EnrichedAssignment {
 
 function formatAssignDate(date: string | null): string {
   if (!date) return "";
-  return new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return asDate(date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 function ClientAssignmentsSection() {
@@ -1955,17 +1957,17 @@ function ChangePathwaySheet({
               </div>
               <p className="text-xs text-muted-foreground">{pickedDef.description}</p>
               {picked === "wedding" && weddingEventDate && (
-                <p className="text-[11px] mt-2" style={{ color: pickedDef.color }} data-testid="text-confirm-wedding-date">
+                <p className="text-[11px] mt-2" style={{ color: pathwayInk(pickedDef.color) }} data-testid="text-confirm-wedding-date">
                   Event date: {weddingEventDate}
                 </p>
               )}
               {picked === "intrapartum" && dueDate && (
-                <p className="text-[11px] mt-2" style={{ color: pickedDef.color }} data-testid="text-confirm-due-date">
+                <p className="text-[11px] mt-2" style={{ color: pathwayInk(pickedDef.color) }} data-testid="text-confirm-due-date">
                   Estimated due date: {dueDate}
                 </p>
               )}
               {picked === "postpartum" && postpartumStartDate && (
-                <p className="text-[11px] mt-2" style={{ color: pickedDef.color }} data-testid="text-confirm-postpartum-date">
+                <p className="text-[11px] mt-2" style={{ color: pathwayInk(pickedDef.color) }} data-testid="text-confirm-postpartum-date">
                   Delivery date: {postpartumStartDate}{isBreastfeeding ? " · Breastfeeding" : ""}
                 </p>
               )}
@@ -2741,32 +2743,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                 >
                   {todayStr} · HELLO {heroFirstName.toUpperCase()}
                 </div>
-                <div
-                  style={{
-                    fontFamily: DISP,
-                    fontSize: 52,
-                    color: C.t1,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                    fontWeight: 700,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  YOUR
-                </div>
-                <div
-                  style={{
-                    fontFamily: DISP,
-                    fontSize: 52,
-                    color: C.volt,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                    fontWeight: 700,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  PROFILE
-                </div>
+                <div data-testid="text-page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Your Profile</div>
               </div>
               <div
                 style={{
@@ -2792,7 +2769,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                     style={{
                       fontSize: 10,
                       fontWeight: 700,
-                      color: heroPathwayColor,
+                      color: pathwayInk(heroPathwayColor),
                       letterSpacing: 0.5,
                       whiteSpace: "nowrap",
                       overflow: "hidden",
@@ -2835,7 +2812,14 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
                     data-testid="badge-experience-tier"
                   >
                     <span style={{ fontSize: 10, fontWeight: 700, color: C.volt, letterSpacing: 0.5, textTransform: "uppercase" }}>
-                      {(profile as any).experienceTier}
+                      {(() => {
+                        // Self-reported level is a floor until the classifier
+                        // catches up (it used to say Novice after "Intermediate").
+                        const rank: Record<string, number> = { novice: 0, beginner: 0, intermediate: 1, advanced: 2 };
+                        const tier = (profile as any).experienceTier as string;
+                        const reported = (profile as any).trainingExperience as string | null;
+                        return reported && (rank[reported] ?? 0) > (rank[tier] ?? 0) ? reported : tier;
+                      })()}
                     </span>
                   </div>
                 )}
@@ -3614,7 +3598,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
               fontFamily: "var(--font-display)",
               fontSize: 22,
               fontWeight: 700,
-              color: headlineColor,
+              color: pathwayInk(headlineColor),
               lineHeight: 1.05,
               textTransform: "uppercase",
               letterSpacing: 0.5,
@@ -3626,7 +3610,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
                 style={{
                   marginLeft: 8,
                   background: tint(headlineColor, 14),
-                  color: headlineColor,
+                  color: pathwayInk(headlineColor),
                   padding: "2px 7px",
                   fontSize: 9,
                   fontWeight: 700,
@@ -3661,7 +3645,7 @@ function PathwayExplainerPanel({ pathway }: { pathway: PathwayKey }) {
           style={{
             background: tint(headlineColor, 10),
             border: `1px solid ${tint(headlineColor, 28)}`,
-            color: headlineColor,
+            color: pathwayInk(headlineColor),
             fontSize: 10,
             fontWeight: 700,
             letterSpacing: 1,

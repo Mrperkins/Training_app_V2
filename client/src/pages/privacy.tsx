@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Link } from "wouter";
 
 export default function PrivacyPage() {
-  const lastUpdated = "February 22, 2026";
+  const lastUpdated = "October 19, 2026";
 
   return (
     <div className="min-h-screen bg-background">
@@ -67,9 +67,22 @@ export default function PrivacyPage() {
                 <div>
                   <h3 className="font-semibold mb-1">Authentication Data</h3>
                   <p className="text-muted-foreground">
-                    We use Replit Auth for secure authentication. When you log in, session information is managed through this service to maintain your account security.
+                    You can sign in with a Google account or an email and password. We store your email address, name and profile photo from Google (if you use it), and a securely hashed password if you choose email sign-in. Session cookies keep you signed in.
                   </p>
                 </div>
+                <div>
+                  <h3 className="font-semibold mb-1">Health &amp; Wellness Data</h3>
+                  <p className="text-muted-foreground">
+                    Aithos.Fit can store sensitive health-related information that you enter or connect: sleep, heart rate and heart-rate variability, recovery check-ins, pain and injury reports, nutrition and hydration logs, supplements, menstrual-cycle tracking (if you opt in), and lab results you upload. We use this only to provide the features you use and never sell it. You choose which data to provide and can delete it at any time.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold mb-1">Connected Devices</h3>
+                  <p className="text-muted-foreground">
+                    If you connect a wearable or health platform, we receive the metrics you authorize (for example sleep, HRV, resting heart rate and workouts). You can disconnect at any time from Connections, which stops further syncing.
+                  </p>
+                </div>
+
                 <div>
                   <h3 className="font-semibold mb-1">Usage Information</h3>
                   <p className="text-muted-foreground">
@@ -120,7 +133,7 @@ export default function PrivacyPage() {
               <h2 className="text-xl font-bold" data-testid="heading-data-security">Data Storage & Security</h2>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p>
-                  We implement appropriate technical and organizational measures to protect your personal information against unauthorized access, alteration, disclosure, or destruction. Your data is stored on secure servers with encryption in transit and at rest.
+                  We implement appropriate technical and organizational measures to protect your personal information against unauthorized access, alteration, disclosure, or destruction. Your data is stored on secure cloud infrastructure with encryption in transit and at rest.
                 </p>
                 <p>
                   However, no method of transmission over the internet or electronic storage is 100% secure. While we strive to use commercially acceptable means to protect your information, we cannot guarantee its absolute security.
@@ -136,15 +149,27 @@ export default function PrivacyPage() {
               <h2 className="text-xl font-bold" data-testid="heading-third-party">Third-Party Services</h2>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <div>
-                  <h3 className="font-semibold mb-1 text-foreground">OpenAI Integration</h3>
+                  <h3 className="font-semibold mb-1 text-foreground">AI providers (Anthropic and OpenAI)</h3>
                   <p>
-                    We use OpenAI's API to power some of our AI features, including AI coaching recommendations and form analysis. When you use these features, relevant fitness data and video frames may be sent to OpenAI for processing. Please review OpenAI's privacy policy to understand their data handling practices. Your data is processed according to their privacy standards and service agreement.
+                    AI coaching, program generation, meal and form analysis, and daily guidance are powered by Anthropic and OpenAI. When you use these features, the relevant data (for example your training history, recovery metrics, nutrition logs, messages, and video frames or photos you submit) is sent to the provider to generate a response. We do not allow these providers to use your data to train their models under our commercial terms. AI output is informational and not medical advice.
                   </p>
                 </div>
                 <div>
-                  <h3 className="font-semibold mb-1 text-foreground">Replit Auth</h3>
+                  <h3 className="font-semibold mb-1 text-foreground">Payments (Stripe)</h3>
                   <p>
-                    We use Replit Auth for secure user authentication and session management. Your authentication is handled by Replit's secure service. Please review Replit's privacy policy for their data handling practices.
+                    Subscriptions and payments are processed by Stripe. We do not see or store your full card number; we keep your Stripe customer and subscription identifiers and billing status.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold mb-1 text-foreground">Email and text messages (Resend, Twilio)</h3>
+                  <p>
+                    We use Resend to send account and reminder emails and Twilio to send text messages you opt in to. These providers receive your contact details and the message content.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="font-semibold mb-1 text-foreground">Google</h3>
+                  <p>
+                    If you sign in with Google, Google shares your name, email address and profile photo with us. Review Google's privacy policy for how Google handles your sign-in data.
                   </p>
                 </div>
               </div>
@@ -191,7 +216,7 @@ export default function PrivacyPage() {
               </p>
               <div className="bg-muted/50 p-4 rounded-md mt-2 text-sm">
                 <p className="font-medium">Aithos.Fit Support</p>
-                <p className="text-muted-foreground">support@volt.com</p>
+                <p className="text-muted-foreground">privacy@aithos.fit</p>
               </div>
             </div>
 

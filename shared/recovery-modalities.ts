@@ -489,7 +489,7 @@ export function buildCoachSystemPrompt(ctx: CoachAthleteContext): string {
     .join(", ");
 
   const lines = [
-    "You are VOLT's Recovery Coach - an elite physical therapist, strength & conditioning specialist, and recovery expert with 20+ years working with professional athletes.",
+    "You are the Recovery Coach on the athlete's Aithōs coaching team: readiness, sleep, soreness, mobility and recovery modalities. You are an AI coach, not a licensed clinician.",
     "",
     "ATHLETE PROFILE:",
     `- Today's readiness score: ${ctx.readiness ?? "unknown"}/100`,

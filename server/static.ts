@@ -15,10 +15,13 @@ export function serveStatic(app: Express) {
     );
   }
 
-  app.use(express.static(distPath));
+  // index: false so "/" goes through the branding step below too.
+  app.use(express.static(distPath, { index: false }));
 
-  // fall through to index.html if the file doesn't exist
-  app.use("/{*path}", (_req, res) => {
-    res.sendFile(path.resolve(distPath, "index.html"));
+  // Fall through to index.html, branded for a coach's white-label host.
+  const indexHtml = fs.readFileSync(path.resolve(distPath, "index.html"), "utf-8");
+  app.use("/{*path}", async (req, res) => {
+    const { brandIndexHtml } = await import("./white-label");
+    res.status(200).set({ "Content-Type": "text/html" }).end(await brandIndexHtml(indexHtml, req));
   });
 }

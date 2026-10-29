@@ -6,10 +6,13 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import confetti from "canvas-confetti";
+import { useCapabilities } from "@/lib/capabilities";
+import { CreatorLiveBar, FanLiveStrip } from "@/components/live-control";
 import {
   CHAT_PILL_OFFSET_BOTTOM_CSS,
   CHAT_PILL_CLEARANCE_CSS,
@@ -855,7 +858,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
 
   const handleShareSummary = async () => {
     const volDisplay = Math.round(weightUnit === "kg" ? totals.totalVolume / 2.20462262185 : totals.totalVolume).toLocaleString();
-    const text = `Just crushed my workout! ${durationMin} min | ${volDisplay} ${weightUnit} | ${totals.totalReps} reps #Aithos.Fit`;
+    const text = `Just crushed my workout! ${durationMin} min | ${volDisplay} ${weightUnit} | ${totals.totalReps} reps #${brandName().replace(/\s+/g, "")}`;
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: "Workout summary copied to clipboard!" });
@@ -900,7 +903,7 @@ function GuidedSummaryView({ workoutLogId, latestInsight, setLocation, toast }: 
             >
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Ic n="cpu" sz={14} col={C.volt} />
-                <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>Aithos AI Insights</Label>
+                <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>{brandName()} Insights</Label>
               </div>
               <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-line" }}>{latestInsight}</p>
             </div>
@@ -956,6 +959,16 @@ export default function Workout() {
     return v ? Number(v) : null;
   })();
   const [workoutLogId, setWorkoutLogId] = useState<number | null>(guidedSummaryWorkoutLogId);
+  // Training along with a live creator: tell the server which log is ours
+  // so finishing it credits us on their session.
+  const liveAttachedRef = useRef<number | null>(null);
+  useEffect(() => {
+    const p = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const liveId = Number(p?.get("live")) || null;
+    if (!liveId || !workoutLogId || liveAttachedRef.current === workoutLogId) return;
+    liveAttachedRef.current = workoutLogId;
+    apiRequest("POST", `/api/train-with/live/${liveId}/attach`, { workoutLogId }).catch(() => {});
+  }, [workoutLogId]);
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
   const [sets, setSets] = useState<Record<number, SetEntry[]>>({});
@@ -1062,9 +1075,27 @@ export default function Workout() {
     prevExerciseIndexRef.current = currentExerciseIndex;
   }, [currentExerciseIndex]);
 
-  const { data: activeProgram, isLoading: loadingActive } = useQuery<any>({
+  // Train With: /workout?up=<userProgramId>&pw=<programWorkoutId>&with=<slug>
+  // runs one of a creator's sessions through the normal workout screen
+  // without touching the athlete's own plan (the enrolment is inactive and
+  // finishing doesn't advance anything).
+  const trainWith = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const p = new URLSearchParams(window.location.search);
+    const up = Number(p.get("up")), pw = Number(p.get("pw"));
+    return up > 0 && pw > 0 ? { up, pw, slug: p.get("with"), liveId: Number(p.get("live")) || null } : null;
+  }, []);
+  const { data: ownActiveProgram, isLoading: loadingOwnActive } = useQuery<any>({
     queryKey: ["/api/active-program"],
+    enabled: !trainWith,
   });
+  const { data: allUserPrograms, isLoading: loadingUserPrograms } = useQuery<any[]>({
+    queryKey: ["/api/user-programs"],
+    enabled: !!trainWith,
+  });
+  const activeProgram = trainWith ? allUserPrograms?.find((p) => p.id === trainWith.up) : ownActiveProgram;
+  const loadingActive = trainWith ? loadingUserPrograms : loadingOwnActive;
+
 
   const { data: exercises } = useQuery<Exercise[]>({
     queryKey: ["/api/exercises"],
@@ -1122,8 +1153,13 @@ export default function Workout() {
     enabled: !!programId,
   });
 
-  const todayWorkout = (() => {
+  // Once the athlete taps Finish, the program advances server-side and the
+  // "current" workout becomes the next session. The summary must keep
+  // describing the session that was just done, so freeze it at finish.
+  const finishedWorkoutRef = useRef<ProgramWorkout | undefined>(undefined);
+  const liveTodayWorkout = (() => {
     if (!workouts) return undefined;
+    if (trainWith) return workouts.find(w => w.id === trainWith.pw);
     // Resume override: if the athlete chose to resume a conflicting log,
     // use the workout that log belongs to so the rendered template
     // (and the programExerciseIds we hydrate against) matches.
@@ -1140,10 +1176,13 @@ export default function Workout() {
     }
     return workouts.find(w => w.weekNumber === templateWeek && w.dayNumber === currentDay);
   })();
+  const todayWorkout = finishedWorkoutRef.current ?? liveTodayWorkout;
 
   const { data: programExercises } = useQuery<ProgramExerciseWithCircadian[]>({
     queryKey: ["/api/program-workouts", todayWorkout?.id, "exercises"],
     enabled: !!todayWorkout?.id,
+    // Training along live: exercises can appear as the creator logs them.
+    refetchInterval: trainWith?.liveId ? 15_000 : false,
   });
 
   // Task #414 — Session-level shift banner. Surfaces the disruption reason
@@ -1325,6 +1364,26 @@ export default function Workout() {
       setSets(initial);
     }
   }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched, weddingFetched, exercises]);
+
+  // Live train-along: a freeform session gains exercises (and sets) while
+  // the athlete is mid-workout. Add entries for them without touching any
+  // sets already logged.
+  useEffect(() => {
+    if (!trainWith?.liveId || Object.keys(sets).length === 0) return;
+    const missing = sorted.filter((pe) => !sets[pe.id] || sets[pe.id].length < pe.sets);
+    if (missing.length === 0) return;
+    setSets((prev) => {
+      const next = { ...prev };
+      for (const pe of missing) {
+        const have = next[pe.id] ?? [];
+        const add = Array.from({ length: Math.max(0, pe.sets - have.length) }, (_, i) => ({
+          setNumber: have.length + i + 1, weight: "", reps: pe.reps, rpe: pe.rpe?.toString() || "", completed: false,
+        }));
+        next[pe.id] = [...have, ...add];
+      }
+      return next;
+    });
+  }, [sorted, trainWith?.liveId]);
 
   // Called when the athlete taps "Use full session" in the adaptation banner.
   // Clears the feedback-driven set reduction from local state and appends any
@@ -1683,6 +1742,7 @@ export default function Workout() {
 
   const finishWorkoutMutation = useMutation({
     mutationFn: async () => {
+      finishedWorkoutRef.current = todayWorkout;
       const duration = Math.round((Date.now() - startTime) / 60000);
       const notesArray = Object.entries(exerciseNotes)
         .filter(([, note]) => note.trim())
@@ -1697,6 +1757,11 @@ export default function Workout() {
         exercisesTotal: sorted.length,
         isFinished: true,
       });
+      if (trainWith) {
+        queryClient.invalidateQueries({ queryKey: ["/api/train-with/following"] });
+        if (trainWith.slug) queryClient.invalidateQueries({ queryKey: [`/api/train-with/${trainWith.slug}`] });
+        return;
+      }
       const program = await (await fetch(`/api/programs/${programId}`)).json();
       let nextDay = currentDay + 1;
       let nextWeek = currentWeek;
@@ -1716,7 +1781,8 @@ export default function Workout() {
       const reduceMotion = typeof window !== "undefined"
         && typeof window.matchMedia === "function"
         && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reduceMotion) {
+      // No confetti for a session the athlete cut short.
+      if (reduceMotion || endedEarlyRef.current) {
         setShowShareCard(true);
       } else {
         setShowConfetti(true);
@@ -1739,7 +1805,9 @@ export default function Workout() {
           }
         })
         .catch(() => {});
-      toast({ title: "Workout Complete!", description: "Great session! Keep pushing." });
+      toast(endedEarlyRef.current
+        ? { title: "Session saved", description: "Everything you logged is kept." }
+        : { title: "Workout complete", description: "Great session." });
     },
     onError: () => {
       setShowShareCard(true);
@@ -2291,6 +2359,8 @@ export default function Workout() {
     // so it stays anchored at the safe-area floor regardless of this height.
     <div className="max-w-lg mx-auto flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}
+      {!trainWith && <CreatorLiveBar />}
+      {trainWith?.liveId && trainWith.slug && <FanLiveStrip slug={trainWith.slug} programWorkoutId={trainWith.pw} />}
 
       {showMedicalBanner && (
         <SessionBanner
@@ -3337,7 +3407,7 @@ export default function Workout() {
             </>
           )}
 
-          {/* Bottom spacer: clears the floating "Ask Aithos.Fit anything" pill so the
+          {/* Bottom spacer: clears the floating "Ask Aithōs anything" pill so the
               true last element on screen (Up Next preview when mid-workout, or
               the Finish Workout button when allDone) is never covered. Height
               is derived from the shared CHAT_PILL_* constants so it stays in
@@ -4073,7 +4143,7 @@ function WorkoutChatBar({
           <Ic n="cpu" sz={16} col={C.volt} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <p style={{ color: C.t1, fontSize: 13, fontWeight: 600 }}>Ask Aithos.Fit anything</p>
+          <p style={{ color: C.t1, fontSize: 13, fontWeight: 600 }}>Ask {brandName()} anything</p>
           <p style={{ color: C.t4, fontSize: 10 }}>Swaps · form cues · pacing · questions</p>
         </div>
         <Ic n="chevD" sz={14} col={C.t4} sx={{ transform: "rotate(180deg)" }} />
@@ -4097,7 +4167,7 @@ function WorkoutChatBar({
         </div>
         <div className="flex-1 min-w-0">
           <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>
-            <span data-testid="text-chat-title">Aithos AI Coach</span>
+            <span data-testid="text-chat-title">{brandName()} AI Coach</span>
           </Label>
           <p style={{ color: C.t4, fontSize: 10, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {exerciseContext.name} · Set {sessionContext.setsCompleted + 1}
@@ -4362,7 +4432,7 @@ function PostWorkoutRating({
             <p style={{ fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
               How was that session?
             </p>
-            <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Your honest feedback trains Aithos.Fit to optimize your next workout.</p>
+            <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Your honest feedback trains {brandName()} to optimize your next workout.</p>
             {/* Task #402 — Pain shortcut from the post-workout rating screen.
                 If anything hurt during/after, route the athlete into the
                 structured triage flow rather than burying it in tags. */}
@@ -4450,7 +4520,7 @@ function PostWorkoutRating({
               </div>
             </div>
             <p style={{ fontFamily: "var(--font-display)", fontSize: 20, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
-              Tell Aithos.Fit a bit more
+              Tell {brandName()} a bit more
             </p>
             <p style={{ color: C.t4, fontSize: 12, marginTop: 4 }}>Select anything that applies. This helps calibrate your next session.</p>
           </div>
@@ -4552,7 +4622,7 @@ function PostWorkoutRating({
           <div>
             <Label style={{ marginBottom: 8 }}>Post-Workout Analysis</Label>
             <p style={{ fontFamily: "var(--font-display)", fontSize: 30, letterSpacing: 1, lineHeight: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700 }}>
-              Aithos.Fit<br/><span style={{ color: C.volt }}>Insights</span>
+              {brandName()}<br/><span style={{ color: C.volt }}>Insights</span>
             </p>
           </div>
 
@@ -4579,7 +4649,7 @@ function PostWorkoutRating({
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Ic n="cpu" sz={14} col={C.volt} />
-              <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>Aithos AI Coach</Label>
+              <Label color={C.volt} style={{ fontSize: 10, letterSpacing: 2 }}>{brandName()} AI Coach</Label>
             </div>
             <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.5, whiteSpace: "pre-line" }} data-testid="text-ai-insight">{insight}</p>
           </div>
@@ -4689,12 +4759,20 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
             </p>
           </div>
           <div style={{ textAlign: "right", flexShrink: 0 }}>
-            <span style={{ color: C.sapphire, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-              {Math.round(weightUnit === "kg" ? ex.volume / 2.20462262185 : ex.volume).toLocaleString()} {weightUnit}
-            </span>
-            <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
-              {ex.bestWeight > 0 ? `best: ${weightUnit === "kg" ? (ex.bestWeight / 2.20462262185).toFixed(1) : ex.bestWeight} ${weightUnit} × ${ex.bestReps}` : "bodyweight"}
-            </p>
+            {ex.setsCompleted === 0 ? (
+              <span style={{ color: C.t4, fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }} data-testid={`text-skipped-${ex.exerciseId}`}>
+                Skipped
+              </span>
+            ) : (
+              <>
+                <span style={{ color: C.sapphire, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                  {ex.volume > 0 ? `${Math.round(weightUnit === "kg" ? ex.volume / 2.20462262185 : ex.volume).toLocaleString()} ${weightUnit}` : `${ex.bestReps} reps`}
+                </span>
+                <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
+                  {ex.bestWeight > 0 ? `best: ${weightUnit === "kg" ? (ex.bestWeight / 2.20462262185).toFixed(1) : ex.bestWeight} ${weightUnit} × ${ex.bestReps}` : "bodyweight"}
+                </p>
+              </>
+            )}
             {ex.previousBestWeight != null && ex.previousBestWeight > 0 && (
               <p style={{ color: C.t5, fontSize: 9, marginTop: 1 }} data-testid={`text-prev-best-${ex.exerciseId}`}>
                 prev best: {weightUnit === "kg" ? (ex.previousBestWeight / 2.20462262185).toFixed(1) : ex.previousBestWeight} {weightUnit} × {ex.previousBestReps ?? 0}
@@ -4758,6 +4836,7 @@ function ComprehensiveWorkoutSummary(props: {
   onDone: () => void;
   toast: ReturnType<typeof useToast>["toast"];
 }) {
+  const caps = useCapabilities();
   const { workoutLogId, endedEarly, sessionStats, durationMin, totalVolume, totalReps, showConfetti, onDone, toast } = props;
   const { weightUnit } = useUnits();
   const volDisplay = (lb: number) => Math.round(weightUnit === "kg" ? lb / 2.20462262185 : lb).toLocaleString();
@@ -4826,7 +4905,7 @@ function ComprehensiveWorkoutSummary(props: {
 
   const handleShare = async () => {
     const prText = (summary?.prExercises?.length ?? 0) > 0 ? ` ${summary!.prExercises.length} PR${summary!.prExercises.length > 1 ? "s" : ""}!` : "";
-    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${volDisplay(totalVolume)} ${weightUnit} | ${totalReps} reps${prText} #Aithos.Fit`;
+    const text = `${endedEarly ? "Ended early" : "Crushed it"} — ${durationMin} min | ${volDisplay(totalVolume)} ${weightUnit} | ${totalReps} reps${prText} #${brandName().replace(/\s+/g, "")}`;
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: "Workout summary copied to clipboard!" });
@@ -4996,7 +5075,7 @@ function ComprehensiveWorkoutSummary(props: {
           <p style={{ fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 1, textTransform: "uppercase", color: C.t1, fontWeight: 700, marginBottom: 4 }}>
             How was that session?
           </p>
-          <p style={{ color: C.t4, fontSize: 11, marginBottom: 14 }}>Rate 0–10 and leave a note. Your feedback trains Aithos.Fit to optimize your next session.</p>
+          <p style={{ color: C.t4, fontSize: 11, marginBottom: 14 }}>Rate 0–10 and leave a note. Your feedback trains {brandName()} to optimize your next session.</p>
 
           {feedbackSubmitted ? (
             <div className="space-y-3" data-testid="section-feedback-submitted">
@@ -5014,7 +5093,7 @@ function ComprehensiveWorkoutSummary(props: {
                 <div style={{ background: "transparent", borderTop: `1px solid ${C.seam}`, paddingTop: 12 }} data-testid="card-ai-insight">
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
                     <Ic n="cpu" sz={13} col={C.volt} />
-                    <Label color={C.volt} style={{ fontSize: 9, letterSpacing: 2 }}>Aithos AI Coach</Label>
+                    <Label color={C.volt} style={{ fontSize: 9, letterSpacing: 2 }}>{brandName()} AI Coach</Label>
                   </div>
                   <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55, whiteSpace: "pre-line" }} data-testid="text-ai-insight">{aiInsight}</p>
                 </div>
@@ -5114,9 +5193,11 @@ function ComprehensiveWorkoutSummary(props: {
                 data-testid="button-submit-feedback"
               >
                 {submitMutation.isPending ? (
-                  <><Dots /><span style={{ marginLeft: 6 }}>Getting insights…</span></>
-                ) : (
+                  <><Dots /><span style={{ marginLeft: 6 }}>{caps.ai ? "Getting insights…" : "Saving…"}</span></>
+                ) : caps.ai ? (
                   <><Ic n="cpu" sz={16} sx={{ marginRight: 6 }} />Submit & Get AI Insights</>
+                ) : (
+                  <>Submit</>
                 )}
               </Button>
               {feedbackScore === null && (

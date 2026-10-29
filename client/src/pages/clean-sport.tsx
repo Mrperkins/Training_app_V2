@@ -65,8 +65,8 @@ export default function CleanSportPage() {
             <Ic n="shield" sz={20} col={C.volt} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white">Clean Sport</h1>
-            <p className="text-sm" style={{ color: C.ink3 }}>WADA 2026 Supplement Risk Checker</p>
+            <h1 className="text-xl font-bold text-foreground">Clean Sport</h1>
+            <p className="text-sm" style={{ color: C.t3 }}>WADA 2026 Supplement Risk Checker</p>
           </div>
         </div>
       </div>
@@ -74,20 +74,20 @@ export default function CleanSportPage() {
       <div className="px-4 space-y-4 mt-4">
         {/* Intro */}
         <div style={{ background: tint(C.ink, 0.08), border: `1px solid ${tint(C.ink, 0.15)}`, borderRadius: 14 }} className="p-4">
-          <p className="text-sm text-white/80 leading-relaxed">
+          <p className="text-sm text-foreground/80 leading-relaxed">
             Supplement contamination is responsible for a significant percentage of inadvertent doping
             violations. Before competition, verify every product you take against the
-            <strong className="text-white"> 2026 WADA Prohibited List</strong>. This AI-powered checker
+            <strong className="text-foreground"> 2026 WADA Prohibited List</strong>. This AI-powered checker
             cross-references known risks, certification data, and contamination reports.
           </p>
         </div>
 
         {/* Search / Add */}
         <div style={{ background: tint(C.ink, 0.08), border: `1px solid ${tint(C.ink, 0.15)}`, borderRadius: 14 }} className="p-4">
-          <p className="text-xs font-semibold mb-3" style={{ color: C.ink3 }}>CHECK A SUPPLEMENT</p>
+          <p className="text-xs font-semibold mb-3" style={{ color: C.t3 }}>CHECK A SUPPLEMENT</p>
           <div className="flex gap-2">
             <input
-              className="flex-1 rounded-lg px-3 py-2 text-sm text-white outline-none"
+              className="flex-1 rounded-lg px-3 py-2 text-sm text-foreground outline-none"
               style={{ background: tint(C.ink, 0.15), border: `1px solid ${tint(C.ink, 0.2)}` }}
               placeholder="e.g. Creatine Monohydrate, DMAA, SARMs…"
               value={supplementName}
@@ -106,7 +106,7 @@ export default function CleanSportPage() {
             </button>
           </div>
           {checkMut.isPending && (
-            <p className="text-xs mt-2" style={{ color: C.ink3 }}>
+            <p className="text-xs mt-2" style={{ color: C.t3 }}>
               Checking against WADA 2026 database…
             </p>
           )}
@@ -119,12 +119,12 @@ export default function CleanSportPage() {
           <div style={{ background: tint(C.ink, 0.06), border: `1px solid ${tint(C.ink, 0.12)}`, borderRadius: 14 }}
             className="p-6 text-center">
             <Ic n="search" sz={28} col={C.ink3} />
-            <p className="text-sm text-white/50 mt-2">No supplements checked yet.</p>
-            <p className="text-xs text-white/30 mt-1">Search above to assess your first supplement.</p>
+            <p className="text-sm text-foreground/50 mt-2">No supplements checked yet.</p>
+            <p className="text-xs text-foreground/30 mt-1">Search above to assess your first supplement.</p>
           </div>
         ) : (
           <div style={{ background: tint(C.ink, 0.08), border: `1px solid ${tint(C.ink, 0.15)}`, borderRadius: 14 }} className="p-4">
-            <p className="text-xs font-semibold mb-3" style={{ color: C.ink3 }}>ASSESSED SUPPLEMENTS ({checks.length})</p>
+            <p className="text-xs font-semibold mb-3" style={{ color: C.t3 }}>ASSESSED SUPPLEMENTS ({checks.length})</p>
             <div className="space-y-3">
               {checks.map(c => {
                 const cfg = RISK_CONFIG[c.riskLevel] ?? RISK_CONFIG.unknown;
@@ -134,7 +134,7 @@ export default function CleanSportPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Ic n={cfg.icon} sz={16} col={cfg.color} />
-                        <span className="text-sm font-semibold text-white">{c.supplementName}</span>
+                        <span className="text-sm font-semibold text-foreground">{c.supplementName}</span>
                       </div>
                       <span className="text-xs font-bold px-2 py-0.5 rounded-full flex-shrink-0"
                         style={{ background: cfg.color + "30", color: cfg.color }}>
@@ -142,8 +142,8 @@ export default function CleanSportPage() {
                       </span>
                     </div>
                     <p className="text-xs mt-1" style={{ color: cfg.color }}>{cfg.message}</p>
-                    {c.notes && <p className="text-xs mt-1 text-white/60">{c.notes}</p>}
-                    <p className="text-xs mt-1 text-white/30">
+                    {c.notes && <p className="text-xs mt-1 text-foreground/60">{c.notes}</p>}
+                    <p className="text-xs mt-1 text-foreground/30">
                       Checked {new Date(c.checkedAt).toLocaleDateString()}
                     </p>
                   </div>
@@ -169,20 +169,20 @@ export default function CleanSportPage() {
                 style={{ background: C.volt }}>
                 {i + 1}
               </div>
-              <p className="text-sm text-white/80">{step}</p>
+              <p className="text-sm text-foreground/80">{step}</p>
             </div>
           ))}
         </div>
 
         {/* External Resources */}
         <div style={{ background: tint(C.ink, 0.08), border: `1px solid ${tint(C.ink, 0.15)}`, borderRadius: 14 }} className="p-4">
-          <p className="text-xs font-semibold mb-3" style={{ color: C.ink3 }}>TRUSTED RESOURCES</p>
+          <p className="text-xs font-semibold mb-3" style={{ color: C.t3 }}>TRUSTED RESOURCES</p>
           <div className="space-y-2 text-sm">
-            <p className="text-white/60">• Informed Sport: <span className="text-white/40">informed.sport</span></p>
-            <p className="text-white/60">• NSF Certified for Sport: <span className="text-white/40">nsfsport.com</span></p>
-            <p className="text-white/60">• Cologne List: <span className="text-white/40">koelnerliste.com</span></p>
-            <p className="text-white/60">• WADA Prohibited List: <span className="text-white/40">wada-ama.org/prohibited-list</span></p>
-            <p className="text-white/60">• USADA Supplement 411: <span className="text-white/40">supplement411.org</span></p>
+            <p className="text-foreground/60">• Informed Sport: <span className="text-foreground/40">informed.sport</span></p>
+            <p className="text-foreground/60">• NSF Certified for Sport: <span className="text-foreground/40">nsfsport.com</span></p>
+            <p className="text-foreground/60">• Cologne List: <span className="text-foreground/40">koelnerliste.com</span></p>
+            <p className="text-foreground/60">• WADA Prohibited List: <span className="text-foreground/40">wada-ama.org/prohibited-list</span></p>
+            <p className="text-foreground/60">• USADA Supplement 411: <span className="text-foreground/40">supplement411.org</span></p>
           </div>
         </div>
       </div>

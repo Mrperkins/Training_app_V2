@@ -15,6 +15,69 @@
       "when": 1783345966683,
       "tag": "0001_reconcile_profile_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792399620818,
+      "tag": "0002_team_chat_specialist",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1792400659810,
+      "tag": "0003_team_thread_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792455201378,
+      "tag": "0004_ai_metering",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792606650911,
+      "tag": "0005_white_label",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793297319690,
+      "tag": "0006_train_with",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1793298434082,
+      "tag": "0007_one_profile_per_user",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1793300028307,
+      "tag": "0008_creator_live",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1793301267356,
+      "tag": "0009_live_mirror",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1793316543316,
+      "tag": "0010_signature_theme",
+      "breakpoints": true
     }
   ]
 }

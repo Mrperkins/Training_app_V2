@@ -5,6 +5,7 @@ import {
 } from "recharts";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useUnits } from "@/hooks/use-units";
+import { asDate } from "@/lib/dates";
 
 const V = {
   volt: "var(--volt)",
@@ -73,7 +74,7 @@ const GRADE_COLOR: Record<string, string> = {
 
 function formatClock(iso: string, timeFormat: "12h" | "24h" = "12h"): string {
   try {
-    return new Date(iso).toLocaleTimeString(undefined, {
+    return asDate(iso).toLocaleTimeString(undefined, {
       hour: "numeric", minute: "2-digit",
       hour12: timeFormat === "12h",
     });

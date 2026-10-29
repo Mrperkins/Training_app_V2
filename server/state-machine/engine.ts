@@ -127,8 +127,13 @@ async function recomputeExperienceTier(
     .from(workoutLogs)
     .where(eq(workoutLogs.userId, userId));
   const weeks = distinctWeeks[0]?.c ?? 0;
+  // Self-reported level from onboarding is a floor until the athlete
+  // enters years trained (someone who picks "Intermediate" shouldn't be
+  // shown as Novice on day one).
+  const reportedYears = profile.trainingExperience === "advanced" ? 3
+    : profile.trainingExperience === "intermediate" ? 1 : null;
   const result = classifyExperience({
-    yearsTraining: profile.yearsTraining,
+    yearsTraining: profile.yearsTraining ?? reportedYears,
     totalWorkouts: total,
     weeksTrained: weeks,
   });

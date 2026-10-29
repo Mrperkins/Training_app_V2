@@ -1,3 +1,5 @@
+import { useCapabilities, AI_ONLY_PATHS } from "@/lib/capabilities";
+import { useTenant, PoweredBy } from "@/lib/tenant";
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -28,73 +30,54 @@ export const AFFILIATE_NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+// Launch menu: the screens an athlete uses every week. Specialist and
+// pathway screens stay reachable from where they're relevant (Today, Train,
+// Progress, a pathway's own cards) instead of all living here. The coach
+// group appears only for athletes who have a coach (see VoltSlideMenu).
 export const ATHLETE_NAV_GROUPS: NavGroup[] = [
-  {
-    title: "Coach & AI",
-    items: [
-      { label: "Your Coaching Team", href: "/coach-hub", icon: "grip", color: C.volt },
-      { label: "AI Coach", href: "/aithos-coach", icon: "cpu", color: C.volt },
-      { label: "Recovery Coach", href: "/recovery-coach", icon: "heart" },
-    ],
-  },
   {
     title: "Train",
     items: [
       { label: "Today's Workout", href: "/workout", icon: "bolt", color: C.volt },
       { label: "Programs", href: "/programs", icon: "trophy" },
       { label: "AI Program Builder", href: "/ai-program", icon: "cpu" },
-      { label: "Program Builder", href: "/program-builder", icon: "pencil" },
-      { label: "Customize Plan", href: "/customize-plan", icon: "pencil" },
+      { label: "Video Form Check", href: "/video-coach", icon: "person" },
       { label: "Import Program", href: "/import-program", icon: "plus" },
       { label: "Exercise Library", href: "/exercises", icon: "person" },
-      { label: "Micro Session", href: "/micro", icon: "activity" },
-      { label: "AI Spotter", href: "/ai-spotter", icon: "cpu" },
-      { label: "Form Audit", href: "/form-audit", icon: "check" },
-      { label: "Video Coach", href: "/video-coach", icon: "person" },
-      { label: "Workout Music", href: "/workout-music", icon: "activity" },
+    ],
+  },
+  {
+    title: "Community",
+    items: [
+      { label: "Discover", href: "/discover", icon: "trophy", color: C.volt },
+      { label: "Battle buddies", href: "/buddies", icon: "person" },
     ],
   },
   {
     title: "Progress",
     items: [
-      { label: "Activity Feed", href: "/activity", icon: "activity" },
-      { label: "Analytics", href: "/analytics", icon: "trend" },
       { label: "Body Comp", href: "/body", icon: "ruler" },
-      { label: "Volume", href: "/volume", icon: "bar" },
-      { label: "Personal Records", href: "/records", icon: "trophy" },
-      { label: "Nutrition", href: "/nutrition", icon: "drop" },
       { label: "Goals", href: "/goals", icon: "check" },
-      { label: "Lab Uploads", href: "/lab-uploads", icon: "plus" },
-      { label: "Recomp Quest", href: "/recomp", icon: "trend" },
-      { label: "Challenges", href: "/challenges", icon: "trophy" },
       { label: "Report Card", href: "/report-card", icon: "check" },
-      { label: "Assessments", href: "/assessments", icon: "check" },
+      { label: "Recomp Quest", href: "/recomp", icon: "trend" },
       { label: "Achievements", href: "/achievements", icon: "trophy", color: C.volt },
-      { label: "Mental Performance", href: "/mental-performance", icon: "heart" },
-      { label: "Competition Peak", href: "/competition-peak", icon: "trend" },
-      { label: "Power Profile", href: "/power-profile", icon: "activity" },
     ],
   },
   {
     title: "Recovery",
     items: [
       { label: "Daily Check-in", href: "/recovery", icon: "heart" },
-      { label: "Recovery Score", href: "/recovery-score", icon: "activity" },
       { label: "Sleep", href: "/sleep", icon: "activity" },
-      { label: "Healthspan", href: "/healthspan", icon: "heart" },
-      { label: "Cardio", href: "/cardio", icon: "activity" },
-      { label: "Creatine", href: "/creatine", icon: "drop" },
-      { label: "Pelvic Floor Health", href: "/pelvic-floor", icon: "heart" },
-      { label: "Clean Sport", href: "/clean-sport", icon: "check" },
+      { label: "Talk to your team", href: "/aithos-coach", icon: "cpu" },
     ],
   },
   {
-    title: "Coaches",
+    title: "Coach",
     items: [
-      { label: "Find a Coach", href: "/coaches", icon: "person", color: C.volt },
+      { label: "Messages", href: "/messages", icon: "pencil" },
       { label: "Schedule", href: "/schedule", icon: "calendar" },
       { label: "My Sessions", href: "/sessions", icon: "pencil" },
-      { label: "Messages", href: "/messages", icon: "pencil" },
+      { label: "Form Audit", href: "/form-audit", icon: "check" },
       { label: "Coach Feedback", href: "/coach-feedback", icon: "pencil" },
     ],
   },
@@ -102,11 +85,10 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Account",
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
-      { label: "Change Pathway", href: "/profile?pathway=change", icon: "refresh", color: C.volt },
       { label: "Connections", href: "/connections", icon: "refresh" },
-      { label: "Progress Share", href: "/progress-share", icon: "refresh" },
+      { label: "Creator studio", href: "/studio", icon: "bolt" },
       { label: "Settings", href: "/settings", icon: "pencil" },
-      { label: "Pricing", href: "/pricing", icon: "bolt" },
+      { label: "Plans", href: "/pricing", icon: "bolt" },
     ],
   },
 ];
@@ -144,9 +126,50 @@ export function VoltSlideMenu({
     enabled: open,
     staleTime: 60 * 1000,
   });
-  const showAffiliate = flagQuery.data?.enabled === true;
+  const { tenant, isEnabled, onCoachHost } = useTenant();
+  // In a coach's app: no affiliate program, no other coaches, and only the
+  // features the coach switched on. "Pricing" becomes their plans.
+  const showAffiliate = flagQuery.data?.enabled === true && !tenant;
+  const tenantGroups = useMemo<NavGroup[]>(() => {
+    if (!tenant) return groups;
+    return groups
+      .map((g) => ({
+        ...g,
+        items: g.items
+          .filter((i) => isEnabled(i.href) && !["/coaches", "/affiliate", "/with", "/discover", "/studio"].includes(i.href))
+          .map((i) => (i.href === "/pricing" ? { ...i, label: tenant.sellsPlans ? "Plans" : "Membership" } : i)),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [groups, tenant, isEnabled]);
+
+  // Coach screens only make sense with a coach; "Find a Coach" only when
+  // the directory has someone in it; AI screens only with a model key.
+  const isAthleteMenu = groups === ATHLETE_NAV_GROUPS;
+  const caps = useCapabilities();
+  const { data: myCoach, isFetched: coachFetched } = useQuery<unknown | null>({
+    queryKey: ["/api/me/coach"], enabled: open && isAthleteMenu, staleTime: 5 * 60_000,
+  });
+  const { data: directory } = useQuery<unknown[]>({
+    queryKey: ["/api/coaches", "menu"],
+    queryFn: async () => { const r = await fetch("/api/coaches", { credentials: "include" }); return r.ok ? r.json() : []; },
+    enabled: open && isAthleteMenu && !tenant && coachFetched && !myCoach, staleTime: 5 * 60_000,
+  });
+  const contextGroups = useMemo<NavGroup[]>(() => {
+    if (!isAthleteMenu) return tenantGroups;
+    const hasCoach = !!myCoach || !!tenant;
+    return tenantGroups
+      .filter((g) => g.title !== "Coach" || hasCoach)
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((i) =>
+          (caps.ai || !AI_ONLY_PATHS.includes(i.href))
+          ),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [isAthleteMenu, tenantGroups, myCoach, tenant, caps.ai, directory]);
 
   const renderedGroups = useMemo<NavGroup[]>(() => {
+    const groups = contextGroups;
     if (!showAffiliate) return groups;
     // If any group already exposes /affiliate (e.g. the affiliate-only
     // shell, which leads with "Affiliate Dashboard" in its Earn group),
@@ -161,7 +184,7 @@ export function VoltSlideMenu({
           }
         : g,
     );
-  }, [groups, showAffiliate]);
+  }, [contextGroups, showAffiliate]);
 
   if (!open) return null;
   return (
@@ -193,20 +216,25 @@ export function VoltSlideMenu({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div
-              style={{
-                width: 28, height: 28, borderRadius: 7, background: C.volt,
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}
-            >
-              <Ic n="bolt" sz={14} col="#000" />
-            </div>
+            {tenant?.logoUrl ? (
+              <img src={tenant.logoUrl} alt="" style={{ width: 28, height: 28, borderRadius: 7, objectFit: "cover" }} />
+            ) : (
+              <div
+                style={{
+                  width: 28, height: 28, borderRadius: 7, background: C.volt,
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}
+              >
+                <Ic n="bolt" sz={14} col="var(--on-volt, #000)" />
+              </div>
+            )}
             <span
+              data-testid="text-menu-app-name"
               style={{
-                fontFamily: "var(--font-display)", fontSize: 16, fontWeight: 700,
-                letterSpacing: 3, color: C.t1,
+                fontFamily: "var(--font-sans)", fontSize: 16, fontWeight: 600,
+                letterSpacing: "0.04em", color: C.t1,
               }}
-            >Aithos.Fit</span>
+            >{tenant?.appName ?? "Aithōs"}</span>
           </div>
           <button
             data-testid="button-menu-close"
@@ -260,7 +288,7 @@ export function VoltSlideMenu({
           ))}
         </div>
         <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.seam}` }}>
-          {!affiliateOnly && (
+          {!affiliateOnly && !onCoachHost && (
             <button
               data-testid="button-enter-coach-portal"
               onClick={() => { switchPortal("coach").catch(() => {}); }}
@@ -301,6 +329,7 @@ export function VoltSlideMenu({
               }}
             >Sign out</span>
           </a>
+          <PoweredBy style={{ marginTop: 10 }} />
         </div>
       </div>
     </div>
@@ -310,7 +339,7 @@ export function VoltSlideMenu({
 export function VoltClientHeader({
   user,
   onMenu,
-  appName = "Aithos.Fit",
+  appName = "Aithōs",
   logoUrl,
   showBack = false,
 }: {
@@ -321,6 +350,8 @@ export function VoltClientHeader({
   showBack?: boolean;
 }) {
   const [, navigate] = useLocation();
+  const { tenant } = useTenant();
+  if (tenant) { appName = tenant.appName; logoUrl = tenant.logoUrl; }
   const goBack = () => {
     if (typeof window !== "undefined" && window.history.length > 1) window.history.back();
     else navigate("/");
@@ -374,8 +405,8 @@ export function VoltClientHeader({
             <span
               data-testid="text-app-name"
               style={{
-                fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700,
-                letterSpacing: 3.5, color: C.t1,
+                fontFamily: "var(--font-sans)", fontSize: 15, fontWeight: 700,
+                letterSpacing: logoUrl ? "0.04em" : "0.22em", textTransform: logoUrl ? "none" : "uppercase", color: C.t1,
               }}
             >{appName}</span>
           </div>
@@ -412,7 +443,7 @@ export function VoltClientHeader({
 
 /**
  * Task #396 — AI Notifications Inbox bell. Polls unread count every 30s and
- * surfaces a tiny Aithos.Fit-yellow badge when any unread/non-dismissed insight
+ * surfaces a tiny Aithōs-yellow badge when any unread/non-dismissed insight
  * exists. Self-hides for affiliate-only accounts (the query 401s anyway and
  * just degrades to count=0). Tappable target is the entire 30×30 circle for
  * thumb-friendliness.

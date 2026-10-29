@@ -7,11 +7,13 @@ import { useSkin } from "@/lib/theme";
 import { AithosDataProvider } from "./data";
 import { AtlasHome, AtlasRecovery, AtlasWorkout, AtlasProgress, AtlasNutrition } from "./atlas";
 import { EmberHome, EmberRecovery, EmberWorkout, EmberProgress, EmberNutrition } from "./ember";
+import { SignatureHome, SignatureRecovery, SignatureWorkout, SignatureProgress, SignatureNutrition } from "./signature";
 import { ClinicHome, ClinicRecovery, ClinicWorkout, ClinicProgress, ClinicNutrition } from "./clinic";
 
 export type AithosScreenId = "home" | "recovery" | "workout" | "progress" | "nutrition";
 
 const SCREENS: Record<string, Record<AithosScreenId, (p: { mode?: string; d?: number }) => JSX.Element>> = {
+  signature: { home: SignatureHome, recovery: SignatureRecovery, workout: SignatureWorkout, progress: SignatureProgress, nutrition: SignatureNutrition },
   atlas: { home: AtlasHome, recovery: AtlasRecovery, workout: AtlasWorkout, progress: AtlasProgress, nutrition: AtlasNutrition },
   ember: { home: EmberHome, recovery: EmberRecovery, workout: EmberWorkout, progress: EmberProgress, nutrition: EmberNutrition },
   clinic: { home: ClinicHome, recovery: ClinicRecovery, workout: ClinicWorkout, progress: ClinicProgress, nutrition: ClinicNutrition },
@@ -19,7 +21,7 @@ const SCREENS: Record<string, Record<AithosScreenId, (p: { mode?: string; d?: nu
 
 export function AithosScreen({ screen }: { screen: AithosScreenId }) {
   const { skin, mode } = useSkin();
-  const dir = SCREENS[skin] ?? SCREENS.atlas;
+  const dir = SCREENS[skin] ?? SCREENS.signature;
   const Screen = dir[screen];
   return (
     <AithosDataProvider>

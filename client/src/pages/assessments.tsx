@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -24,6 +25,7 @@ import { VoiceSettingsSheet } from "@/components/voice-settings-sheet";
 import { VoiceCoachIntro } from "@/components/voice-coach-intro";
 import { Button } from "@/components/ui/button";
 import { Settings as SettingsIcon } from "lucide-react";
+import { asDate } from "@/lib/dates";
 
 
 type AssessmentType = "parq_plus" | "nasm_opt" | "fms" | "y_balance" | "rom" | "adaptive";
@@ -270,7 +272,7 @@ function Disclaimer({ accepted, onToggle }: { accepted?: boolean; onToggle?: (v:
           Educational tool · Not a medical diagnosis
         </div>
         <p style={{ color: C.t2, fontSize: 12, lineHeight: 1.55, margin: 0 }}>
-          Aithos.Fit is a coaching platform, <strong>not a medical provider</strong>. These
+          {brandName()} is a coaching platform, <strong>not a medical provider</strong>. These
           assessments are screening tools, not a diagnosis. Consult a licensed
           physician or physical therapist before starting a new program if you
           have any health concerns.
@@ -339,7 +341,7 @@ function StatusBadge({ status }: { status: CardStatus }) {
 
 function formatRelative(iso: string | null | undefined): string {
   if (!iso) return "";
-  const t = new Date(iso).getTime();
+  const t = asDate(iso).getTime();
   if (!Number.isFinite(t)) return "";
   const diff = Date.now() - t;
   const day = 86_400_000;
@@ -347,7 +349,7 @@ function formatRelative(iso: string | null | undefined): string {
   if (diff < 2 * day) return "yesterday";
   if (diff < 7 * day) return `${Math.round(diff / day)}d ago`;
   if (diff < 30 * day) return `${Math.round(diff / (7 * day))}w ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return asDate(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 
@@ -630,7 +632,7 @@ function nasmCountFrom(r: NasmResult | undefined): number {
 
 function formatHistoryDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const d = asDate(iso);
   if (!Number.isFinite(d.getTime())) return "—";
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" });
 }
@@ -3416,14 +3418,7 @@ function HubView({
                 fontSize: 10, fontWeight: 800, color: C.t5,
                 letterSpacing: 1.8, textTransform: "uppercase", marginBottom: 6,
               }}>Clinical Screening</div>
-              <div style={{
-                fontFamily: "var(--font-display)",
-                fontSize: 48, color: C.t1, letterSpacing: 1.5, lineHeight: 0.88,
-              }}>ASSESS</div>
-              <div style={{
-                fontFamily: "var(--font-display)",
-                fontSize: 48, color: C.volt, letterSpacing: 1.5, lineHeight: 0.88,
-              }}>YOURSELF</div>
+              <div data-testid="text-page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Assess Yourself</div>
             </div>
             <div style={{ marginTop: 8, textAlign: "right" }} data-testid="text-completion-counter">
               <div style={{

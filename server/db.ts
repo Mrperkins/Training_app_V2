@@ -25,6 +25,13 @@ if (!process.env.DATABASE_URL) {
 // string. The username / password / database still come from DATABASE_URL
 // (parsed once below) so local dev keeps working without any extra env vars —
 // only the prod Cloud Run revision sets CLOUD_SQL_INSTANCE_CONNECTION_NAME.
+// Columns like workout_logs.completed_at are "timestamp without time zone"
+// with DEFAULT now(). now() renders in the session time zone, so a database
+// whose default zone isn't UTC stored local wall-clock times that the app
+// then read as UTC (a 5-hour workout timer in US Central). Pin every
+// session to UTC so stored values mean the same thing everywhere.
+const UTC_SESSION = "-c TimeZone=UTC";
+
 function buildPool(): pg.Pool {
   const cloudSqlInstance = process.env.CLOUD_SQL_INSTANCE_CONNECTION_NAME;
   if (cloudSqlInstance) {
@@ -35,9 +42,10 @@ function buildPool(): pg.Pool {
       password: decodeURIComponent(url.password),
       database: url.pathname.replace(/^\//, ""),
       max: Number.parseInt(process.env.PG_POOL_MAX || "10", 10),
+      options: UTC_SESSION,
     });
   }
-  return new Pool({ connectionString: process.env.DATABASE_URL });
+  return new Pool({ connectionString: process.env.DATABASE_URL, options: UTC_SESSION });
 }
 
 export const pool = buildPool();

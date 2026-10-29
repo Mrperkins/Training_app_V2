@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { brandName } from "@/lib/tenant";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,6 +28,7 @@ import {
   AlertTriangle, Hourglass, Settings2, CircleDot, Apple,
   CheckCircle2, Heart, Moon, Zap, Scale, Bike, Footprints,
 } from "lucide-react";
+import { asDate } from "@/lib/dates";
 
 type ProviderId = "garmin" | "whoop" | "oura" | "withings" | "strava" | "fitbit" | "healthkit" | "manual";
 type Metric = "steps" | "heart_rate" | "sleep";
@@ -98,8 +100,8 @@ const APPLE_HEALTH_FAQ: Array<{ device: string; note: string }> = [
 
 const APPLE_HEALTH_STEPS: Array<{ title: string; body: string }> = [
   {
-    title: "Install the Aithos.Fit Bridge from the App Store",
-    body: "Search “Aithos.Fit Bridge” on your iPhone and install it. The Bridge runs in the background and forwards new Apple Health samples to Aithos.Fit — you only need to install it once.",
+    title: "Install the Aithōs Bridge from the App Store",
+    body: "Search “Aithōs Bridge” on your iPhone and install it. The Bridge runs in the background and forwards new Apple Health samples to your app — you only need to install it once.",
   },
   {
     title: "Grant Apple Health read access",
@@ -143,7 +145,7 @@ const HEALTHKIT_METRIC_DEFS: Array<{
 
 function formatRelative(iso: string | null): string {
   if (!iso) return "never";
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = Date.now() - asDate(iso).getTime();
   const mins = Math.floor(ms / 60000);
   if (mins < 1) return "just now";
   if (mins < 60) return `${mins}m ago`;
@@ -254,7 +256,7 @@ export default function ConnectionsPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-black tracking-tight" data-testid="text-page-title">Connections</h1>
         <p className="text-sm text-muted-foreground">
-          Link your wearables so Aithos.Fit can ingest HRV, sleep, and recovery signals into your training.
+          Link your wearables so {brandName()} can ingest HRV, sleep, and recovery signals into your training.
         </p>
       </header>
 
@@ -300,7 +302,7 @@ export default function ConnectionsPage() {
               <span className="font-semibold">Pick a source for {METRIC_LABEL[firstConflict.metric]}</span>{" "}
               <span className="text-muted-foreground">
                 {firstConflict.samples.map(s => s.provider).join(" and ")} both report this metric.
-                Choose which one Aithos.Fit should trust.
+                Choose which one {brandName()} should trust.
               </span>
             </div>
             <Button
@@ -360,7 +362,7 @@ export default function ConnectionsPage() {
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">
                     Connect any device that writes to Apple Health — scales,
-                    sleep mats, CGMs, connected gym equipment — and Aithos.Fit
+                    sleep mats, CGMs, connected gym equipment — and {brandName()}
                     picks it up automatically. No separate connection
                     needed.
                   </p>
@@ -480,9 +482,9 @@ export default function ConnectionsPage() {
                           Disconnected
                         </Badge>
                       )}
-                      {!p.configured && p.requiresOAuth && (
+                      {!p.configured && p.requiresOAuth && !p.connected && (
                         <Badge variant="secondary" className="text-[10px] h-5" data-testid={`badge-${p.id}-config`}>
-                          Demo mode
+                          {import.meta.env.DEV ? "Demo mode" : "Coming soon"}
                         </Badge>
                       )}
                       {failing && (
@@ -525,10 +527,10 @@ export default function ConnectionsPage() {
                     <Button
                       size="sm"
                       onClick={() => connect.mutate(p.id)}
-                      disabled={connect.isPending}
+                      disabled={connect.isPending || (!p.configured && p.requiresOAuth && !import.meta.env.DEV)}
                       data-testid={`button-connect-${p.id}`}
                     >
-                      Connect
+                      {!p.configured && p.requiresOAuth && !import.meta.env.DEV ? "Not yet" : "Connect"}
                     </Button>
                   )}
                 </CardContent>
@@ -549,7 +551,7 @@ export default function ConnectionsPage() {
             <div>
               <h2 className="font-bold text-sm">Source of truth per metric</h2>
               <p className="text-xs text-muted-foreground">
-                When multiple wearables report the same metric, Aithos.Fit uses the source you pick here.
+                When multiple wearables report the same metric, {brandName()} uses the source you pick here.
               </p>
             </div>
             <div className="space-y-2">
@@ -590,7 +592,7 @@ export default function ConnectionsPage() {
             </DialogTitle>
             <DialogDescription>
               Three steps. Once finished, every device that writes to
-              Apple Health will flow into Aithos.Fit automatically.
+              Apple Health will flow into {brandName()} automatically.
             </DialogDescription>
           </DialogHeader>
           <ol className="space-y-3 py-2">
@@ -650,7 +652,7 @@ export default function ConnectionsPage() {
               Choose source for {pickerMetric ? METRIC_LABEL[pickerMetric] : ""}
             </DialogTitle>
             <DialogDescription>
-              Aithos.Fit will use this provider's reading whenever multiple wearables report this metric.
+              {brandName()} will use this provider's reading whenever multiple wearables report this metric.
               You can change it later under Connections.
             </DialogDescription>
           </DialogHeader>

@@ -117,9 +117,8 @@ export default function PainReportPage() {
     padding: "16px 16px 80px", maxWidth: 560, margin: "0 auto",
   } as const;
   const titleStyle = {
-    fontFamily: "var(--font-display)",
-    fontSize: 36, lineHeight: 0.9, letterSpacing: 1.2,
-    textTransform: "uppercase" as const,
+    fontFamily: "var(--font-sans)",
+    fontSize: 26, fontWeight: 500, lineHeight: 1.15, letterSpacing: "-0.02em",
   };
   const labelStyle = {
     fontSize: 11, fontWeight: 700, color: C.t4,

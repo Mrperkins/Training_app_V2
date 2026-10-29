@@ -141,7 +141,7 @@ export default function AffiliateProgramPage() {
               <div style={{ width: 26, height: 26, borderRadius: 5, background: "#C8FF00", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <Ic d={BOLT} w={13} h={13} col="#000" fill="#000" sw={0} />
               </div>
-              <span style={{ fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, letterSpacing: 3 }}>Aithos.Fit</span>
+              <span style={{ fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, letterSpacing: 3 }}>Aithōs</span>
               <span style={{ color: "#282828", fontSize: 11, letterSpacing: 1 }}>AFFILIATE</span>
             </div>
           </div>
@@ -203,7 +203,7 @@ export default function AffiliateProgramPage() {
             {[
               { n: "01", col: "#C8FF00", title: "Sign up in 2 minutes", sub: "Free. No follower minimum. No prior requirements.", points: ["Fill out the short form with your name, email, and a password. Takes 2 minutes.", "Auto-approved on submit — fitness professionals, coaches, content creators, and gym owners are all welcome.", "Your unique affiliate link and dashboard are live the moment you submit. No waiting period."] },
               { n: "02", col: "#00E87A", title: "Get your unique link", sub: "Tracked at the account level, for life.", points: ["Your link is aithos.fit/ref/YOUR-CODE. Every click, signup, and subscription through that link is permanently attributed to you.", "Attribution window is 90 days. Click today, subscribe in three months — you still earn. No exceptions.", "The link covers all plans: Starter, Professional, Elite, and self-directed athlete subscriptions."] },
-              { n: "03", col: "#3388FF", title: "Share on any platform", sub: "Your audience, your way.", points: ["Instagram bio, YouTube description, podcast show notes, email lists, LinkedIn — wherever your audience lives.", "We provide pre-made social assets, product screenshots, and a copy kit in your dashboard. You're not starting from blank.", "Aithos.Fit converts well with personal trainers, gym owners, fitness influencers, EMS professionals, and serious recreational athletes."] },
+              { n: "03", col: "#3388FF", title: "Share on any platform", sub: "Your audience, your way.", points: ["Instagram bio, YouTube description, podcast show notes, email lists, LinkedIn — wherever your audience lives.", "We provide pre-made social assets, product screenshots, and a copy kit in your dashboard. You're not starting from blank.", "Aithōs converts well with personal trainers, gym owners, fitness influencers, EMS professionals, and serious recreational athletes."] },
               { n: "04", col: "#AA66FF", title: "Get paid on the 1st", sub: "Recurring. Automatic. No threshold.", points: ["Commissions are calculated on the 1st of each month and paid via Stripe within 3 business days. Zero minimum payout threshold.", "You earn as long as the subscriber stays active. A Professional trainer at $99/month earns you $29.70 every month — forever.", "Tier upgrades apply retroactively. Hit Gold (20 active) and your rate jumps to 35% across every existing subscriber instantly."] },
             ].map((s, i) => (
               <Reveal key={i} delay={i * 0.06}>
@@ -353,7 +353,7 @@ export default function AffiliateProgramPage() {
                       />
                       <textarea
                         data-testid="input-aff-how"
-                        placeholder="How will you promote Aithos.Fit? Social media, podcast, personal training clients, email list... (optional)"
+                        placeholder="How will you promote Aithōs? Social media, podcast, personal training clients, email list... (optional)"
                         rows={4}
                         value={affHow}
                         onChange={e => setAffHow(e.target.value)}

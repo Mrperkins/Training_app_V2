@@ -1,7 +1,7 @@
-// Task #382 — Aithos.Fit-styled athlete onboarding flow.
+// Task #382 — Aithōs-styled athlete onboarding flow.
 // Three phases: Core (9 steps) → Bridge → Deep (12 optional steps) → Generating.
 // Replaces the legacy 6-step OnboardingFlow inside profile.tsx. Built on top
-// of the Aithos.Fit design tokens (see ../../lib/volt.tsx); inline styles are used
+// of the Aithōs design tokens (see ../../lib/volt.tsx); inline styles are used
 // for the more bespoke pieces (display headers, neon buttons, generating arc).
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -1049,7 +1049,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       try { localStorage.removeItem("volt-onboarding-draft"); } catch { /* ignore */ }
       queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
       queryClient.invalidateQueries({ queryKey: ["/api/me/preferences"] });
-      const skinLabel = SKINS.find(s => s.id === form.skinPreference)?.label ?? "Aithos.Fit";
+      const skinLabel = SKINS.find(s => s.id === form.skinPreference)?.label ?? "Aithōs";
       toast({ title: "Profile ready", description: `Welcome. Your look: ${skinLabel}.` });
       // Defer navigation slightly so the user sees the final checklist tick
       // turn green before the dashboard mounts.
@@ -1155,7 +1155,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
   };
 
   // Accent color toggles teal during the deep-profile phase per spec.
-  const accent = phase === "deep" ? D.teal : D.volt;
+  const accent = D.volt;
 
   // ── Render ─────────────────────────────────────────────────────────
   if (phase === "generating") {
@@ -1231,16 +1231,16 @@ export default function VoltOnboarding({ existingProfile }: Props) {
   return (
     <Shell>
       <ProgressBar pct={overallPct} accent={accent} />
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", maxWidth: 480, width: "100%", margin: "0 auto", padding: "20px 20px 120px", boxSizing: "border-box" }}>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", maxWidth: 480, width: "100%", margin: "0 auto", padding: "20px 20px 32px", boxSizing: "border-box" }}>
         {/* Header pill (Deep Profile badge during deep phase) */}
         {!isCore && (
           <div style={{ marginBottom: 16 }}>
             <span
               style={{
                 display: "inline-flex", alignItems: "center", gap: 6,
-                padding: "4px 12px", background: tint(D.teal, 16),
-                border: `1px solid ${D.teal}`,
-                color: D.teal, fontSize: 10, letterSpacing: 1.6, textTransform: "uppercase", fontWeight: 700,
+                padding: "4px 12px", background: tint(D.volt, 14),
+                border: `1px solid ${tint(D.volt, 40)}`,
+                color: D.volt, fontSize: 10, letterSpacing: 1.6, textTransform: "uppercase", fontWeight: 700,
                 borderRadius: 999,
               }}
               data-testid="badge-deep-profile"
@@ -1261,8 +1261,8 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       {/* Footer controls */}
       <div style={{
         position: "sticky", bottom: 0,
-        background: `linear-gradient(to top, ${D.bg} 60%, transparent)`,
-        padding: "16px 20px 20px",
+        background: D.bg,
+        padding: "12px 20px 20px",
         display: "flex", flexDirection: "column", gap: 10,
         borderTop: `1px solid ${D.border}`,
       }}>
@@ -1545,6 +1545,13 @@ function renderCore({
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             {SKINS.map(skin => {
               const active = form.skinPreference === skin.id;
+              // Each card previews its own skin, so its text follows that
+              // skin's surface, not the currently applied one (which made
+              // the Clinic card dark-on-dark).
+              const hex = skin.preview.surface.replace("#", "");
+              const lum = (0.299 * parseInt(hex.slice(0, 2), 16) + 0.587 * parseInt(hex.slice(2, 4), 16) + 0.114 * parseInt(hex.slice(4, 6), 16)) / 255;
+              const ink = lum > 0.6 ? "#16181C" : "#F3F1EC";
+              const inkSoft = lum > 0.6 ? "rgba(22,24,28,0.62)" : "rgba(243,241,236,0.62)";
               return (
                 <button
                   key={skin.id}
@@ -1555,7 +1562,7 @@ function renderCore({
                   }}
                   style={{
                     background: skin.preview.surface,
-                    border: `2px solid ${active ? accent : "rgba(255,255,255,0.08)"}`,
+                    border: `2px solid ${active ? skin.preview.accent : lum > 0.6 ? "rgba(0,0,0,0.10)" : "rgba(255,255,255,0.10)"}`,
                     borderRadius: 14,
                     padding: 16,
                     cursor: "pointer",
@@ -1580,19 +1587,19 @@ function renderCore({
                   </div>
                   <div>
                     <div style={{
-                      color: active ? accent : D.white,
+                      color: ink,
                       fontSize: 14, fontWeight: 700,
                       fontFamily: D.sans, letterSpacing: 0.2,
                     }}>{skin.label}</div>
-                    <div style={{ color: D.soft, fontSize: 11, marginTop: 3, fontFamily: D.sans, lineHeight: 1.4 }}>
+                    <div style={{ color: inkSoft, fontSize: 11, marginTop: 3, fontFamily: D.sans, lineHeight: 1.4 }}>
                       {skin.description}
                     </div>
                   </div>
                   {active && (
                     <div style={{
                       alignSelf: "flex-start",
-                      background: accent,
-                      color: "#000",
+                      background: skin.preview.accent,
+                      color: "#fff",
                       fontSize: 9,
                       fontWeight: 700,
                       letterSpacing: 1.2,

@@ -1460,14 +1460,7 @@ export default function Dashboard() {
                     letterSpacing: 1.2, textTransform: "uppercase",
                   }}>Get started</span>
                 </div>
-                <div style={{
-                  fontFamily: V.display, fontSize: 56, color: V.white,
-                  letterSpacing: 2, lineHeight: 0.9,
-                }}>NO PROGRAM</div>
-                <div style={{
-                  fontFamily: V.display, fontSize: 56, color: V.volt,
-                  letterSpacing: 2, lineHeight: 0.9, marginBottom: 12,
-                }}>YET</div>
+                <div data-testid="text-page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>No Program Yet</div>
                 <div style={{
                   fontSize: 13, color: V.muted, marginBottom: 18, lineHeight: 1.5, maxWidth: 320,
                 }}>

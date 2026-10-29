@@ -67,7 +67,7 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
       label: "Add missing profile data to compute nutrition target",
       before: null,
       after: missing.join(", "),
-      rationale: `The TDEE engine needs ${missing.join(", ")} to recompute your daily calorie & macro target. Update your profile and a fresh proposal will appear after the next save.`,
+      rationale: `We need your ${missing.join(", ")} to work out your daily calorie & macro target. Update your profile and a fresh proposal will appear after the next save.`,
       sourceEngine: "calculateTDEE (input validation)",
       severity: "info",
       apply: { kind: "noop_informational" },
@@ -142,9 +142,14 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
   // a kcal or two due to rounding, so require a meaningful difference.
   if (beforeCal != null && calorieDelta < 25 && proteinDelta < 5) return [];
 
+  // Athlete-facing copy: plain words. The engine id stays in sourceEngine
+  // for audit, never in the rationale.
+  const basis = engineLabel.startsWith("computeFatLossTarget")
+    ? "your estimated daily burn minus a steady fat-loss deficit"
+    : "your estimated daily burn and goal";
   const rationale = beforeCal == null
-    ? `${engineLabel} establishes a daily target of ${computedCalories} kcal / ${computedProtein} g protein.`
-    : `Trigger updated weight or composition; ${engineLabel} now recommends ${computedCalories} kcal/day vs. the saved ${beforeCal} (${computedCalories - beforeCal >= 0 ? "+" : ""}${computedCalories - beforeCal} kcal), with protein at ${computedProtein} g.`;
+    ? `Based on ${basis}, your daily target is ${computedCalories} kcal with ${computedProtein} g protein.`
+    : `Your weight or body composition changed. Based on ${basis}, we suggest ${computedCalories} kcal a day instead of ${beforeCal} (${computedCalories - beforeCal >= 0 ? "+" : ""}${computedCalories - beforeCal} kcal), with ${computedProtein} g protein.`;
 
   return [{
     id: nextChangeId("nut", 0),
@@ -316,7 +321,7 @@ async function buildWorkoutChanges(userId: string): Promise<ProposalChange[]> {
     label: "Energy availability flag affects training",
     before: null,
     after: snap.tier,
-    rationale: `Latest 7-day energy availability is ${snap.ea.toFixed(1)} kcal/kg FFM/day (tier: ${snap.tier}). The energy-availability engine recommends keeping training volume conservative until intake recovers.`,
+    rationale: `Over the last 7 days you've eaten too little for how much you're training (${snap.ea.toFixed(1)} kcal per kg of lean mass a day). Keep training volume conservative until intake recovers.`,
     sourceEngine: "energy-availability-service",
     severity: "safety",
     apply: { kind: "noop_informational" },

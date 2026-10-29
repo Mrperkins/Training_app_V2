@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { brandName } from "@/lib/tenant";
 import { Button } from "@/components/ui/button";
 import { Download, X } from "lucide-react";
 
@@ -65,7 +66,7 @@ export function PWAInstallPrompt() {
           <Download className="h-5 w-5 text-primary-foreground" />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold">Install Aithos.Fit</p>
+          <p className="text-sm font-semibold">Install {brandName()}</p>
           <p className="text-xs text-muted-foreground">Add to your home screen for the best experience</p>
         </div>
         <Button size="sm" className="gradient-primary text-primary-foreground shrink-0" onClick={handleInstall} data-testid="button-pwa-install">

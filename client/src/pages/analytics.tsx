@@ -20,8 +20,9 @@ import { C, tint } from "@/lib/volt";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUnits } from "@/hooks/use-units";
 import { lbToKg } from "@/lib/units";
+import { asDate } from "@/lib/dates";
 
-// ─── Local design tokens — map mockup palette onto Aithos.Fit system ────────
+// ─── Local design tokens — map mockup palette onto Aithōs system ────────
 const D = {
   bg: C.ink,
   card: C.ink2,
@@ -1016,7 +1017,7 @@ export default function Analytics() {
     const priStart = now.getTime() - ms(days * 2);
     const inRange = (iso: string | null, lo: number, hi: number) => {
       if (!iso) return false;
-      const t = new Date(iso).getTime();
+      const t = asDate(iso).getTime();
       return t >= lo && t < hi;
     };
     // Sessions: count actual completed workouts in each window.
@@ -1036,7 +1037,7 @@ export default function Analytics() {
       let best = 0;
       for (const c of allCurves) {
         for (const p of c.dataPoints) {
-          const t = new Date(p.date).getTime();
+          const t = asDate(p.date).getTime();
           if (t >= lo && t < hi && p.e1rm > best) best = p.e1rm;
         }
       }
@@ -1216,28 +1217,7 @@ export default function Analytics() {
                   {todayStr}
                   {adherence?.currentStreak ? ` · Week ${adherence.currentStreak}` : ""}
                 </div>
-                <div
-                  style={{
-                    fontFamily: D.disp,
-                    fontSize: 52,
-                    color: D.white,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                  }}
-                >
-                  YOUR
-                </div>
-                <div
-                  style={{
-                    fontFamily: D.disp,
-                    fontSize: 52,
-                    color: D.volt,
-                    letterSpacing: 1.5,
-                    lineHeight: 0.88,
-                  }}
-                >
-                  PROGRESS
-                </div>
+                <div data-testid="text-page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 26, fontWeight: 500, letterSpacing: "-0.02em", lineHeight: 1.15, color: "var(--t1)" }}>Your Progress</div>
               </div>
               <div
                 style={{

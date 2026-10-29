@@ -9,6 +9,7 @@
  *  - ProgressSharePublicView   (route /share/progress/:token — no auth)
  */
 
+import { brandName } from "@/lib/tenant";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute } from "wouter";
@@ -45,6 +46,7 @@ import { Label } from "@/components/ui/label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, tint, Label as VLabel, Rule } from "@/lib/volt";
+import { asDate } from "@/lib/dates";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -96,7 +98,7 @@ type ExpiryOption = "never" | "30d" | "90d" | "1y";
 
 function fmtDate(iso: string | null): string {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const d = asDate(iso);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
@@ -1390,12 +1392,12 @@ export function ProgressSharePublicView() {
             Progress Photos
           </div>
           <div style={{ color: C.t4, fontSize: 13, fontFamily: "var(--font-sans)" }}>
-            Progress photo sharing is available in the Aithos.Fit mobile app.
+            Progress photo sharing is available in the {brandName()} mobile app.
           </div>
         </div>
       )}
 
-      {/* ── Aithos.Fit footer ── */}
+      {/* ── Aithōs footer ── */}
       <div
         data-testid="volt-footer"
         style={{
@@ -1429,7 +1431,7 @@ export function ProgressSharePublicView() {
           }}
         >
           Tracked with{" "}
-          <span style={{ color: C.volt, fontWeight: 700 }}>Aithos.Fit</span>
+          <span style={{ color: C.volt, fontWeight: 700 }}>{brandName()}</span>
         </span>
       </div>
     </div>

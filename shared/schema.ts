@@ -353,7 +353,8 @@ export interface EquipmentEnvironment {
 }
 export const userProfiles = pgTable("user_profiles", {
   id: serial("id").primaryKey(),
-  userId: text("user_id"),
+  // One row per user (migration 0007 removed historical duplicates).
+  userId: text("user_id").unique(),
   name: text("name"),
   age: integer("age"),
   sex: text("sex"),
@@ -627,7 +628,7 @@ export const userProfiles = pgTable("user_profiles", {
   timeFormat: text("time_format").default("12h"),                // 12h | 24h
   language: text("language").default("en"),
   themePreference: text("theme_preference").default("system"),   // light | dark | system (system = the direction's designed default)
-  skinPreference: text("skin_preference").default("atlas"),      // atlas | ember | clinic (volt = legacy alias of atlas)
+  skinPreference: text("skin_preference").default("signature"),  // signature | atlas | ember | clinic (volt = legacy alias)
   notifTraining: boolean("notif_training").default(true),
   notifRecovery: boolean("notif_recovery").default(true),
   notifNutrition: boolean("notif_nutrition").default(true),
@@ -663,7 +664,7 @@ export const userPreferencesSchema = z.object({
   timeFormat: z.enum(["12h", "24h"]),
   language: z.string().min(2).max(8),
   themePreference: z.enum(["light", "dark", "system"]),
-  skinPreference: z.enum(["volt", "atlas", "ember", "clinic"]),
+  skinPreference: z.enum(["volt", "signature", "atlas", "ember", "clinic"]),
   notifTraining: z.boolean(),
   notifRecovery: z.boolean(),
   notifNutrition: z.boolean(),
@@ -683,7 +684,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   timeFormat: "12h",
   language: "en",
   themePreference: "system",
-  skinPreference: "atlas",
+  skinPreference: "signature",
   notifTraining: true,
   notifRecovery: true,
   notifNutrition: true,
@@ -980,6 +981,13 @@ export const coachAgentMessages = pgTable("coach_agent_messages", {
   // Optional image attachment on a user turn (base64 payload + media type).
   imageBase64: text("image_base64"),
   imageMediaType: text("image_media_type"),
+  // Which team member led an assistant turn (head | nutrition | recovery |
+  // pt | longevity | form). Null on user turns and on pre-team history.
+  specialist: text("specialist"),
+  // Where the turn happened. Null = the team chat itself; "dietitian" /
+  // "recovery" = mirrored from a specialist workspace chat; "debrief" = the
+  // team's post-workout debrief. One stored conversation, many windows.
+  source: text("source"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 export const insertCoachAgentMessageSchema = createInsertSchema(coachAgentMessages).omit({ id: true, createdAt: true });
@@ -1217,6 +1225,77 @@ export const coachProfiles = pgTable("coach_profiles", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+// ── White-label coach apps ───────────────────────────────────────────────────
+// A Pro/Agency coach's branded athlete app: brand, look, enabled features,
+// address (subdomain and/or verified custom domain), Stripe Connect payouts,
+// and the plans they sell. Rules live in shared/white-label.ts.
+export const coachApps = pgTable("coach_apps", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull().unique(),
+  appName: text("app_name").notNull(),
+  shortName: text("short_name"),
+  tagline: text("tagline"),
+  logoUrl: text("logo_url"),
+  // Square icon for home screens (falls back to the logo).
+  iconUrl: text("icon_url"),
+  brandColorHex: text("brand_color_hex"),
+  // atlas | ember | clinic — the look athletes see; null = athlete's choice.
+  skin: text("skin"),
+  features: jsonb("features").$type<Record<string, boolean>>().notNull().default(sql`'{}'::jsonb`),
+  subdomain: text("subdomain").unique(),
+  customDomain: text("custom_domain").unique(),
+  // none | pending | verified
+  domainStatus: text("domain_status").notNull().default("none"),
+  domainVerifyToken: text("domain_verify_token"),
+  domainCheckedAt: timestamp("domain_checked_at"),
+  hidePoweredBy: boolean("hide_powered_by").notNull().default(false),
+  supportEmail: text("support_email"),
+  published: boolean("published").notNull().default(false),
+  // Stripe Connect (Express) account that receives athlete payments.
+  stripeAccountId: text("stripe_account_id"),
+  chargesEnabled: boolean("charges_enabled").notNull().default(false),
+  detailsSubmitted: boolean("details_submitted").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+export type CoachApp = typeof coachApps.$inferSelect;
+
+export const coachAppPlans = pgTable("coach_app_plans", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  priceCents: integer("price_cents").notNull(),
+  interval: text("interval").notNull().default("month"), // month | year
+  // starter | pro | elite — the athlete tier this plan grants.
+  accessLevel: text("access_level").notNull().default("pro"),
+  // Platform fee in basis points (1050 = 10.50%), fixed when the price is set.
+  feeBps: integer("fee_bps").notNull(),
+  stripeProductId: text("stripe_product_id"),
+  stripePriceId: text("stripe_price_id"),
+  active: boolean("active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({ byCoach: index("coach_app_plans_coach_idx").on(t.coachUserId) }));
+export type CoachAppPlan = typeof coachAppPlans.$inferSelect;
+
+export const coachAppSubscriptions = pgTable("coach_app_subscriptions", {
+  id: serial("id").primaryKey(),
+  coachUserId: text("coach_user_id").notNull(),
+  athleteUserId: text("athlete_user_id").notNull(),
+  planId: integer("plan_id").notNull(),
+  stripeSubscriptionId: text("stripe_subscription_id").notNull().unique(),
+  stripeCustomerId: text("stripe_customer_id"),
+  status: text("status").notNull(), // Stripe subscription status
+  currentPeriodEnd: timestamp("current_period_end"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => ({
+  byAthlete: index("coach_app_subs_athlete_idx").on(t.athleteUserId),
+  byCoach: index("coach_app_subs_coach_idx").on(t.coachUserId),
+}));
+export type CoachAppSubscription = typeof coachAppSubscriptions.$inferSelect;
+
 export const coachClients = pgTable("coach_clients", {
   id: serial("id").primaryKey(),
   coachUserId: text("coach_user_id").notNull(),
@@ -3866,3 +3945,204 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
 ]);
 export type PushSubscription = typeof pushSubscriptions.$inferSelect;
 export type InsertPushSubscription = typeof pushSubscriptions.$inferInsert;
+
+// ─── AI usage metering (see shared/ai-metering.ts) ──────────────────────────
+// One row per metered AI call. `source` says whether it was paid from the
+// plan's rolling daily/weekly allowance ("plan") or from purchased credits
+// ("purchased"); only plan spends count toward the allowance windows.
+export const aiUsageEvents = pgTable("ai_usage_events", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  feature: text("feature").notNull(),
+  credits: integer("credits").notNull(),
+  source: text("source").notNull(), // plan | purchased
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("ai_usage_events_user_time_idx").on(t.userId, t.createdAt),
+]);
+export type AiUsageEvent = typeof aiUsageEvents.$inferSelect;
+
+// Purchased (à-la-carte) credit balance. Never expires.
+export const aiCreditBalances = pgTable("ai_credit_balances", {
+  userId: text("user_id").primaryKey(),
+  credits: integer("credits").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export type AiCreditBalance = typeof aiCreditBalances.$inferSelect;
+
+// Credit-pack purchases. `stripeSessionId` is unique so a webhook retry and
+// the success-page confirm can both run without double-crediting.
+export const aiCreditPurchases = pgTable("ai_credit_purchases", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  packId: text("pack_id").notNull(),
+  credits: integer("credits").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  stripeSessionId: text("stripe_session_id").notNull(),
+  status: text("status").notNull().default("paid"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("ai_credit_purchases_session_idx").on(t.stripeSessionId),
+]);
+export type AiCreditPurchase = typeof aiCreditPurchases.$inferSelect;
+
+// ── Battle buddies + Train With creator channels (shared/train-with.ts) ─────
+
+// A mutual accountability pair. user_a_id < user_b_id so a pair has one row.
+// Each side chooses whether the other sees lift numbers or just sessions.
+export const buddyPairs = pgTable("buddy_pairs", {
+  id: serial("id").primaryKey(),
+  userAId: text("user_a_id").notNull(),
+  userBId: text("user_b_id").notNull(),
+  requestedBy: text("requested_by").notNull(),
+  status: text("status").notNull().default("pending"), // pending | active
+  shareLiftsA: boolean("share_lifts_a").notNull().default(true),
+  shareLiftsB: boolean("share_lifts_b").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  acceptedAt: timestamp("accepted_at"),
+}, (t) => [unique("buddy_pairs_pair_unique").on(t.userAId, t.userBId)]);
+export type BuddyPair = typeof buddyPairs.$inferSelect;
+
+export const buddyNudges = pgTable("buddy_nudges", {
+  id: serial("id").primaryKey(),
+  fromUserId: text("from_user_id").notNull(),
+  toUserId: text("to_user_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("buddy_nudges_pair_idx").on(t.fromUserId, t.toUserId, t.createdAt)]);
+
+// A creator's channel: their branded fan club, the add-on price, and the
+// base program followers run on days the creator doesn't post a session.
+export const creators = pgTable("creators", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  fanClubName: text("fan_club_name"),
+  tagline: text("tagline"),
+  bio: text("bio"),
+  avatarUrl: text("avatar_url"),
+  heroUrl: text("hero_url"),
+  accentHex: text("accent_hex"),
+  status: text("status").notNull().default("draft"), // draft | live | paused
+  priceCents: integer("price_cents").notNull().default(799),
+  showWeights: boolean("show_weights").notNull().default(false),
+  autoPublish: boolean("auto_publish").notNull().default(true),
+  // Go live automatically when they start a workout (off = a Go live button).
+  autoLive: boolean("auto_live").notNull().default(true),
+  programId: integer("program_id").references(() => programs.id),
+  // Hidden program that holds each published session as a workout.
+  dropsProgramId: integer("drops_program_id").references(() => programs.id),
+  stripeAccountId: text("stripe_account_id"),
+  chargesEnabled: boolean("charges_enabled").notNull().default(false),
+  stripeProductId: text("stripe_product_id"),
+  stripePriceId: text("stripe_price_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export type Creator = typeof creators.$inferSelect;
+
+export const creatorFollows = pgTable("creator_follows", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  followerUserId: text("follower_user_id").notNull(),
+  // active | trialing | past_due | canceled | comp (granted by the creator)
+  status: text("status").notNull().default("active"),
+  followWorkouts: boolean("follow_workouts").notNull().default(true),
+  followNutrition: boolean("follow_nutrition").notNull().default(false),
+  stripeSubscriptionId: text("stripe_subscription_id").unique(),
+  stripeCustomerId: text("stripe_customer_id"),
+  currentPeriodEnd: timestamp("current_period_end"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [unique("creator_follows_unique").on(t.creatorId, t.followerUserId)]);
+export type CreatorFollow = typeof creatorFollows.$inferSelect;
+
+// One published session. `exercises` is a snapshot of what the creator did,
+// so the drop reads the same even if their log is edited later.
+export const creatorDrops = pgTable("creator_drops", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  workoutLogId: integer("workout_log_id"),
+  programWorkoutId: integer("program_workout_id").references(() => programWorkouts.id),
+  title: text("title").notNull(),
+  note: text("note"),
+  durationMin: integer("duration_min"),
+  exercises: jsonb("exercises").notNull(), // DropExercise[]
+  publishedAt: timestamp("published_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("creator_drops_log_idx").on(t.workoutLogId),
+  index("creator_drops_creator_idx").on(t.creatorId, t.publishedAt),
+]);
+export type CreatorDrop = typeof creatorDrops.$inferSelect;
+
+export const creatorDropCompletions = pgTable("creator_drop_completions", {
+  id: serial("id").primaryKey(),
+  dropId: integer("drop_id").notNull().references(() => creatorDrops.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  workoutLogId: integer("workout_log_id"),
+  durationMin: integer("duration_min"),
+  completedAt: timestamp("completed_at").defaultNow().notNull(),
+}, (t) => [unique("creator_drop_completions_unique").on(t.dropId, t.userId)]);
+
+// The creator's week of meals. Followers get the same meals sized to their
+// own calorie target (portionFactor in shared/train-with.ts).
+export const creatorMealPlans = pgTable("creator_meal_plans", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().unique().references(() => creators.id, { onDelete: "cascade" }),
+  dayCalories: integer("day_calories").notNull(),
+  days: jsonb("days").notNull(), // PlanDay[]
+  note: text("note"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export type CreatorMealPlan = typeof creatorMealPlans.$inferSelect;
+
+export const creatorChallenges = pgTable("creator_challenges", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  // drops: complete N of the creator's sessions · sessions: any N workouts
+  kind: text("kind").notNull().default("drops"),
+  target: integer("target").notNull(),
+  startsAt: timestamp("starts_at").notNull(),
+  endsAt: timestamp("ends_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export type CreatorChallenge = typeof creatorChallenges.$inferSelect;
+
+export const creatorChallengeMembers = pgTable("creator_challenge_members", {
+  id: serial("id").primaryKey(),
+  challengeId: integer("challenge_id").notNull().references(() => creatorChallenges.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  joinedAt: timestamp("joined_at").defaultNow().notNull(),
+}, (t) => [unique("creator_challenge_members_unique").on(t.challengeId, t.userId)]);
+
+// A creator training live. Fans watch sets arrive and can train along with
+// the same planned workout. Ends when the workout is finished or the
+// creator ends it; treated as over after LIVE_MAX_HOURS regardless.
+export const creatorLiveSessions = pgTable("creator_live_sessions", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  workoutLogId: integer("workout_log_id"),
+  // The creator's planned workout, so fans can start the same one.
+  programWorkoutId: integer("program_workout_id").references(() => programWorkouts.id),
+  programId: integer("program_id").references(() => programs.id),
+  source: text("source").notNull().default("auto"), // auto | manual
+  // Freeform session: fans follow a mirror workout that gains each exercise
+  // as the creator logs it.
+  mirror: boolean("mirror").notNull().default(false),
+  title: text("title"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  endedAt: timestamp("ended_at"),
+  dropId: integer("drop_id"),
+}, (t) => [index("creator_live_sessions_creator_idx").on(t.creatorId, t.startedAt)]);
+export type CreatorLiveSession = typeof creatorLiveSessions.$inferSelect;
+
+export const creatorLiveParticipants = pgTable("creator_live_participants", {
+  id: serial("id").primaryKey(),
+  liveId: integer("live_id").notNull().references(() => creatorLiveSessions.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  workoutLogId: integer("workout_log_id"),
+  joinedAt: timestamp("joined_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+  durationMin: integer("duration_min"),
+}, (t) => [unique("creator_live_participants_unique").on(t.liveId, t.userId)]);

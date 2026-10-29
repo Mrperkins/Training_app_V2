@@ -43,7 +43,7 @@ async function buildRosterSummary(coachUserId: string) {
 
 async function generateBriefingText(roster: any[]): Promise<string> {
   if (roster.length === 0) {
-    return "No clients on roster yet. Once you add clients, Aithos AI will generate a daily briefing covering priority client, today's actions, and a strategic insight.";
+    return "No clients on roster yet. Once you add clients, Aithōs will write a daily briefing covering priority client, today's actions, and a strategic insight.";
   }
   const summary = roster.map(c =>
     `${c.name} — ${c.goal}, adherence ${c.adherencePct}%, last workout ${c.daysSinceLastWorkout ?? "never"}d ago, sleep ${c.latestSleep ?? "—"}h, stress ${c.latestStress ?? "—"}/10${c.painLocation ? `, PAIN: ${c.painLocation}` : ""}`
@@ -66,7 +66,14 @@ export async function getOrGenerateBriefing(coachUserId: string, force = false):
   const date = todayKey();
   if (!force) {
     const existing = await storage.getCoachBriefingForDate(coachUserId, date);
-    if (existing) return existing;
+    // A cached briefing is only good while the roster it describes still
+    // matches: a client who joins (or leaves) after this morning's briefing
+    // would otherwise be missing until tomorrow.
+    if (existing) {
+      const snapshotSize = Array.isArray(existing.rosterSnapshot) ? (existing.rosterSnapshot as unknown[]).length : -1;
+      const currentSize = (await storage.getCoachClients(coachUserId)).length;
+      if (snapshotSize === currentSize) return existing;
+    }
   }
   const roster = await buildRosterSummary(coachUserId);
   const body = await generateBriefingText(roster);

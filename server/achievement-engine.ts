@@ -343,9 +343,10 @@ const CHECKERS: AchievementChecker[] = [
   {
     key: "first_goal",
     check: async (userId, storage) => {
+      // Earned by setting a dated target, not by the goal everyone picks
+      // during onboarding.
       const profile = await storage.getUserProfile(userId);
-      // A goal exists if the user has set a goalType or goalSubType
-      return !!(profile?.goalType || profile?.goalSubType || profile?.goalTargetDate);
+      return !!profile?.goalTargetDate;
     },
   },
 
@@ -616,28 +617,24 @@ const CHECKERS: AchievementChecker[] = [
   {
     key: "first_friend",
     check: async (userId, storage) => {
-      // "Friend" in this context means the user has a coach-client relationship
-      // as either the coach or the client. We check if the user has any
-      // coach-client records (as client).
+      // A real connection: an accepted friendship, or a coach-client link
+      // (either side).
       const profile = await storage.getUserProfile(userId);
       if (!profile) return false;
-      // If the user IS a coach, check their client roster
       if (profile.role === "coach") {
         const clients = await storage.getCoachClients(userId);
-        return clients.length > 0;
+        if (clients.length > 0) return true;
+      } else if (await storage.getClientCoach(userId)) {
+        return true;
       }
-      // For athletes, a coach relationship is the "friend" proxy.
-      // We look for any coachClients row where this user is the client.
-      // The IStorage interface exposes getCoachClients(coachUserId) but not a
-      // reverse lookup; we fall back to checking if the user has any coach
-      // assignment via the coach profile relation by examining their profile
-      // for coach-assigned features (e.g., onboarding completed with a coach).
-      // Since there is no direct "getClientsForAthlete" method, we check
-      // whether the athlete has at least one completed workout logged within
-      // a program — a reasonable proxy for "has engaged with the community".
-      // TODO: add getAthleteCoachClients(athleteUserId) to IStorage for precision.
-      const programs = await storage.getUserPrograms(userId);
-      return programs.length > 0 && profile.onboardingCompleted;
+      const { db } = await import("./db");
+      const { friendships } = await import("@shared/schema");
+      const { and, eq, or } = await import("drizzle-orm");
+      const [row] = await db.select({ id: friendships.id }).from(friendships).where(and(
+        eq(friendships.status, "accepted"),
+        or(eq(friendships.requesterUserId, userId), eq(friendships.addresseeUserId, userId)),
+      )).limit(1);
+      return !!row;
     },
   },
 ];

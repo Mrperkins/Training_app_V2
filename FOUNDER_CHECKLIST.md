@@ -37,9 +37,16 @@ and skips any that don't — so create what you have and re-run the build.
 plus one `STRIPE_PRICE_*` secret per tier you sell (full list in `.env.example`,
 e.g. `STRIPE_PRICE_COACH_SOLO_MONTHLY`). Missing price IDs just hide that tier.
 
-**Optional but recommended:** `RESEND_API_KEY` (email), `ANTHROPIC_API_KEY` and
-`OPENAI_API_KEY` (AI features — the deploy also aliases these to the
-`AI_INTEGRATIONS_*` names some modules read), `MAGIC_LINK_SECRET` (client
+**Required for the AI coaching team:** `ANTHROPIC_API_KEY` **and**
+`OPENAI_API_KEY`. The team chat, Nutritionist, Recovery Coach and daily read
+run on Anthropic; the in-workout coach, post-workout debrief, AI program
+builder and photo/video analysis run on OpenAI. With either missing, part of
+the team replies "couldn't be reached". (The deploy aliases both to the
+`AI_INTEGRATIONS_*` names some modules read.) The boot log lists both under
+`[env]` so you can confirm.
+
+**Optional but recommended:** `RESEND_API_KEY` (email — also needed for
+password-reset and invite emails), `MAGIC_LINK_SECRET` (client
 invites; falls back to SESSION_SECRET), `TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN`
 (SMS), `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` (web push).
 
@@ -73,6 +80,34 @@ migrate step's Cloud SQL proxy. If the migrate step logs
   overhaul".
 - Quick check from any terminal: `curl -sI https://aithos.fit/readyz` — you
   want `HTTP/2 200`. If you get Replit headers or a 404, DNS is the problem.
+
+## 5b. White-label coach apps (before selling Pro/Agency on it)
+
+Coaches on Pro and Agency can publish their own branded app (Coach portal →
+**Your App**). Code is done; these switches are yours:
+
+1. **Stripe Connect:** Stripe Dashboard → Connect → enable **Express**
+   accounts and set your platform branding. Coaches onboard from Your App →
+   Plans & payouts. Platform fee: 10% (Pro) / 7% (Agency), minimum $3 / $2.50
+   per athlete per month — tune in `shared/white-label.ts` (`WL_FEES`).
+2. **Webhook events:** add `customer.subscription.created`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `invoice.payment_failed`, `invoice.payment_succeeded` to the existing
+   endpoint (probably already there for athlete billing).
+3. **Free subdomains** (`mike.aithos.app`): pick the domain, add a wildcard DNS
+   record `*.aithos.app` → the Cloud Run load balancer, and a wildcard TLS
+   certificate (Certificate Manager or Cloudflare). Set `WL_BASE_DOMAIN`.
+   Cloud Run *domain mappings* don't support wildcards — use a load balancer
+   or Cloudflare in front.
+4. **Coaches' own domains** (`app.mikestrength.co`): needs per-domain TLS
+   issued automatically — easiest is **Cloudflare for SaaS** (custom
+   hostnames) in front of Cloud Run, with `WL_CNAME_TARGET` set to the
+   fallback origin hostname you configure there. The app verifies each
+   coach's CNAME + TXT record before serving their domain.
+5. Set `PLATFORM_HOSTS` to every Aithōs host (e.g. `aithos.fit,www.aithos.fit`)
+   so none of them is ever treated as a coach's domain.
+6. Google sign-in is hidden on coaches' own domains (Google only accepts
+   registered callback hosts); athletes use email + password there.
 
 ## 6. After the next green build — 5-minute verification
 

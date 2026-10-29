@@ -107,7 +107,7 @@ export function LandingNav() {
             >
               <Ic n="bolt" sz={16} col={C.ink} />
             </div>
-            <span style={{ ...display, fontSize: 20, letterSpacing: "0.12em", color: C.t1 }}>Aithos.Fit</span>
+            <span style={{ ...display, fontSize: 20, letterSpacing: "0.12em", color: C.t1 }}>Aithōs</span>
           </div>
         </Link>
 
@@ -521,7 +521,7 @@ export function QuoteBanner() {
           }}
           data-testid="text-quote"
         >
-          “Aithos.Fit replaced four spreadsheets, three apps, and an entire group text — my roster has never been tighter.”
+          “Aithōs replaced four spreadsheets, three apps, and an entire group text — my roster has never been tighter.”
         </p>
         <div style={{ marginTop: 18, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: C.t4, fontWeight: 700 }}>
           Marcus J. — Head Coach, Iron Studio
@@ -953,7 +953,7 @@ export function AffiliateSection() {
               </div>
               <div>
                 <label style={{ fontSize: 11, color: C.t4, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                  How you'd promote Aithos.Fit
+                  How you'd promote Aithōs
                 </label>
                 <textarea
                   value={pitch}
@@ -1075,7 +1075,7 @@ export function LandingFooter() {
           >
             <Ic n="bolt" sz={12} col={C.ink} />
           </div>
-          <span style={{ ...display, fontSize: 16, letterSpacing: "0.12em", color: C.t1 }}>Aithos.Fit</span>
+          <span style={{ ...display, fontSize: 16, letterSpacing: "0.12em", color: C.t1 }}>Aithōs</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 24, fontSize: 12, color: C.t4 }}>
           <a href="#pricing" style={{ color: C.t4 }} data-testid="link-footer-pricing">Pricing</a>
@@ -1083,7 +1083,7 @@ export function LandingFooter() {
           <Link href="/terms" data-testid="link-footer-terms"><span style={{ color: C.t4 }}>Terms</span></Link>
           <Link href="/login-choice" data-testid="link-footer-login"><span style={{ color: C.t4 }}>Log in</span></Link>
         </div>
-        <p style={{ fontSize: 12, color: C.t5 }}>&copy; {new Date().getFullYear()} Aithos.Fit</p>
+        <p style={{ fontSize: 12, color: C.t5 }}>&copy; {new Date().getFullYear()} Aithōs</p>
       </div>
     </footer>
   );

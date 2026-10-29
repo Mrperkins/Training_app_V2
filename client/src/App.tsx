@@ -1,10 +1,12 @@
 import { Switch, Route, useLocation, useParams, Link, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { ABOVE_CHAT_PILL_BOTTOM_CSS } from "@/lib/workout-chat-geometry";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider, SkinProvider } from "@/lib/theme";
+import { TenantProvider, useTenant, useTabVisible } from "@/lib/tenant";
 import { useAuth } from "@/hooks/use-auth";
 import { ErrorBoundary } from "@/components/error-boundary";
 import NotFound from "@/pages/not-found";
@@ -38,6 +40,7 @@ import NutritionPage from "@/pages/nutrition";
 import TodayPage from "@/pages/today";
 import { AIcon } from "@/components/aithos/atoms";
 import { AithosScreen } from "@/aithos/screens";
+import { AiLimitSheet } from "@/components/ai-usage";
 import ReportCardPage from "@/pages/report-card";
 import ProposedUpdatesPage from "@/pages/proposed-updates";
 import {
@@ -53,7 +56,6 @@ import Sleep from "@/pages/sleep";
 import Healthspan from "@/pages/healthspan";
 import Challenges from "@/pages/challenges";
 import WorkoutMusic from "@/pages/workout-music";
-import AISpotter from "@/pages/ai-spotter";
 import FormAuditUpload from "@/pages/form-audit-upload";
 import CoachFormAudits from "@/pages/coach-form-audits";
 import CoachFeedback from "@/pages/coach-feedback";
@@ -86,12 +88,19 @@ import CoachAiUsage from "@/pages/coach-ai-usage";
 import RevenuePage from "@/pages/revenue";
 import CoachLanding from "@/pages/coach-landing";
 import CoachesPage from "@/pages/coaches";
+import BuddiesPage, { BuddyJoin } from "@/pages/buddies";
+import { TrainWithChannel, PublicChannel } from "@/pages/train-with";
+import DiscoverPage, { NEXT_KEY } from "@/pages/discover";
+import CreatorStudio from "@/pages/creator-studio";
 import MessagesPage from "@/pages/messages";
 import InboxPage from "@/pages/inbox";
 import SessionsPage from "@/pages/sessions";
 import AthleteSchedulePage from "@/pages/athlete-schedule";
 import JoinInvite from "@/pages/join-invite";
 import LoginChoice from "@/pages/login-choice";
+import TenantLanding from "@/pages/tenant-landing";
+import CoachWhiteLabel from "@/pages/coach-white-label";
+import { TenantPlansPage, PENDING_PLAN_KEY, startPlanCheckout } from "@/components/tenant-plans";
 import AssessmentsPage from "@/pages/assessments";
 import SupplementsPrintPage from "@/pages/supplements-print";
 import CoachMigration from "@/pages/coach-migration";
@@ -159,6 +168,26 @@ function FriendsInviteAccept() {
   );
 }
 
+// Inside a coach's white-label app, /pricing shows the coach's plans.
+function PricingRoute() {
+  const { tenant } = useTenant();
+  return tenant ? <TenantPlansPage /> : <Pricing />;
+}
+
+/** A page the coach switched off for their app. */
+function FeatureOff() {
+  const { appName } = useTenant();
+  return (
+    <div className="max-w-lg mx-auto" style={{ padding: "48px 20px", textAlign: "center" }} data-testid="page-feature-off">
+      <div style={{ fontSize: 18, fontWeight: 600, color: C.t1 }}>Not part of {appName}</div>
+      <p style={{ fontSize: 14, color: C.t2, lineHeight: 1.55, marginTop: 8 }}>
+        Your coach hasn't included this in your app. Message them if you'd like it.
+      </p>
+      <Link href="/"><span style={{ display: "inline-block", marginTop: 18, color: C.volt, fontSize: 14, cursor: "pointer" }}>Back to Today</span></Link>
+    </div>
+  );
+}
+
 function Router() {
   return (
     <Switch>
@@ -178,7 +207,7 @@ function Router() {
       </Route>
       <Route path="/coach-hub" component={CoachHub} />
       <Route path="/team" component={CoachHub} />
-      <Route path="/pricing" component={Pricing} />
+      <Route path="/pricing" component={PricingRoute} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/programs/:id" component={ProgramDetail} />
@@ -190,21 +219,28 @@ function Router() {
       </Route>
       <Route path="/activity" component={ActivityPage} />
       <Route path="/recovery" component={Recovery} />
-      <Route path="/volume" component={Volume} />
+      <Route path="/volume"><Redirect to="/progress" /></Route>
       <Route path="/cardio" component={Cardio} />
       <Route path="/creatine" component={CreatinePage} />
       <Route path="/recomp" component={RecompQuest} />
       <Route path="/ai-program" component={AIProgramBuilder} />
-      <Route path="/analytics" component={Analytics} />
+      <Route path="/analytics"><Redirect to="/progress" /></Route>
       <Route path="/train">{() => <AithosScreen screen="workout" />}</Route>
       <Route path="/progress">{() => <AithosScreen screen="progress" />}</Route>
-      <Route path="/dashboard-classic" component={Dashboard} />
-      <Route path="/today-lite" component={TodayPage} />
-      <Route path="/recovery-hub-classic" component={RecoveryHub} />
-      <Route path="/nutrition-classic" component={NutritionPage} />
-      <Route path="/records" component={RecordsPage} />
+      <Route path="/dashboard-classic"><Redirect to="/" /></Route>
+      <Route path="/today-lite"><Redirect to="/" /></Route>
+      {/* Specialist workspaces reached from the Nutrition / Recovery tabs:
+          the Nutritionist's meal plans, shopping list, photo logging and chat,
+          and the Recovery Coach's routines, tools and pain tracking. */}
+      <Route path="/nutrition/tools">{() => <div className="aithos-tools"><NutritionPage /></div>}</Route>
+      <Route path="/recovery/tools">{() => <div className="aithos-tools"><RecoveryHub /></div>}</Route>
+      <Route path="/recovery-hub-classic"><Redirect to="/recovery/tools" /></Route>
+      <Route path="/nutrition-classic"><Redirect to="/nutrition/tools" /></Route>
+      <Route path="/records"><Redirect to="/progress" /></Route>
       <Route path="/goals" component={GoalsPage} />
-      <Route path="/commitment-contract" component={CommitmentContractPage} />
+      {/* Real-money stakes: hidden until launch review (server also refuses
+          new contracts in production unless ENABLE_COMMITMENT_CONTRACTS=1). */}
+      <Route path="/commitment-contract">{import.meta.env.DEV ? <CommitmentContractPage /> : <Redirect to="/goals" />}</Route>
       <Route path="/nutrition">{() => <AithosScreen screen="nutrition" />}</Route>
       <Route path="/report-card" component={ReportCardPage} />
       <Route path="/proposed-updates" component={ProposedUpdatesPage} />
@@ -214,23 +250,20 @@ function Router() {
       <Route path="/micro-session" component={MicroSession} />
       <Route path="/video-coach" component={VideoCoach} />
       <Route path="/program-builder" component={ProgramBuilder} />
-      <Route path="/recovery-score" component={RecoveryScore} />
+      <Route path="/recovery-score"><Redirect to="/recovery" /></Route>
       <Route path="/recovery-hub">{() => <AithosScreen screen="recovery" />}</Route>
       <Route path="/sleep" component={Sleep} />
       <Route path="/healthspan" component={Healthspan} />
       <Route path="/challenges" component={Challenges} />
       <Route path="/workout-music" component={WorkoutMusic} />
-      <Route path="/ai-spotter" component={AISpotter} />
+      {/* AI Spotter was a second door into Video Coach. */}
+      <Route path="/ai-spotter"><Redirect to="/video-coach" /></Route>
       <Route path="/form-audit" component={FormAuditUpload} />
       <Route path="/coach-feedback" component={CoachFeedback} />
       <Route path="/coach-feedback/:id" component={CoachFeedback} />
       <Route path="/customize-plan" component={CustomizePlan} />
       <Route path="/supplements/print" component={SupplementsPrintPage} />
-      <Route path="/supplements">
-        {/* The tabbed nutrition page (with the supplements tab) lives at
-            /nutrition-classic now that /nutrition renders the Aithos screen. */}
-        <Redirect to="/nutrition-classic?tab=supplements" />
-      </Route>
+      <Route path="/supplements"><Redirect to="/nutrition" /></Route>
       <Route path="/profile" component={ProfilePage} />
       <Route path="/affiliate" component={AffiliatePage} />
       <Route path="/affiliate/admin" component={AffiliateAdminPage} />
@@ -254,6 +287,7 @@ function Router() {
       <Route path="/coach/exercise-tags" component={CoachExerciseTagsPage} />
       <Route path="/coach/profile" component={CoachProfilePage} />
       <Route path="/coach/billing" component={CoachBillingPage} />
+      <Route path="/coach/white-label" component={CoachWhiteLabel} />
       <Route path="/coach/ai-usage" component={CoachAiUsage} />
       <Route path="/connections" component={ConnectionsPage} />
       <Route path="/settings" component={SettingsPage} />
@@ -270,6 +304,12 @@ function Router() {
       <Route path="/schedule" component={AthleteSchedulePage} />
       <Route path="/c/:slug" component={CoachLanding} />
       <Route path="/friends/invite/:token" component={FriendsInviteAccept} />
+      <Route path="/buddies" component={BuddiesPage} />
+      <Route path="/buddies/join/:token" component={BuddyJoin} />
+      <Route path="/discover" component={DiscoverPage} />
+      <Route path="/with" component={DiscoverPage} />
+      <Route path="/with/:slug" component={TrainWithChannel} />
+      <Route path="/studio" component={CreatorStudio} />
       {/* Feature Pack routes */}
       <Route path="/mental-performance" component={MentalPerformancePage} />
       <Route path="/competition-peak" component={CompetitionPeakPage} />
@@ -351,31 +391,31 @@ function ClientBottomNav() {
   const [location] = useLocation();
   const tabs: Array<{ href: string; icon: Parameters<typeof AIcon>[0]["name"]; label: string; match: string[]; testId: string }> = [
     { href: "/", icon: "home", label: "Today", match: ["/", "/dashboard-classic", "/customize-plan"], testId: "nav-today" },
-    { href: "/recovery-hub", icon: "pulse", label: "Recovery", match: ["/recovery-hub", "/recovery-score", "/recovery", "/sleep"], testId: "nav-recovery" },
+    { href: "/recovery-hub", icon: "pulse", label: "Recovery", match: ["/recovery-hub", "/recovery-score", "/recovery", "/recovery/tools", "/sleep"], testId: "nav-recovery" },
     { href: "/train", icon: "dumbbell", label: "Train", match: ["/train", "/programs", "/workout", "/program-builder", "/ai-program", "/import-program", "/exercises", "/video-coach", "/ai-spotter"], testId: "nav-train" },
     { href: "/progress", icon: "chart", label: "Progress", match: ["/progress", "/analytics", "/records", "/body-composition", "/volume"], testId: "nav-progress" },
-    { href: "/nutrition", icon: "plate", label: "Nutrition", match: ["/nutrition", "/supplements"], testId: "nav-nutrition" },
+    { href: "/nutrition", icon: "plate", label: "Nutrition", match: ["/nutrition", "/nutrition/tools", "/supplements"], testId: "nav-nutrition" },
   ];
+  const tabVisible = useTabVisible();
+  const shownTabs = tabs.filter(t => tabVisible(t.testId));
   return (
     <nav
       className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
-      style={{ background: "var(--ink-2)", borderTop: "1px solid var(--seam)" }}
+      style={{ background: "var(--ink)", borderTop: "1px solid var(--seam)" }}
       data-testid="nav-bottom"
     >
       <div className="max-w-lg mx-auto flex">
-        {tabs.map(tab => {
+        {shownTabs.map(tab => {
           const active = tab.match.some(m => (m === "/" ? location === "/" : location.startsWith(m)));
           const color = active ? "var(--volt)" : "var(--t3)";
           return (
             <Link key={tab.testId} href={tab.href} className="flex-1">
-              <div className="flex flex-col items-center pt-2.5 pb-2 gap-1 cursor-pointer" data-testid={tab.testId} style={{ color }}>
-                <AIcon name={tab.icon} size={20} color={color} stroke={active ? 1.9 : 1.5} />
-                <span style={{
-                  fontFamily: "var(--font-data, ui-monospace, monospace)", fontSize: 9,
-                  fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase",
-                }}>
+              <div className="flex flex-col items-center pt-3 pb-1.5 gap-1 cursor-pointer" data-testid={tab.testId} aria-current={active ? "page" : undefined}>
+                <AIcon name={tab.icon} size={21} color={color} stroke={active ? 1.8 : 1.5} />
+                <span style={{ fontFamily: "var(--font-sans)", fontSize: 11, fontWeight: active ? 600 : 500, color: active ? "var(--t1)" : "var(--t3)" }}>
                   {tab.label}
                 </span>
+                <span style={{ width: 4, height: 4, borderRadius: 2, background: active ? "var(--volt)" : "transparent" }} />
               </div>
             </Link>
           );
@@ -453,7 +493,7 @@ function CoachHeader({
     staleTime: 5 * 60 * 1000,
   });
 
-  const appName = coachProfile?.businessName || "Aithos.Fit";
+  const appName = coachProfile?.businessName || "Aithōs";
 
   return (
     <div
@@ -558,12 +598,17 @@ function CoachAppShell({
     if (location === "/") setLocation("/coach");
   }, []); // Only on initial mount — coaches can navigate back to / freely
 
+  // The athlete inbox ("Send to Coach") makes no sense for a coach; their
+  // conversations live in Triage.
+  useEffect(() => {
+    if (location === "/messages" || location.startsWith("/messages/")) setLocation("/coach/triage");
+  }, [location]);
+
   // Redirect coaches who haven't finished the wizard yet.
   useEffect(() => {
     if (
       coachProfile !== undefined &&
-      coachProfile !== null &&
-      coachProfile.onboardingComplete === false &&
+      (coachProfile === null || coachProfile.onboardingComplete === false) &&
       location !== "/coach/onboarding"
     ) {
       setLocation("/coach/onboarding");
@@ -684,6 +729,7 @@ function ClientAppShell({
   affiliateOnly?: boolean;
 }) {
   const [location, navigate] = useLocation();
+  const { isEnabled } = useTenant();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     const open = () => setMenuOpen(true);
@@ -700,8 +746,12 @@ function ClientAppShell({
   // The workout logger also owns its own topbar/chat panel.
   const DESIGNED_ROUTES = ["/", "/recovery-hub", "/train", "/progress", "/nutrition"];
   const onDesigned = !affiliateOnly && DESIGNED_ROUTES.includes(location);
+  // During first-run onboarding the tabs can't be used yet (the gate sends
+  // every route back to /profile), so don't show them.
+  const { data: shellProfile } = useQuery<{ onboardingCompleted?: boolean } | null>({ queryKey: ["/api/profile"], staleTime: 60 * 1000 });
+  const inOnboarding = !affiliateOnly && location === "/profile" && shellProfile !== undefined && !shellProfile?.onboardingCompleted;
   const hideHeader = onDesigned || (!affiliateOnly && location === "/workout");
-  const hideNav = onDesigned || (!affiliateOnly && location === "/workout");
+  const hideNav = onDesigned || inOnboarding || (!affiliateOnly && location === "/workout");
   // Deep (non-tab) pages get a back affordance in place of the hamburger, so a
   // user is never stranded. A handful of pages already render their own
   // in-content back/parent link (often pointing to a specific parent, e.g.
@@ -733,9 +783,9 @@ function ClientAppShell({
             <VoltClientHeader user={user} onMenu={() => setMenuOpen(true)} showBack={showBack} />
           </header>
         )}
-        <main className={hideNav ? "" : "pb-20"}>
+        <main className={`aithos-shell ${hideNav ? "" : "pb-20"}`}>
           <ErrorBoundary>
-            <Router />
+            {isEnabled(location) ? <Router /> : <FeatureOff />}
           </ErrorBoundary>
         </main>
         {!hideNav && (affiliateOnly ? <AffiliateBottomNav /> : <ClientBottomNav />)}
@@ -753,7 +803,35 @@ function ClientAppShell({
 
 function AppLayout() {
   const { user, isLoading } = useAuth();
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
+  const { onCoachHost } = useTenant();
+  const { toast } = useToast();
+
+  // Signing in on a coach's app puts the athlete on that coach's roster,
+  // then resumes a plan they picked on the landing page.
+  useEffect(() => {
+    if (!user || !onCoachHost) return;
+    let cancelled = false;
+    (async () => {
+      let joined = false;
+      try { joined = sessionStorage.getItem("aithos_tenant_joined") === user.id; } catch { /* ignore */ }
+      if (!joined) {
+        try {
+          const r = await fetch("/api/tenant/join", { method: "POST", credentials: "include" });
+          if (r.ok) { try { sessionStorage.setItem("aithos_tenant_joined", user.id); } catch { /* ignore */ } }
+          queryClient.invalidateQueries({ queryKey: ["/api/tenant"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/coach/branding"] });
+        } catch { /* retried next load */ }
+      }
+      let pending: string | null = null;
+      try { pending = localStorage.getItem(PENDING_PLAN_KEY); localStorage.removeItem(PENDING_PLAN_KEY); } catch { /* ignore */ }
+      if (!cancelled && pending && Number(pending)) {
+        const r = await startPlanCheckout(Number(pending));
+        if (!r.ok) toast({ title: "Couldn't open checkout", description: `${r.message ?? ""} You can subscribe any time from Plans in the menu.`.trim() });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user, onCoachHost]);
 
   // Affiliate ref-capture: persist `?ref=CODE` from the landing URL so we can
   // resolve the attribution after OAuth round-trips. Once authed, POST to
@@ -765,6 +843,15 @@ function AppLayout() {
       if (ref) localStorage.setItem("volt_ref", ref);
     } catch {}
   }, []);
+  // Back to where a signed-out visitor was heading ("Sign up to join").
+  useEffect(() => {
+    if (!user) return;
+    let next: string | null = null;
+    try { next = localStorage.getItem(NEXT_KEY); } catch { /* optional */ }
+    if (!next || !next.startsWith("/")) return;
+    try { localStorage.removeItem(NEXT_KEY); } catch { /* optional */ }
+    setTimeout(() => navigate(next!), 0);
+  }, [user]);
   useEffect(() => {
     if (!user) return;
     const ref = localStorage.getItem("volt_ref");
@@ -891,7 +978,7 @@ function AppLayout() {
   // request, so the normal "sign out → see landing" flow doesn't work;
   // this gives a stable preview URL for iterating on the page. Placed
   // after all hooks above to satisfy the Rules of Hooks.
-  if (location === "/landing") return <LandingAithos />;
+  if (location === "/landing") return onCoachHost ? <TenantLanding /> : <LandingAithos />;
   if (location === "/landing-classic") return <Landing />;
   if (location === "/affiliate-program") {
     if (!affiliateEnabled) return <NotFound />;
@@ -903,11 +990,15 @@ function AppLayout() {
   if (!user) {
     if (location === "/privacy") return <Privacy />;
     if (location === "/terms") return <Terms />;
-    if (location === "/pricing") return <Pricing />;
+    if (location === "/pricing") return onCoachHost ? <TenantLanding /> : <Pricing />;
     if (location === "/login-choice") return <LoginChoice />;
     if (location.startsWith("/join/")) return <JoinInvite />;
     if (location.startsWith("/coach/report/")) return <CoachAiReport />;
     if (location.startsWith("/c/")) return <CoachLanding />;
+    if (onCoachHost) return <TenantLanding />;
+    // The marketplace and creators' shared channel links work signed out.
+    if (location === "/discover" || location === "/with") return <DiscoverPage />;
+    if (location.startsWith("/with/")) return <PublicChannel />;
     return <LandingAithos />;
   }
 
@@ -1026,13 +1117,16 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
+        <TenantProvider>
         <SkinProvider>
           <TooltipProvider>
             <AppLayout />
             <Toaster />
+            <AiLimitSheet />
             {import.meta.env.DEV && <DevRoleSwitcher />}
           </TooltipProvider>
         </SkinProvider>
+        </TenantProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

@@ -16,6 +16,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ArrowLeft, Inbox, Sparkles, AlertTriangle, CheckCircle2, MessageCircle, User } from "lucide-react";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import { CoachEmptyState } from "@/components/coach-empty-state";
+import { CoachDataNotice } from "@/components/coach-data-notice";
+import { asDate } from "@/lib/dates";
 
 type ThreadStatus = "escalated" | "auto_handled" | "resolved";
 
@@ -42,7 +44,7 @@ interface ThreadDetail {
 
 function timeAgo(date: string | null): string {
   if (!date) return "—";
-  const diff = Date.now() - new Date(date).getTime();
+  const diff = Date.now() - asDate(date).getTime();
   const m = Math.floor(diff / 60000);
   if (m < 1) return "just now";
   if (m < 60) return `${m}m`;
@@ -269,7 +271,7 @@ export default function CoachTriage() {
                         fontSize: 9, fontWeight: 700, color: C.orchid,
                         marginBottom: 4, textTransform: "uppercase", letterSpacing: 1.5,
                       }}>
-                        <Sparkles style={{ width: 10, height: 10, strokeWidth: 1.6 }} /> Aithos.Fit (on behalf of Coach)
+                        <Sparkles style={{ width: 10, height: 10, strokeWidth: 1.6 }} /> Aithōs (on behalf of Coach)
                       </div>
                     )}
                     <p>{m.body}</p>
@@ -363,7 +365,7 @@ export default function CoachTriage() {
           AI <span style={{ color: C.volt }}>TRIAGE</span>
         </h1>
         <p style={{ fontSize: 11, color: C.t4, marginTop: 6, lineHeight: 1.5 }}>
-          Aithos.Fit classifies every message; you only see what truly needs you.
+          Aithōs classifies every message; you only see what truly needs you.
         </p>
       </div>
 
@@ -398,6 +400,7 @@ export default function CoachTriage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by client or message…"
+          aria-label="Search triage messages"
           style={{
             width: "100%", background: C.ink3,
             border: `1px solid ${C.seam}`, borderRadius: 8,
@@ -418,6 +421,7 @@ export default function CoachTriage() {
               (t.lastMessage?.body?.toLowerCase().includes(q) ?? false);
           });
           if (threadsQ.isLoading) return [1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full rounded-lg" />);
+          if (threadsQ.isError) return <CoachDataNotice testId="error-coach-triage" title="Couldn't load this inbox" description="Messages may still need your attention. Retry to check this lane." onRetry={() => { void threadsQ.refetch(); }} retrying={threadsQ.isFetching} />;
           if (filtered.length === 0) {
             const filterActive = search.trim().length > 0;
             return (
@@ -532,3 +536,4 @@ export default function CoachTriage() {
     </div>
   );
 }
+

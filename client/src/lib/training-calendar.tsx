@@ -57,8 +57,9 @@ export type TrainingProgram = {
   active: UserProgram;
   program: Program;
   totalWeeks: number;
-  currentWeek: number;       // derived from startedAt+now, clamped 1..totalWeeks
+  currentWeek: number;       // the program's own week (user_programs.currentWeek), clamped 1..totalWeeks
   programStart: Date;        // anchor (Monday-aligned) for week 1 day 1
+  startedOn: Date;           // the actual day the athlete started; earlier days aren't "missed"
   phases: Phase[];
   sessionsByKey: Record<string, SessionDef>;
   // Map weekNumber → 7-element array of session keys (Mon..Sun). When the
@@ -385,7 +386,11 @@ export function useTrainingProgram(): {
     const today = startOfDay(new Date());
     const elapsedDays = Math.max(0, daysBetween(today, programStart));
     const elapsedWeek = Math.floor(elapsedDays / 7) + 1;
-    const currentWeek = Math.max(1, Math.min(totalWeeks, elapsedWeek));
+    // Train shows the program's own position (advances when a session is
+    // finished), so the calendar hero uses the same number instead of a
+    // calendar-elapsed estimate that disagreed with it.
+    const currentWeek = Math.max(1, Math.min(totalWeeks, active.currentWeek ?? elapsedWeek));
+    const startedOn = startOfDay(startRaw);
     const phases = derivePhasesForProgram(program.type, totalWeeks);
     const { byLabel } = assignSessionKeys(workouts);
     const sessionsByKey = buildSessions(workouts, byLabel);
@@ -430,7 +435,7 @@ export function useTrainingProgram(): {
     const sessionsCompleted = allLogs.length;
 
     return {
-      active, program, totalWeeks, currentWeek, programStart,
+      active, program, totalWeeks, currentWeek, programStart, startedOn,
       phases, sessionsByKey, weekPatterns, workoutsByWeekDay, overrides,
       totalSessionsPlanned, sessionsCompleted, logsByDate,
     };
@@ -445,6 +450,9 @@ export function getSessionForDate(prog: TrainingProgram, date: Date): DayInfo | 
   const today = startOfDay(date);
   const elapsed = daysBetween(today, prog.programStart);
   if (elapsed < 0) return null;
+  // The week is Monday-aligned, but days before the athlete actually
+  // started hold no session (otherwise they render as skipped).
+  if (prog.startedOn && today.getTime() < prog.startedOn.getTime()) return null;
   const weekNum = Math.floor(elapsed / 7) + 1;
   if (weekNum > prog.totalWeeks) return null;
   const dow = elapsed - (weekNum - 1) * 7;

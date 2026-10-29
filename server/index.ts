@@ -6,6 +6,7 @@
 
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { applyHardening } from "./hardening";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { pool } from "./db";
@@ -64,8 +65,15 @@ app.use((req, res, next) => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
+      // Response bodies carry athletes' health data (biometrics, food logs,
+      // pain reports, chat). Never write them to production logs — only the
+      // error message on failures. Full bodies stay available in development.
       if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+        if (process.env.NODE_ENV !== "production") {
+          logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+        } else if (res.statusCode >= 400 && typeof capturedJsonResponse.message === "string") {
+          logLine += ` :: ${capturedJsonResponse.message.slice(0, 200)}`;
+        }
       }
 
       log(logLine);
@@ -148,7 +156,14 @@ app.use((req, res, next) => {
     const { logEnvStatus } = await import("./env-check");
     logEnvStatus();
 
+    applyHardening(app);
     await registerRoutes(httpServer, app);
+
+    // Unknown API paths must not fall through to the SPA's index.html (a
+    // 200 HTML page that clients then fail to parse as JSON).
+    app.use("/api", (_req: Request, res: Response) => {
+      res.status(404).json({ message: "Not found" });
+    });
 
     app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
       const status = err.status || err.statusCode || 500;

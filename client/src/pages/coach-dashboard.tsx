@@ -7,14 +7,16 @@
  */
 
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
-import { C, Ic, Label, Num, ThinBar, Dots, tint } from "@/lib/volt";
+import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 import { CoachEmptyState } from "@/components/coach-empty-state";
+import { CoachDataNotice } from "@/components/coach-data-notice";
 import { Briefcase, Users, UserPlus, Copy, ChevronRight, Dumbbell, Clock, Activity, CheckCircle2, Link2, User as UserIcon } from "lucide-react";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
+import { asDate } from "@/lib/dates";
 
 interface EnrichedClient {
   id: number;
@@ -50,7 +52,7 @@ type ClientStatus = "elite" | "active" | "at-risk";
 
 function daysSince(date: string | null): number {
   if (!date) return Infinity;
-  return Math.floor((Date.now() - new Date(date).getTime()) / 86400000);
+  return Math.floor((Date.now() - asDate(date).getTime()) / 86400000);
 }
 
 function timeAgo(date: string | null): string {
@@ -75,12 +77,6 @@ const STATUS_META: Record<ClientStatus, { label: string; color: string }> = {
   active: { label: "Active", color: C.volt },
   "at-risk": { label: "At-Risk", color: C.crimson },
 };
-
-function adherencePct(client: EnrichedClient): number {
-  const days = daysSince(client.lastWorkout);
-  if (days === Infinity) return 0;
-  return Math.max(0, Math.min(1, (14 - days) / 14));
-}
 
 // Compact label-value row used inside the inline-expanded roster tile.
 // Kept here (rather than in volt.tsx) because no other page consumes it.
@@ -131,15 +127,16 @@ export default function CoachDashboard() {
   // the full client profile (the chevron stops propagation).
   const [expandedClientId, setExpandedClientId] = useState<number | null>(null);
 
-  const { data: clients, isLoading: clientsLoading } = useQuery<EnrichedClient[]>({
+  const { data: clients, isLoading: clientsLoading, isError: clientsError, refetch: refetchClients, isFetching: clientsFetching } = useQuery<EnrichedClient[]>({
     queryKey: ["/api/coach/clients"],
+    staleTime: 30_000, refetchOnWindowFocus: true,
   });
 
   const { data: coachProfile } = useQuery<CoachProfile | null>({
     queryKey: ["/api/coach/profile"],
   });
 
-  const { data: role } = useQuery<{ role: string }>({
+  const { data: role, isPending: rolePending, isError: roleError, refetch: refetchRole, isFetching: roleFetching } = useQuery<{ role: string }>({
     queryKey: ["/api/me/role"],
   });
 
@@ -150,6 +147,7 @@ export default function CoachDashboard() {
     },
     onSuccess: (data) => {
       const link = `${window.location.origin}/join/${data.token}`;
+      setShowLinkCopied(false);
       setInviteLink(link);
     },
     onError: () => toast({ title: "Failed to generate invite", variant: "destructive" }),
@@ -157,11 +155,18 @@ export default function CoachDashboard() {
 
   const copyLink = async () => {
     if (!inviteLink) return;
-    await navigator.clipboard.writeText(inviteLink);
-    setShowLinkCopied(true);
-    setTimeout(() => setShowLinkCopied(false), 2000);
-    toast({ title: "Invite link copied!" });
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setShowLinkCopied(true);
+      setTimeout(() => setShowLinkCopied(false), 2000);
+      toast({ title: "Invite link copied!" });
+    } catch {
+      toast({ title: "Couldn't copy the link", description: "Select the invite link and copy it manually.", variant: "destructive" });
+    }
   };
+
+  if (rolePending) return <div role="status" className="p-6 text-sm">Loading coach workspace…</div>;
+  if (roleError) return <div className="p-4"><CoachDataNotice title="Couldn't verify your coach role" description="Try again to load your workspace." onRetry={() => { void refetchRole(); }} retrying={roleFetching} /></div>;
 
   if (role?.role !== "coach") {
     return (
@@ -182,7 +187,7 @@ export default function CoachDashboard() {
 
   const filteredClients = (clients || []).filter((c) => {
     if (filter !== "all" && getStatus(c) !== filter) return false;
-    if (search && !(c.displayName || "").toLowerCase().includes(search.toLowerCase())) return false;
+    if (search.trim() && !(c.displayName || "").toLowerCase().includes(search.trim().toLowerCase())) return false;
     return true;
   });
 
@@ -196,10 +201,9 @@ export default function CoachDashboard() {
             <Ic n="cpu" sz={18} col={C.volt} />
             <h1
               data-testid="text-coach-title"
-              className="truncate"
-              style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 24, color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase" }}
+              style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: "clamp(18px, 5.4vw, 24px)", color: C.t1, letterSpacing: "0.02em", textTransform: "uppercase", lineHeight: 1.05, overflowWrap: "anywhere" }}
             >
-              {coachProfile?.businessName || "Coach Dashboard"}
+              {coachProfile?.businessName || "Roster"}
             </h1>
           </div>
           <button
@@ -212,7 +216,7 @@ export default function CoachDashboard() {
             Profile
           </button>
         </div>
-        <Label color={C.t4}>{total} CLIENT{total !== 1 ? "S" : ""} ON ROSTER</Label>
+        <Label color={C.t4}>{clientsError ? "ROSTER UNAVAILABLE" : clientsLoading ? "LOADING ROSTER…" : `${total} CLIENT${total !== 1 ? "S" : ""} ON ROSTER`}</Label>
       </div>
 
       {/* Featured invite card with gradient accent */}
@@ -279,6 +283,7 @@ export default function CoachDashboard() {
           <input
             type="text"
             placeholder="Search clients..."
+            aria-label="Search clients"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             data-testid="input-search-clients"
@@ -296,6 +301,7 @@ export default function CoachDashboard() {
                 key={key}
                 onClick={() => setFilter(key)}
                 data-testid={`button-filter-${key}`}
+                aria-pressed={isActive}
                 style={{
                   background: isActive ? tint(accent, 13) : "transparent",
                   border: `1px solid ${isActive ? accent : C.seam}`,
@@ -319,7 +325,9 @@ export default function CoachDashboard() {
       {/* Roster */}
       <div className="space-y-2">
         <Label color={C.t4} style={{ marginBottom: 4 }}><span data-testid="text-clients-label">Your Clients</span></Label>
-        {clientsLoading ? (
+        {clientsError ? (
+          <CoachDataNotice testId="error-coach-roster" title="Couldn't load your roster" description="Client data is unavailable. Try again before making coaching decisions." onRetry={() => { void refetchClients(); }} retrying={clientsFetching} />
+        ) : clientsLoading ? (
           <div style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12 }} className="p-6 flex items-center justify-center">
             <Dots />
           </div>
@@ -328,8 +336,8 @@ export default function CoachDashboard() {
             {filteredClients.map((client) => {
               const status = getStatus(client);
               const meta = STATUS_META[status];
-              const pct = adherencePct(client);
               const isExpanded = expandedClientId === client.id;
+              const tileBorderColor = isExpanded ? tint(meta.color, 30) : C.seam;
               return (
                 <div
                   key={client.id}
@@ -338,8 +346,10 @@ export default function CoachDashboard() {
                   className="cursor-pointer hover-elevate"
                   style={{
                     background: C.ink2,
-                    border: `1px solid ${isExpanded ? tint(meta.color, 30) : C.seam}`,
-                    borderLeft: `3px solid ${meta.color}`,
+                    borderStyle: "solid",
+                    borderTopWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderLeftWidth: 3,
+                    borderTopColor: tileBorderColor, borderRightColor: tileBorderColor, borderBottomColor: tileBorderColor,
+                    borderLeftColor: meta.color,
                     borderRadius: 12,
                     padding: 16,
                   }}
@@ -362,7 +372,11 @@ export default function CoachDashboard() {
                           style={{ color: C.t1, fontWeight: 600 }}
                           data-testid={`text-client-name-${client.id}`}
                         >
-                          {client.displayName || `Client #${client.clientUserId.slice(0, 8)}`}
+                          <Link href={`/coach/client/${client.clientUserId}`} onClick={(event) => event.stopPropagation()}
+                            className="block min-h-6 truncate rounded focus-visible:outline focus-visible:outline-2"
+                            aria-label={`Open ${client.displayName || "client"} profile`}>
+                            {client.displayName || `Client #${client.clientUserId.slice(0, 8)}`}
+                          </Link>
                         </p>
                         <span
                           data-testid={`status-client-${client.id}`}
@@ -472,9 +486,6 @@ export default function CoachDashboard() {
                           Last workout · {timeAgo(client.lastWorkout)}
                         </span>
                       </div>
-                      <div className="mt-2">
-                        <ThinBar pct={pct} color={meta.color} h={2} />
-                      </div>
                     </div>
                     <div className="text-right shrink-0 flex flex-col items-end gap-1">
                       <Num size={20} color={C.t1}>{client.totalWorkouts}</Num>
@@ -539,9 +550,9 @@ export default function CoachDashboard() {
                         value={`${client.totalWorkouts}`}
                       />
                       <DetailRow
-                        label="Adherence (14d)"
-                        value={`${Math.round(pct * 100)}%`}
-                        emphasis={pct >= 0.7}
+                        label="Activity (14d)"
+                        value={daysSince(client.lastWorkout) <= 14 ? "Workout logged" : "No workout logged"}
+                        emphasis={daysSince(client.lastWorkout) <= 14}
                         emphasisColor={meta.color}
                       />
                       {client.latestAdaptation && (
@@ -641,3 +652,4 @@ export default function CoachDashboard() {
     </div>
   );
 }
+

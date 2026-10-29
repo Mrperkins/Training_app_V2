@@ -693,3 +693,95 @@ html[data-mode="light"] {
   --border: 216 13% 88%; --input: 216 13% 88%; --ring: 212 47% 45%;
   color-scheme: light;
 }
+
+
+/* ── Specialist workspaces (/nutrition/tools, /recovery/tools) ───────────
+   These pages predate the Aithōs screens. Bring their type in line: section
+   headings become small tracked labels (like the tab screens' labels),
+   display numerals and display-font text use the app's sans face. */
+.aithos-tools .font-bebas.tracking-wide,
+.aithos-tools .font-bebas[class*="tracking-wide"] {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px !important;
+  line-height: 1.4;
+  letter-spacing: 0.14em !important;
+  font-weight: 500;
+  color: hsl(var(--muted-foreground)) !important;
+}
+.aithos-tools .font-bebas:not(.tracking-wide):not([class*="tracking-"]) {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.aithos-tools .font-bebas[class*="tracking-[0.15em]"] {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: 0.02em !important;
+  font-size: 14px !important;
+}
+.aithos-tools [style*="var(--font-display)"] {
+  font-family: var(--font-sans) !important;
+  letter-spacing: -0.01em !important;
+}
+.aithos-tools h1, .aithos-tools h2, .aithos-tools h3 {
+  font-family: var(--font-sans);
+  letter-spacing: -0.01em;
+}
+
+
+/* ── Athlete secondary pages (inside the app shell) ─────────────────────
+   Large headings that were set in all caps via text-transform read as
+   shouting next to the tab screens' sentence-case titles. Keep small
+   tracked labels as they are; un-caps anything 18px and up. */
+.aithos-shell [style*="text-transform: uppercase"][style*="font-size: 18px"],
+.aithos-shell [style*="text-transform: uppercase"][style*="font-size: 19px"],
+.aithos-shell [style*="text-transform: uppercase"][style*="font-size: 2"],
+.aithos-shell [style*="text-transform: uppercase"][style*="font-size: 3"],
+.aithos-shell [style*="text-transform: uppercase"][style*="font-size: 4"],
+.aithos-shell [style*="text-transform: uppercase"][style*="font-size: 5"] {
+  text-transform: none !important;
+  letter-spacing: -0.01em !important;
+}
+.aithos-shell [style*="var(--font-display)"] {
+  font-family: var(--font-sans) !important;
+}
+.aithos-shell .uppercase.text-2xl,
+.aithos-shell .uppercase.text-3xl,
+.aithos-shell .uppercase.text-4xl {
+  text-transform: none;
+  letter-spacing: -0.01em;
+}
+.aithos-shell h1 {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+/* Buttons on secondary pages: sentence case like the tab screens, not
+   tracked all-caps. (Labels written in caps in the source stay as written.) */
+.aithos-shell button.uppercase,
+.aithos-shell button [class~="uppercase"],
+.aithos-shell button[style*="text-transform: uppercase"] {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+
+/* Light skins: the secondary pages were designed dark-first and use the
+   300/400 tints of Tailwind colours for text, which wash out on light
+   surfaces. Map them to the 700 shade so the hue stays and the text reads. */
+html:not(.dark) .aithos-shell .text-amber-200, html:not(.dark) .aithos-shell .text-amber-300, html:not(.dark) .aithos-shell .text-amber-400 { color: #b45309; }
+html:not(.dark) .aithos-shell .text-orange-200, html:not(.dark) .aithos-shell .text-orange-300, html:not(.dark) .aithos-shell .text-orange-400 { color: #c2410c; }
+html:not(.dark) .aithos-shell .text-yellow-200, html:not(.dark) .aithos-shell .text-yellow-300, html:not(.dark) .aithos-shell .text-yellow-400 { color: #a16207; }
+html:not(.dark) .aithos-shell .text-lime-200, html:not(.dark) .aithos-shell .text-lime-300, html:not(.dark) .aithos-shell .text-lime-400 { color: #4d7c0f; }
+html:not(.dark) .aithos-shell .text-green-200, html:not(.dark) .aithos-shell .text-green-300, html:not(.dark) .aithos-shell .text-green-400 { color: #15803d; }
+html:not(.dark) .aithos-shell .text-emerald-200, html:not(.dark) .aithos-shell .text-emerald-300, html:not(.dark) .aithos-shell .text-emerald-400 { color: #047857; }
+html:not(.dark) .aithos-shell .text-teal-200, html:not(.dark) .aithos-shell .text-teal-300, html:not(.dark) .aithos-shell .text-teal-400 { color: #0f766e; }
+html:not(.dark) .aithos-shell .text-cyan-200, html:not(.dark) .aithos-shell .text-cyan-300, html:not(.dark) .aithos-shell .text-cyan-400 { color: #0e7490; }
+html:not(.dark) .aithos-shell .text-sky-200, html:not(.dark) .aithos-shell .text-sky-300, html:not(.dark) .aithos-shell .text-sky-400 { color: #0369a1; }
+html:not(.dark) .aithos-shell .text-blue-200, html:not(.dark) .aithos-shell .text-blue-300, html:not(.dark) .aithos-shell .text-blue-400 { color: #1d4ed8; }
+html:not(.dark) .aithos-shell .text-indigo-200, html:not(.dark) .aithos-shell .text-indigo-300, html:not(.dark) .aithos-shell .text-indigo-400 { color: #4338ca; }
+html:not(.dark) .aithos-shell .text-violet-200, html:not(.dark) .aithos-shell .text-violet-300, html:not(.dark) .aithos-shell .text-violet-400 { color: #6d28d9; }
+html:not(.dark) .aithos-shell .text-purple-200, html:not(.dark) .aithos-shell .text-purple-300, html:not(.dark) .aithos-shell .text-purple-400 { color: #7e22ce; }
+html:not(.dark) .aithos-shell .text-fuchsia-200, html:not(.dark) .aithos-shell .text-fuchsia-300, html:not(.dark) .aithos-shell .text-fuchsia-400 { color: #a21caf; }
+html:not(.dark) .aithos-shell .text-pink-200, html:not(.dark) .aithos-shell .text-pink-300, html:not(.dark) .aithos-shell .text-pink-400 { color: #be185d; }
+html:not(.dark) .aithos-shell .text-rose-200, html:not(.dark) .aithos-shell .text-rose-300, html:not(.dark) .aithos-shell .text-rose-400 { color: #be123c; }
+html:not(.dark) .aithos-shell .text-red-200, html:not(.dark) .aithos-shell .text-red-300, html:not(.dark) .aithos-shell .text-red-400 { color: #b91c1c; }
