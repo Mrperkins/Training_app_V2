@@ -1064,9 +1064,26 @@ export default function Workout() {
     prevExerciseIndexRef.current = currentExerciseIndex;
   }, [currentExerciseIndex]);
 
-  const { data: activeProgram, isLoading: loadingActive } = useQuery<any>({
+  // Train With: /workout?up=<userProgramId>&pw=<programWorkoutId>&with=<slug>
+  // runs one of a creator's sessions through the normal workout screen
+  // without touching the athlete's own plan (the enrolment is inactive and
+  // finishing doesn't advance anything).
+  const trainWith = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    const p = new URLSearchParams(window.location.search);
+    const up = Number(p.get("up")), pw = Number(p.get("pw"));
+    return up > 0 && pw > 0 ? { up, pw, slug: p.get("with") } : null;
+  }, []);
+  const { data: ownActiveProgram, isLoading: loadingOwnActive } = useQuery<any>({
     queryKey: ["/api/active-program"],
+    enabled: !trainWith,
   });
+  const { data: allUserPrograms, isLoading: loadingUserPrograms } = useQuery<any[]>({
+    queryKey: ["/api/user-programs"],
+    enabled: !!trainWith,
+  });
+  const activeProgram = trainWith ? allUserPrograms?.find((p) => p.id === trainWith.up) : ownActiveProgram;
+  const loadingActive = trainWith ? loadingUserPrograms : loadingOwnActive;
 
   const { data: exercises } = useQuery<Exercise[]>({
     queryKey: ["/api/exercises"],
@@ -1130,6 +1147,7 @@ export default function Workout() {
   const finishedWorkoutRef = useRef<ProgramWorkout | undefined>(undefined);
   const liveTodayWorkout = (() => {
     if (!workouts) return undefined;
+    if (trainWith) return workouts.find(w => w.id === trainWith.pw);
     // Resume override: if the athlete chose to resume a conflicting log,
     // use the workout that log belongs to so the rendered template
     // (and the programExerciseIds we hydrate against) matches.
@@ -1705,6 +1723,11 @@ export default function Workout() {
         exercisesTotal: sorted.length,
         isFinished: true,
       });
+      if (trainWith) {
+        queryClient.invalidateQueries({ queryKey: ["/api/train-with/following"] });
+        if (trainWith.slug) queryClient.invalidateQueries({ queryKey: [`/api/train-with/${trainWith.slug}`] });
+        return;
+      }
       const program = await (await fetch(`/api/programs/${programId}`)).json();
       let nextDay = currentDay + 1;
       let nextWeek = currentWeek;

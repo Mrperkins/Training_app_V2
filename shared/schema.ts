@@ -353,7 +353,8 @@ export interface EquipmentEnvironment {
 }
 export const userProfiles = pgTable("user_profiles", {
   id: serial("id").primaryKey(),
-  userId: text("user_id"),
+  // One row per user (migration 0007 removed historical duplicates).
+  userId: text("user_id").unique(),
   name: text("name"),
   age: integer("age"),
   sex: text("sex"),
@@ -3984,3 +3985,131 @@ export const aiCreditPurchases = pgTable("ai_credit_purchases", {
   uniqueIndex("ai_credit_purchases_session_idx").on(t.stripeSessionId),
 ]);
 export type AiCreditPurchase = typeof aiCreditPurchases.$inferSelect;
+
+// ── Battle buddies + Train With creator channels (shared/train-with.ts) ─────
+
+// A mutual accountability pair. user_a_id < user_b_id so a pair has one row.
+// Each side chooses whether the other sees lift numbers or just sessions.
+export const buddyPairs = pgTable("buddy_pairs", {
+  id: serial("id").primaryKey(),
+  userAId: text("user_a_id").notNull(),
+  userBId: text("user_b_id").notNull(),
+  requestedBy: text("requested_by").notNull(),
+  status: text("status").notNull().default("pending"), // pending | active
+  shareLiftsA: boolean("share_lifts_a").notNull().default(true),
+  shareLiftsB: boolean("share_lifts_b").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  acceptedAt: timestamp("accepted_at"),
+}, (t) => [unique("buddy_pairs_pair_unique").on(t.userAId, t.userBId)]);
+export type BuddyPair = typeof buddyPairs.$inferSelect;
+
+export const buddyNudges = pgTable("buddy_nudges", {
+  id: serial("id").primaryKey(),
+  fromUserId: text("from_user_id").notNull(),
+  toUserId: text("to_user_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("buddy_nudges_pair_idx").on(t.fromUserId, t.toUserId, t.createdAt)]);
+
+// A creator's channel: their branded fan club, the add-on price, and the
+// base program followers run on days the creator doesn't post a session.
+export const creators = pgTable("creators", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  fanClubName: text("fan_club_name"),
+  tagline: text("tagline"),
+  bio: text("bio"),
+  avatarUrl: text("avatar_url"),
+  heroUrl: text("hero_url"),
+  accentHex: text("accent_hex"),
+  status: text("status").notNull().default("draft"), // draft | live | paused
+  priceCents: integer("price_cents").notNull().default(799),
+  showWeights: boolean("show_weights").notNull().default(false),
+  autoPublish: boolean("auto_publish").notNull().default(true),
+  programId: integer("program_id").references(() => programs.id),
+  // Hidden program that holds each published session as a workout.
+  dropsProgramId: integer("drops_program_id").references(() => programs.id),
+  stripeAccountId: text("stripe_account_id"),
+  chargesEnabled: boolean("charges_enabled").notNull().default(false),
+  stripeProductId: text("stripe_product_id"),
+  stripePriceId: text("stripe_price_id"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export type Creator = typeof creators.$inferSelect;
+
+export const creatorFollows = pgTable("creator_follows", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  followerUserId: text("follower_user_id").notNull(),
+  // active | trialing | past_due | canceled | comp (granted by the creator)
+  status: text("status").notNull().default("active"),
+  followWorkouts: boolean("follow_workouts").notNull().default(true),
+  followNutrition: boolean("follow_nutrition").notNull().default(false),
+  stripeSubscriptionId: text("stripe_subscription_id").unique(),
+  stripeCustomerId: text("stripe_customer_id"),
+  currentPeriodEnd: timestamp("current_period_end"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [unique("creator_follows_unique").on(t.creatorId, t.followerUserId)]);
+export type CreatorFollow = typeof creatorFollows.$inferSelect;
+
+// One published session. `exercises` is a snapshot of what the creator did,
+// so the drop reads the same even if their log is edited later.
+export const creatorDrops = pgTable("creator_drops", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  workoutLogId: integer("workout_log_id"),
+  programWorkoutId: integer("program_workout_id").references(() => programWorkouts.id),
+  title: text("title").notNull(),
+  note: text("note"),
+  durationMin: integer("duration_min"),
+  exercises: jsonb("exercises").notNull(), // DropExercise[]
+  publishedAt: timestamp("published_at").defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("creator_drops_log_idx").on(t.workoutLogId),
+  index("creator_drops_creator_idx").on(t.creatorId, t.publishedAt),
+]);
+export type CreatorDrop = typeof creatorDrops.$inferSelect;
+
+export const creatorDropCompletions = pgTable("creator_drop_completions", {
+  id: serial("id").primaryKey(),
+  dropId: integer("drop_id").notNull().references(() => creatorDrops.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  workoutLogId: integer("workout_log_id"),
+  durationMin: integer("duration_min"),
+  completedAt: timestamp("completed_at").defaultNow().notNull(),
+}, (t) => [unique("creator_drop_completions_unique").on(t.dropId, t.userId)]);
+
+// The creator's week of meals. Followers get the same meals sized to their
+// own calorie target (portionFactor in shared/train-with.ts).
+export const creatorMealPlans = pgTable("creator_meal_plans", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().unique().references(() => creators.id, { onDelete: "cascade" }),
+  dayCalories: integer("day_calories").notNull(),
+  days: jsonb("days").notNull(), // PlanDay[]
+  note: text("note"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+export type CreatorMealPlan = typeof creatorMealPlans.$inferSelect;
+
+export const creatorChallenges = pgTable("creator_challenges", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  // drops: complete N of the creator's sessions · sessions: any N workouts
+  kind: text("kind").notNull().default("drops"),
+  target: integer("target").notNull(),
+  startsAt: timestamp("starts_at").notNull(),
+  endsAt: timestamp("ends_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export type CreatorChallenge = typeof creatorChallenges.$inferSelect;
+
+export const creatorChallengeMembers = pgTable("creator_challenge_members", {
+  id: serial("id").primaryKey(),
+  challengeId: integer("challenge_id").notNull().references(() => creatorChallenges.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  joinedAt: timestamp("joined_at").defaultNow().notNull(),
+}, (t) => [unique("creator_challenge_members_unique").on(t.challengeId, t.userId)]);

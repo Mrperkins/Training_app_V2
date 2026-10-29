@@ -23,6 +23,7 @@ import {
   commitmentContracts,
   coachAppPlans,
   coachAppSubscriptions,
+  creatorFollows,
 } from "@shared/schema";
 import { tierAfterCoachPlanChange, type AccessLevel } from "@shared/white-label";
 import { eq, sql, and } from "drizzle-orm";
@@ -419,6 +420,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           const sub = event.data.object;
           // White-label coach app plans (athlete pays the coach via Connect).
           if (sub.metadata?.kind === "coach_app") { await applyCoachAppSubscriptionTx(tx, sub, false); break; }
+          if (sub.metadata?.kind === "creator_follow") { await applyCreatorFollowTx(tx, sub, false); break; }
           // Athlete subscriptions carry `athleteUserId` in metadata; coach
           // subscriptions carry `coachUserId`. Route by which key is present.
           const athleteUserId = sub.metadata?.athleteUserId;
@@ -494,6 +496,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
         case "customer.subscription.deleted": {
           const sub = event.data.object;
           if (sub.metadata?.kind === "coach_app") { await applyCoachAppSubscriptionTx(tx, sub, true); break; }
+          if (sub.metadata?.kind === "creator_follow") { await applyCreatorFollowTx(tx, sub, true); break; }
           const athleteUserId = sub.metadata?.athleteUserId;
           if (athleteUserId) {
             await updateAthleteBillingTx(tx, athleteUserId, {
@@ -688,6 +691,11 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           const inv = event.data.object as any;
           const sub = inv.subscription;
           if (!sub) return;
+          if (inv.subscription_details?.metadata?.kind === "creator_follow") {
+            await tx.update(creatorFollows).set({ status: "past_due", updatedAt: new Date() })
+              .where(eq(creatorFollows.stripeSubscriptionId, typeof sub === "string" ? sub : sub.id));
+            break;
+          }
           if (inv.subscription_details?.metadata?.kind === "coach_app") {
             await tx.update(coachAppSubscriptions).set({ status: "past_due", updatedAt: new Date() })
               .where(eq(coachAppSubscriptions.stripeSubscriptionId, typeof sub === "string" ? sub : sub.id));
@@ -730,6 +738,7 @@ export async function applyStripeEvent(event: Stripe.Event): Promise<void> {
           const inv = event.data.object as any;
           // Coach app invoices: status is kept in sync by subscription events.
           if (inv.subscription_details?.metadata?.kind === "coach_app") break;
+          if (inv.subscription_details?.metadata?.kind === "creator_follow") break;
           // Athlete first: clears `past_due` once Stripe collects.
           const athleteUserId = inv.subscription_details?.metadata?.athleteUserId
             || (typeof inv.customer === "string" ? await lookupAthleteIdByCustomerTx(tx, inv.customer) : null);
@@ -1714,4 +1723,108 @@ async function applyCoachAppSubscriptionTx(tx: Tx, sub: Stripe.Subscription, del
     const rel = await st.getClientCoach(athleteUserId).catch(() => undefined);
     if (!rel) await st.addCoachClient({ coachUserId, clientUserId: athleteUserId } as any).catch(() => {});
   }
+}
+
+
+// ── Train With creator channels ────────────────────────────────────────────
+// Fans pay a creator's monthly add-on. The charge is made on behalf of the
+// creator's Express account; Aithōs keeps PLATFORM_FEE_PERCENT as the
+// application fee (shared/train-with.ts). Metadata kind "creator_follow".
+
+export async function createCreatorConnectLink(opts: {
+  creatorUserId: string; email: string | null; accountId: string | null; returnUrl: string; refreshUrl: string;
+}): Promise<{ url: string; accountId: string } | { error: string }> {
+  const stripe = await getStripe();
+  if (!stripe) return { error: "Payments aren't configured yet." };
+  try {
+    let accountId = opts.accountId;
+    if (!accountId) {
+      const acct = await stripe.accounts.create({
+        type: "express",
+        email: opts.email || undefined,
+        capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+        metadata: { kind: "creator", creatorUserId: opts.creatorUserId },
+      });
+      accountId = acct.id;
+    }
+    const link = await stripe.accountLinks.create({
+      account: accountId, refresh_url: opts.refreshUrl, return_url: opts.returnUrl, type: "account_onboarding",
+    });
+    return { url: link.url, accountId };
+  } catch (e: any) {
+    return { error: e.message || "Couldn't start payout setup." };
+  }
+}
+
+export async function createCreatorPrice(opts: {
+  creatorId: number; channelName: string; priceCents: number; productId: string | null;
+}): Promise<{ productId: string; priceId: string } | null> {
+  const stripe = await getStripe();
+  if (!stripe) return null;
+  let productId = opts.productId;
+  const name = `Train with ${opts.channelName}`;
+  if (!productId) {
+    productId = (await stripe.products.create({ name, metadata: { kind: "creator_follow", creatorId: String(opts.creatorId) } })).id;
+  } else {
+    await stripe.products.update(productId, { name }).catch(() => {});
+  }
+  const price = await stripe.prices.create({
+    product: productId, currency: "usd", unit_amount: opts.priceCents, recurring: { interval: "month" },
+    metadata: { kind: "creator_follow", creatorId: String(opts.creatorId) },
+  });
+  return { productId, priceId: price.id };
+}
+
+export async function createCreatorCheckout(opts: {
+  followerUserId: string; email: string | null; creatorId: number; priceId: string;
+  destinationAccountId: string; feePercent: number; successUrl: string; cancelUrl: string;
+}): Promise<CheckoutResult> {
+  const stripe = await getStripe();
+  if (!stripe) return { configured: false, message: "Payments aren't configured yet." };
+  try {
+    const meta = { kind: "creator_follow", creatorId: String(opts.creatorId), followerUserId: opts.followerUserId };
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      line_items: [{ price: opts.priceId, quantity: 1 }],
+      customer_email: opts.email || undefined,
+      success_url: opts.successUrl,
+      cancel_url: opts.cancelUrl,
+      metadata: meta,
+      subscription_data: {
+        application_fee_percent: opts.feePercent,
+        on_behalf_of: opts.destinationAccountId,
+        transfer_data: { destination: opts.destinationAccountId },
+        metadata: meta,
+      },
+    });
+    return { url: session.url ?? undefined, checkoutSessionId: session.id, configured: true };
+  } catch (e: any) {
+    return { configured: true, message: e.message };
+  }
+}
+
+/** Stops renewal; access continues to the end of the paid month. */
+export async function cancelCreatorSubscription(subscriptionId: string): Promise<boolean> {
+  const stripe = await getStripe();
+  if (!stripe) return false;
+  try { await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }); return true; } catch { return false; }
+}
+
+async function applyCreatorFollowTx(tx: Tx, sub: Stripe.Subscription, deleted: boolean): Promise<void> {
+  const creatorId = parseInt(sub.metadata?.creatorId ?? "", 10);
+  const followerUserId = sub.metadata?.followerUserId;
+  if (!Number.isFinite(creatorId) || !followerUserId) return;
+  const status = deleted ? "canceled" : sub.status;
+  const periodEnd = (sub as any).current_period_end ?? (sub as any).items?.data?.[0]?.current_period_end;
+  const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer?.id ?? null;
+  await tx.insert(creatorFollows).values({
+    creatorId, followerUserId, status, stripeSubscriptionId: sub.id, stripeCustomerId: customerId,
+    currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null,
+  }).onConflictDoUpdate({
+    target: [creatorFollows.creatorId, creatorFollows.followerUserId],
+    set: {
+      status, stripeSubscriptionId: sub.id, stripeCustomerId: customerId,
+      currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000) : null, updatedAt: new Date(),
+    },
+  });
 }

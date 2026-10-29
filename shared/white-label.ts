@@ -98,8 +98,8 @@ export const WL_FEATURES: Record<WlFeature, WlFeatureDef> = {
   },
   community: {
     label: "Challenges & sharing",
-    description: "Challenges, achievements, activity feed and progress sharing.",
-    routes: ["/challenges", "/activity", "/achievements", "/progress-share"],
+    description: "Challenges, battle buddies, achievements, activity feed and progress sharing.",
+    routes: ["/challenges", "/activity", "/achievements", "/progress-share", "/buddies"],
     ai: [],
     defaultOn: true,
   },

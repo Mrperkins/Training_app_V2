@@ -14,6 +14,7 @@ import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
+import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith } from "./train-with";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -2383,6 +2384,9 @@ export async function registerRoutes(
   // Task #399 — Friends, streaks, leaderboards, feed.
   registerSocialRoutes(app, isAuthenticated, getUserId);
 
+  // Battle buddies + Train With creator channels (server/train-with.ts).
+  registerTrainWithRoutes(app, isAuthenticated, getUserId);
+
   // White-label coach apps (server/white-label.ts).
   registerWhiteLabelRoutes(app, {
     isAuthenticated,
@@ -3144,6 +3148,7 @@ export async function registerRoutes(
     if (parsed.data.isFinished && updated?.userId) {
       fireInboxGenerate(updated.userId, "workout");
       emitWorkoutCompletedFeedEvent(updated.userId, id).catch(() => {});
+      onWorkoutFinishedForTrainWith(updated.userId, id).catch(() => {});
     }
     res.json(updated);
   });

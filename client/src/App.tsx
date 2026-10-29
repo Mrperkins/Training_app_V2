@@ -88,6 +88,9 @@ import CoachAiUsage from "@/pages/coach-ai-usage";
 import RevenuePage from "@/pages/revenue";
 import CoachLanding from "@/pages/coach-landing";
 import CoachesPage from "@/pages/coaches";
+import BuddiesPage, { BuddyJoin } from "@/pages/buddies";
+import TrainWithDirectory, { TrainWithChannel } from "@/pages/train-with";
+import CreatorStudio from "@/pages/creator-studio";
 import MessagesPage from "@/pages/messages";
 import InboxPage from "@/pages/inbox";
 import SessionsPage from "@/pages/sessions";
@@ -300,6 +303,11 @@ function Router() {
       <Route path="/schedule" component={AthleteSchedulePage} />
       <Route path="/c/:slug" component={CoachLanding} />
       <Route path="/friends/invite/:token" component={FriendsInviteAccept} />
+      <Route path="/buddies" component={BuddiesPage} />
+      <Route path="/buddies/join/:token" component={BuddyJoin} />
+      <Route path="/with" component={TrainWithDirectory} />
+      <Route path="/with/:slug" component={TrainWithChannel} />
+      <Route path="/studio" component={CreatorStudio} />
       {/* Feature Pack routes */}
       <Route path="/mental-performance" component={MentalPerformancePage} />
       <Route path="/competition-peak" component={CompetitionPeakPage} />

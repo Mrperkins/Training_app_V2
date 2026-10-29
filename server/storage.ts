@@ -1156,7 +1156,9 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getPrograms(): Promise<Program[]> {
-    return db.select().from(programs);
+    // Creator channels keep each published session in a hidden program
+    // (type "creator_drops"); it never belongs in the program library.
+    return db.select().from(programs).where(sql`${programs.type} <> 'creator_drops'`);
   }
 
   async getProgram(id: number): Promise<Program | undefined> {
@@ -1614,7 +1616,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getUserProfile(userId: string): Promise<UserProfile | undefined> {
-    const [profile] = await db.select().from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1);
+    const [profile] = await db.select().from(userProfiles).where(eq(userProfiles.userId, userId)).orderBy(asc(userProfiles.id)).limit(1);
     if (!profile) return profile;
     // Lazy entitlement reconciliation: any read that lands here will
     // auto-downgrade an expired trial and clear an elapsed pause marker.

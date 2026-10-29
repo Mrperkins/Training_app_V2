@@ -16,6 +16,8 @@ import { Icon } from "./runtime";
 import { useAithosData } from "./data";
 import { asDate } from "@/lib/dates";
 import { useCapabilities, AI_ONLY_PATHS } from "@/lib/capabilities";
+import { TrainWithTodayCard } from "@/pages/train-with";
+import { BuddiesTodayStrip } from "@/pages/buddies";
 
 const KitCtx = createContext(null);
 const useKit = () => useContext(KitCtx);
@@ -513,6 +515,9 @@ export function HomeScreen() {
       ) : (
         <NoProgram testId="empty-session" go={go} body={noProgramCopy(tenant, hasFeature("ai_programs"), "home")} />
       )}
+
+      {!tenant && <TrainWithTodayCard />}
+      {hasFeature("community") && <BuddiesTodayStrip />}
 
       {D.live.anyData && D.synthesis ? (
         <TeamVoice testId="card-team-today"

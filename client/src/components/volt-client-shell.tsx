@@ -47,6 +47,13 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    title: "Community",
+    items: [
+      { label: "Train With", href: "/with", icon: "trophy", color: C.volt },
+      { label: "Battle buddies", href: "/buddies", icon: "person" },
+    ],
+  },
+  {
     title: "Progress",
     items: [
       { label: "Body Comp", href: "/body", icon: "ruler" },
@@ -80,6 +87,7 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
       { label: "Profile", href: "/profile", icon: "person" },
       { label: "Find a Coach", href: "/coaches", icon: "person" },
       { label: "Connections", href: "/connections", icon: "refresh" },
+      { label: "Creator studio", href: "/studio", icon: "bolt" },
       { label: "Settings", href: "/settings", icon: "pencil" },
       { label: "Plans", href: "/pricing", icon: "bolt" },
     ],
@@ -129,7 +137,7 @@ export function VoltSlideMenu({
       .map((g) => ({
         ...g,
         items: g.items
-          .filter((i) => isEnabled(i.href) && i.href !== "/coaches" && i.href !== "/affiliate")
+          .filter((i) => isEnabled(i.href) && !["/coaches", "/affiliate", "/with", "/studio"].includes(i.href))
           .map((i) => (i.href === "/pricing" ? { ...i, label: tenant.sellsPlans ? "Plans" : "Membership" } : i)),
       }))
       .filter((g) => g.items.length > 0);

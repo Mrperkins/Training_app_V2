@@ -382,8 +382,12 @@ export function registerSocialRoutes(
         hideStats: z.boolean().optional(),
       }).parse(req.body);
       // Ensure profile row exists.
+      // One profile row per user: only insert when none exists (there was no
+      // unique key on user_id, so ON CONFLICT never fired and each save added
+      // a blank duplicate row).
       await db.execute(sql`
-        INSERT INTO user_profiles (user_id) VALUES (${userId})
+        INSERT INTO user_profiles (user_id)
+        SELECT ${userId} WHERE NOT EXISTS (SELECT 1 FROM user_profiles WHERE user_id = ${userId})
         ON CONFLICT DO NOTHING
       `);
       if (body.username !== undefined) {
