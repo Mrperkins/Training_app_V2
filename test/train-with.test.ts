@@ -72,3 +72,13 @@ test("channel slugs and readiness", () => {
   assert.equal(followIsLive("active"), true);
   assert.equal(followIsLive("canceled"), false);
 });
+
+import { liveIsActive, LIVE_MAX_HOURS, isValidSlug as validSlug } from "../shared/train-with";
+test("live sessions end when ended or after the time limit", () => {
+  const now = new Date("2026-10-29T18:00:00Z");
+  assert.equal(liveIsActive({ startedAt: new Date(now.getTime() - 3_600_000), endedAt: null }, now), true);
+  assert.equal(liveIsActive({ startedAt: new Date(now.getTime() - 3_600_000), endedAt: now }, now), false);
+  assert.equal(liveIsActive({ startedAt: new Date(now.getTime() - (LIVE_MAX_HOURS + 1) * 3_600_000), endedAt: null }, now), false);
+  assert.equal(liveIsActive(null, now), false);
+  assert.equal(validSlug("live"), false);
+});

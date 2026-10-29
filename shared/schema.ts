@@ -4027,6 +4027,8 @@ export const creators = pgTable("creators", {
   priceCents: integer("price_cents").notNull().default(799),
   showWeights: boolean("show_weights").notNull().default(false),
   autoPublish: boolean("auto_publish").notNull().default(true),
+  // Go live automatically when they start a workout (off = a Go live button).
+  autoLive: boolean("auto_live").notNull().default(true),
   programId: integer("program_id").references(() => programs.id),
   // Hidden program that holds each published session as a workout.
   dropsProgramId: integer("drops_program_id").references(() => programs.id),
@@ -4113,3 +4115,31 @@ export const creatorChallengeMembers = pgTable("creator_challenge_members", {
   userId: text("user_id").notNull(),
   joinedAt: timestamp("joined_at").defaultNow().notNull(),
 }, (t) => [unique("creator_challenge_members_unique").on(t.challengeId, t.userId)]);
+
+// A creator training live. Fans watch sets arrive and can train along with
+// the same planned workout. Ends when the workout is finished or the
+// creator ends it; treated as over after LIVE_MAX_HOURS regardless.
+export const creatorLiveSessions = pgTable("creator_live_sessions", {
+  id: serial("id").primaryKey(),
+  creatorId: integer("creator_id").notNull().references(() => creators.id, { onDelete: "cascade" }),
+  workoutLogId: integer("workout_log_id"),
+  // The creator's planned workout, so fans can start the same one.
+  programWorkoutId: integer("program_workout_id").references(() => programWorkouts.id),
+  programId: integer("program_id").references(() => programs.id),
+  source: text("source").notNull().default("auto"), // auto | manual
+  title: text("title"),
+  startedAt: timestamp("started_at").defaultNow().notNull(),
+  endedAt: timestamp("ended_at"),
+  dropId: integer("drop_id"),
+}, (t) => [index("creator_live_sessions_creator_idx").on(t.creatorId, t.startedAt)]);
+export type CreatorLiveSession = typeof creatorLiveSessions.$inferSelect;
+
+export const creatorLiveParticipants = pgTable("creator_live_participants", {
+  id: serial("id").primaryKey(),
+  liveId: integer("live_id").notNull().references(() => creatorLiveSessions.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  workoutLogId: integer("workout_log_id"),
+  joinedAt: timestamp("joined_at").defaultNow().notNull(),
+  completedAt: timestamp("completed_at"),
+  durationMin: integer("duration_min"),
+}, (t) => [unique("creator_live_participants_unique").on(t.liveId, t.userId)]);

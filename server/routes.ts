@@ -14,7 +14,7 @@ import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
-import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith } from "./train-with";
+import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutStartedForTrainWith } from "./train-with";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -3074,6 +3074,8 @@ export async function registerRoutes(
     // Stamp the persisted log with the resolved owner so storage never
     // sees the (now-validated-equal) body userId as the source of truth.
     const created = await storage.createWorkoutLog({ ...parsed.data, userId: ownerId });
+    // Creators with auto-live go live the moment they start a workout.
+    onWorkoutStartedForTrainWith(ownerId, created.id).catch(() => {});
     // Fire-and-forget state-machine evaluation. Re-evaluates the athlete's
     // active sub-program after every logged workout so anchor-date pathways
     // (wedding peak roll-over), mesocycle completion, and pain-rule signals

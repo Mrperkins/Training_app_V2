@@ -8,14 +8,16 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ADDON_MIN_CENTS, ADDON_MAX_CENTS, ADDON_DEFAULT_CENTS, addonSplit, formatCents, normalizeSlug } from "@shared/train-with";
 import { Page, Kicker, Title, Card, Btn, Pill, Toggle, Field, Empty, inputStyle, timeAgo } from "@/components/community-ui";
+import { LivePill } from "@/components/live-control";
 
 interface StudioData {
   channel: null | {
     id: number; slug: string; displayName: string; fanClubName: string | null; tagline: string | null; bio: string | null;
     avatarUrl: string | null; heroUrl: string | null; accentHex: string | null; status: string; priceCents: number; showWeights: boolean;
-    autoPublish: boolean; programId: number | null; programName: string | null; chargesEnabled: boolean; hasPayoutAccount: boolean;
+    autoPublish: boolean; autoLive: boolean; programId: number | null; programName: string | null; chargesEnabled: boolean; hasPayoutAccount: boolean;
   };
   billingConfigured: boolean;
+  live?: null | { id: number; title: string; startedAt: string; trainingAlong?: number; current?: string | null };
   missing?: string[];
   stats?: { followers: number; paying: number; creatorCentsPerFan: number; estMonthlyCents: number; feePercent: number };
   drops?: Array<{ id: number; title: string; note: string | null; publishedAt: string; exercises: number; completions: number }>;
@@ -53,6 +55,7 @@ export default function CreatorStudio() {
       {data.channel && (
         <>
           <GoLive data={data} onChange={refresh} toast={toast} />
+          {data.channel.status === "live" && <LiveNow data={data} onChange={refresh} />}
           <Stats data={data} />
           <Publish onChange={refresh} />
           <Drops data={data} onChange={refresh} />
@@ -72,6 +75,7 @@ function ChannelForm({ data, onSaved }: { data: StudioData; onSaved: () => void 
     displayName: ch?.displayName ?? "", slug: ch?.slug ?? "", fanClubName: ch?.fanClubName ?? "", tagline: ch?.tagline ?? "",
     bio: ch?.bio ?? "", avatarUrl: ch?.avatarUrl ?? "", heroUrl: ch?.heroUrl ?? "", accentHex: ch?.accentHex ?? "#CDB27C",
     priceCents: ch?.priceCents ?? ADDON_DEFAULT_CENTS, showWeights: ch?.showWeights ?? false, autoPublish: ch?.autoPublish ?? true,
+    autoLive: ch?.autoLive ?? true,
     programId: ch?.programId ?? null as number | null,
   }));
   const set = (k: keyof typeof f) => (v: any) => setF((x) => ({ ...x, [k]: v }));
@@ -118,6 +122,7 @@ function ChannelForm({ data, onSaved }: { data: StudioData; onSaved: () => void 
         </Field>
         <Toggle checked={f.showWeights} onChange={set("showWeights")} label="Show my actual weights" hint="Off: members see sets, reps and effort, with loads scaled to them. Your numbers stay private." />
         <Toggle checked={f.autoPublish} onChange={set("autoPublish")} label="Publish every session I finish" hint="Off: you choose which sessions to share below." />
+        <Toggle checked={f.autoLive} onChange={set("autoLive")} testId="toggle-auto-live" label="Go live when I start a workout" hint="Members get a notification and can watch and train along. Off: use the Go live button on your workout screen or below." />
         <Btn type="submit" primary disabled={save.isPending || !f.displayName.trim()} testId="button-save-channel">{save.isPending ? "Saving…" : data.channel ? "Save changes" : "Create channel"}</Btn>
       </form>
     </Card>
@@ -301,6 +306,36 @@ function ChallengeEditor({ data, onChange }: { data: StudioData; onChange: () =>
         </div>
         <div><Btn type="submit" primary disabled={create.isPending || name.trim().length < 2}>Start challenge</Btn></div>
       </form>
+    </Card>
+  );
+}
+
+function LiveNow({ data, onChange }: { data: StudioData; onChange: () => void }) {
+  const { toast } = useToast();
+  const live = data.live;
+  const start = useMutation({
+    mutationFn: async () => (await apiRequest("POST", "/api/creators/me/live/start")).json(),
+    onSuccess: () => { onChange(); toast({ title: "You're live", description: "Your members were notified. Start your workout when you're ready." }); },
+    onError: (e) => toast({ title: "Couldn't go live", description: errText(e), variant: "destructive" }),
+  });
+  const end = useMutation({ mutationFn: async () => (await apiRequest("POST", "/api/creators/me/live/end")).json(), onSuccess: onChange });
+  return (
+    <Card testId="card-live-now" accent={live ? "#E5484D" : undefined}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <div>
+          <Kicker>Live training</Kicker>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+            {live ? <LivePill /> : null}
+            <span style={{ fontSize: 15, fontWeight: 600, color: C.t1 }}>{live ? live.title : data.channel?.autoLive ? "Auto-live is on" : "Auto-live is off"}</span>
+          </div>
+          <div style={{ fontSize: 12.5, color: C.t3, marginTop: 4 }}>
+            {live ? `Since ${timeAgo(live.startedAt)}${live.trainingAlong ? ` · ${live.trainingAlong} training along` : ""}${live.current ? ` · on ${live.current}` : ""}` : data.channel?.autoLive ? "You'll go live the moment you start a workout." : "Press Go live when you want members to watch."}
+          </div>
+        </div>
+        {live
+          ? <Btn small onClick={() => end.mutate()} disabled={end.isPending} testId="button-studio-end-live">End live</Btn>
+          : <Btn small primary onClick={() => start.mutate()} disabled={start.isPending} testId="button-studio-go-live" style={{ background: "#E5484D", color: "#fff" }}>Go live</Btn>}
+      </div>
     </Card>
   );
 }

@@ -11,16 +11,17 @@ import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import { formatCents } from "@shared/train-with";
 import { Page, Kicker, Title, Card, Btn, Pill, Avatar, Bar, Toggle, Empty, timeAgo } from "@/components/community-ui";
+import { ChannelLiveCard, LivePill } from "@/components/live-control";
 
 interface ChannelCard {
   id: number; slug: string; displayName: string; fanClubName: string | null; tagline: string | null; bio: string | null;
   avatarUrl: string | null; heroUrl: string | null; accentHex: string | null; status: string; priceCents: number; showWeights: boolean;
-  followers?: number; following?: boolean;
+  followers?: number; following?: boolean; liveNow?: boolean;
 }
 interface PExercise { exerciseId: number; name: string; muscleGroup: string | null; creatorSets: number; sets: number; reps: string; rpe: number | null; creatorTopSet: { weight: number; reps: number } | null; yourLoad: number | null; intensity: number | null }
 interface PDrop { id: number; title: string; note: string | null; publishedAt: string; durationMin: number | null; programWorkoutId: number | null; readinessNote: string | null; exercises: PExercise[]; trainedCount?: number; done?: boolean; locked?: boolean }
 interface ChannelData {
-  channel: ChannelCard; isOwner: boolean; followers: number;
+  channel: ChannelCard; isOwner: boolean; followers: number; liveNow: boolean;
   follow: { status: string; live: boolean; followWorkouts: boolean; followNutrition: boolean; currentPeriodEnd: string | null } | null;
   access: boolean; paid: boolean; program: { id: number; name: string; daysPerWeek: number; totalWeeks: number } | null;
   hasMealPlan: boolean; nutritionAllowed: boolean; today: PDrop | null;
@@ -53,6 +54,7 @@ export default function TrainWithDirectory() {
                   <div style={{ fontWeight: 700, fontSize: 17, color: C.t1 }}>{c.displayName}</div>
                   {c.tagline && <div style={{ fontSize: 13, color: C.t2, lineHeight: 1.45 }}>{c.tagline}</div>}
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {c.liveNow && <LivePill />}
                     <Pill>{(c.followers ?? 0).toLocaleString()} {c.fanClubName || "members"}</Pill>
                     {c.following ? <Pill color={C.emerald}>Following</Pill> : <Pill color={accentOf(c)}>{formatCents(c.priceCents)}/mo</Pill>}
                   </div>
@@ -137,6 +139,7 @@ export function TrainWithChannel() {
       </div>
 
       <Page>
+        {data.liveNow && <ChannelLiveCard slug={slug} name={c.displayName} />}
         {joined && data.access && <Card accent={accent}><div style={{ fontWeight: 600, color: C.t1 }}>Welcome to {club}.</div><div style={{ fontSize: 13.5, color: C.t2, marginTop: 4 }}>Today's session is below. New sessions also show on your Today screen.</div></Card>}
 
         {!data.access && !data.isOwner && (
@@ -373,7 +376,7 @@ function Challenges({ slug, accent }: { slug: string; accent: string }) {
 
 /** Small Today-screen card: channels you follow and whether you've trained with them today. */
 export function TrainWithTodayCard() {
-  const { data } = useQuery<Array<{ slug: string; displayName: string; fanClubName: string | null; accentHex: string | null; avatarUrl: string | null; todayDrop: { id: number; title: string } | null; doneToday: boolean }>>({ queryKey: ["/api/train-with/following"] });
+  const { data } = useQuery<Array<{ slug: string; displayName: string; fanClubName: string | null; accentHex: string | null; avatarUrl: string | null; liveNow: { title: string } | null; todayDrop: { id: number; title: string } | null; doneToday: boolean }>>({ queryKey: ["/api/train-with/following"], refetchInterval: 60_000 });
   if (!data?.length) return null;
   return (
     <div style={{ display: "grid", gap: 8 }} data-testid="card-train-with-today">
@@ -382,9 +385,9 @@ export function TrainWithTodayCard() {
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 14, borderRadius: 16, border: `1px solid ${tint(f.accentHex || "var(--volt)", 35)}`, background: `linear-gradient(140deg, ${tint(f.accentHex || "var(--volt)", 12)}, ${C.ink2} 60%)`, cursor: "pointer" }}>
             <Avatar name={f.displayName} src={f.avatarUrl} size={40} ring={f.accentHex || undefined} />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <Kicker>Train with {f.displayName}</Kicker>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Kicker>Train with {f.displayName}</Kicker>{f.liveNow && <LivePill />}</div>
               <div style={{ fontSize: 14.5, fontWeight: 600, color: C.t1, marginTop: 3 }}>
-                {f.todayDrop ? (f.doneToday ? `Done: ${f.todayDrop.title}` : `New today: ${f.todayDrop.title}`) : "No session posted today"}
+                {f.liveNow ? `Training now: ${f.liveNow.title}` : f.todayDrop ? (f.doneToday ? `Done: ${f.todayDrop.title}` : `New today: ${f.todayDrop.title}`) : "No session posted today"}
               </div>
             </div>
             <span aria-hidden="true" style={{ color: C.t3, fontSize: 18 }}>›</span>

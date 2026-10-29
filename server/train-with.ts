@@ -16,6 +16,7 @@ import { sql, and, or, eq, desc, inArray, gte } from "drizzle-orm";
 import {
   buddyPairs, buddyNudges, creators, creatorFollows, creatorDrops, creatorDropCompletions,
   creatorMealPlans, creatorChallenges, creatorChallengeMembers, friendships, friendInvites,
+  creatorLiveSessions, creatorLiveParticipants,
   workoutLogs, setLogs, exercises, programs, programWorkouts, userPrograms, userProfiles,
   type Creator, type PlanDay,
 } from "@shared/schema";
@@ -23,7 +24,7 @@ import { users } from "@shared/models/auth";
 import {
   MAX_BUDDIES, planCompletion, headToHeadScore, buddyStreakWeeks, weekKey, estimate1rm, scaleLoad,
   readinessAdjustSets, portionFactor, nutritionAllowed, normalizeSlug, isValidSlug, channelReadiness,
-  followIsLive, clampAddonPrice, PLATFORM_FEE_PERCENT, addonSplit,
+  followIsLive, clampAddonPrice, PLATFORM_FEE_PERCENT, addonSplit, liveIsActive, LIVE_MAX_HOURS,
 } from "@shared/train-with";
 
 type GetUserId = (req: Request) => string;
@@ -249,6 +250,15 @@ export async function publishDrop(c: Creator, workoutLogId: number, opts: { titl
     creatorId: c.id, workoutLogId, programWorkoutId: pw.id, title, note: opts.note?.trim() || null,
     durationMin: log.duration ?? null, exercises: snapshot,
   }).returning();
+  // Fans who trained along live get credit for this session.
+  const [liveRow] = await db.select().from(creatorLiveSessions).where(eq(creatorLiveSessions.workoutLogId, workoutLogId)).limit(1);
+  if (liveRow) {
+    await db.update(creatorLiveSessions).set({ dropId: drop.id }).where(eq(creatorLiveSessions.id, liveRow.id));
+    const done = await db.select().from(creatorLiveParticipants).where(and(eq(creatorLiveParticipants.liveId, liveRow.id), sql`${creatorLiveParticipants.completedAt} IS NOT NULL`));
+    for (const p of done) {
+      await db.insert(creatorDropCompletions).values({ dropId: drop.id, userId: p.userId, workoutLogId: p.workoutLogId, durationMin: p.durationMin }).onConflictDoNothing();
+    }
+  }
 
   // Tell followers who follow the workouts. Fire and forget.
   (async () => {
@@ -278,7 +288,28 @@ export async function onWorkoutFinishedForTrainWith(userId: string, workoutLogId
         return; // a fan doing a drop never republishes it
       }
     }
+    // A fan finishing the workout they started from a creator's live session.
+    if (log.userProgramId) {
+      const liveRows = rows(await db.execute(sql`
+        SELECT p.id AS pid, p.live_id, l.drop_id FROM creator_live_participants p
+        JOIN creator_live_sessions l ON l.id = p.live_id
+        WHERE p.user_id = ${userId} AND p.workout_log_id = ${workoutLogId} AND p.completed_at IS NULL LIMIT 1
+      `));
+      if (liveRows[0]) {
+        await db.update(creatorLiveParticipants).set({ completedAt: new Date(), durationMin: log.duration ?? null }).where(eq(creatorLiveParticipants.id, Number(liveRows[0].pid)));
+        if (liveRows[0].drop_id) {
+          await db.insert(creatorDropCompletions).values({ dropId: Number(liveRows[0].drop_id), userId, workoutLogId, durationMin: log.duration ?? null }).onConflictDoNothing();
+        }
+        return;
+      }
+    }
     const c = await creatorByUser(userId);
+    if (c) {
+      const live = await activeLive(c.id);
+      if (live && (live.workoutLogId === workoutLogId || !live.workoutLogId)) {
+        await db.update(creatorLiveSessions).set({ endedAt: new Date(), workoutLogId }).where(eq(creatorLiveSessions.id, live.id));
+      }
+    }
     if (c && c.status === "live" && c.autoPublish) await publishDrop(c, workoutLogId).catch(() => {});
   } catch (e) {
     console.error("[train-with] finish hook failed:", (e as Error).message);
@@ -318,6 +349,117 @@ function publicCreator(c: Creator) {
     id: c.id, slug: c.slug, displayName: c.displayName, fanClubName: c.fanClubName, tagline: c.tagline, bio: c.bio,
     avatarUrl: c.avatarUrl, heroUrl: c.heroUrl, accentHex: c.accentHex, status: c.status, priceCents: c.priceCents,
     showWeights: c.showWeights,
+  };
+}
+
+
+// ── Live sessions ────────────────────────────────────────────────────────────
+
+async function activeLive(creatorId: number) {
+  const since = new Date(Date.now() - LIVE_MAX_HOURS * 3_600_000);
+  const [l] = await db.select().from(creatorLiveSessions)
+    .where(and(eq(creatorLiveSessions.creatorId, creatorId), sql`${creatorLiveSessions.endedAt} IS NULL`, gte(creatorLiveSessions.startedAt, since)))
+    .orderBy(desc(creatorLiveSessions.startedAt)).limit(1);
+  return liveIsActive(l) ? l : undefined;
+}
+
+async function liveTitleFor(log: { programWorkoutId: number | null } | null): Promise<string | null> {
+  if (!log?.programWorkoutId) return null;
+  const [pw] = await db.select().from(programWorkouts).where(eq(programWorkouts.id, log.programWorkoutId)).limit(1);
+  return pw?.dayLabel ?? null;
+}
+
+/** Starts (or attaches a workout to) the creator's live session and tells fans once. */
+export async function startLive(c: Creator, opts: { workoutLogId?: number | null; source: "auto" | "manual" }) {
+  const current = await activeLive(c.id);
+  let log: typeof workoutLogs.$inferSelect | undefined;
+  if (opts.workoutLogId) [log] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, opts.workoutLogId)).limit(1);
+  if (!log) {
+    // Manual go-live while a workout is already open: attach it.
+    [log] = await db.select().from(workoutLogs)
+      .where(and(eq(workoutLogs.userId, c.userId), eq(workoutLogs.isFinished, false)))
+      .orderBy(desc(workoutLogs.startedAt)).limit(1);
+  }
+  const pwId = log?.programWorkoutId ?? null;
+  let programId: number | null = null;
+  if (pwId) {
+    const [pw] = await db.select().from(programWorkouts).where(eq(programWorkouts.id, pwId)).limit(1);
+    programId = pw?.programId ?? null;
+  }
+  const title = (await liveTitleFor(log ?? null)) ?? "Training now";
+  if (current) {
+    if (log && !current.workoutLogId) {
+      await db.update(creatorLiveSessions).set({ workoutLogId: log.id, programWorkoutId: pwId, programId, title }).where(eq(creatorLiveSessions.id, current.id));
+    }
+    return { ...current, workoutLogId: current.workoutLogId ?? log?.id ?? null };
+  }
+  const [live] = await db.insert(creatorLiveSessions).values({
+    creatorId: c.id, workoutLogId: log?.id ?? null, programWorkoutId: pwId, programId, source: opts.source, title,
+  }).returning();
+  (async () => {
+    const fans = await db.select({ u: creatorFollows.followerUserId, s: creatorFollows.status, w: creatorFollows.followWorkouts })
+      .from(creatorFollows).where(eq(creatorFollows.creatorId, c.id));
+    for (const f of fans) {
+      if (!f.w || !followIsLive(f.s)) continue;
+      await notify(f.u, "creator_live", `${c.displayName} is training live: ${title}. Train along now.`, `/with/${c.slug}`, { liveId: live.id });
+    }
+  })().catch(() => {});
+  return live;
+}
+
+export async function endLive(c: Creator) {
+  const current = await activeLive(c.id);
+  if (current) await db.update(creatorLiveSessions).set({ endedAt: new Date() }).where(eq(creatorLiveSessions.id, current.id));
+  return current;
+}
+
+/** Called when any workout log is created. Creators with auto-live go live. */
+export async function onWorkoutStartedForTrainWith(userId: string, workoutLogId: number): Promise<void> {
+  try {
+    const c = await creatorByUser(userId);
+    if (!c || c.status !== "live") return;
+    const [log] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, workoutLogId)).limit(1);
+    if (!log) return;
+    // Fans doing one of this creator's drops aren't the creator going live.
+    if (c.dropsProgramId && log.userProgramId) {
+      const [up] = await db.select({ p: userPrograms.programId }).from(userPrograms).where(eq(userPrograms.id, log.userProgramId)).limit(1);
+      if (up?.p === c.dropsProgramId) return;
+    }
+    const current = await activeLive(c.id);
+    if (c.autoLive || (current && !current.workoutLogId)) await startLive(c, { workoutLogId, source: current?.source as any ?? "auto" });
+  } catch (e) {
+    console.error("[train-with] start hook failed:", (e as Error).message);
+  }
+}
+
+/** What fans see while the creator is live: exercises so far, set by set. */
+async function liveFeed(c: Creator, live: typeof creatorLiveSessions.$inferSelect, viewerId: string) {
+  let exercisesSoFar: Array<{ exerciseId: number; name: string; sets: Array<{ reps: number; weight: number | null }> }> = [];
+  if (live.workoutLogId) {
+    const snap = await snapshotLog(live.workoutLogId);
+    exercisesSoFar = snap.map((e) => ({
+      exerciseId: e.exerciseId, name: e.name,
+      sets: e.sets.map((s) => ({ reps: s.reps, weight: c.showWeights || viewerId === c.userId ? s.weight : null })),
+    }));
+  }
+  let planned: string[] = [];
+  if (live.programWorkoutId) {
+    const pes = await storage.getProgramExercises(live.programWorkoutId);
+    const ids = pes.sort((a, b) => a.orderIndex - b.orderIndex).map((p) => p.exerciseId);
+    if (ids.length) {
+      const exs = await db.select({ id: exercises.id, name: exercises.name }).from(exercises).where(inArray(exercises.id, ids));
+      const names = new Map(exs.map((e) => [e.id, e.name]));
+      planned = ids.map((id) => names.get(id) ?? "Exercise");
+    }
+  }
+  const parts = await db.select().from(creatorLiveParticipants).where(eq(creatorLiveParticipants.liveId, live.id));
+  const me = parts.find((p) => p.userId === viewerId);
+  return {
+    id: live.id, title: live.title ?? "Training now", startedAt: live.startedAt, source: live.source,
+    current: exercisesSoFar.length ? exercisesSoFar[exercisesSoFar.length - 1].name : planned[0] ?? null,
+    exercisesSoFar, planned, trainingAlong: parts.length,
+    canTrainAlong: !!live.programWorkoutId && viewerId !== c.userId,
+    joined: !!me, completed: !!me?.completedAt,
   };
 }
 
@@ -525,7 +667,8 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         : [];
       const doneBy = new Map(completions.map((r: any) => [Number(r.drop_id), Number(r.n)]));
       res.json({
-        channel: { ...publicCreator(c), autoPublish: c.autoPublish, programId: c.programId, programName: program?.name ?? null, chargesEnabled: c.chargesEnabled, hasPayoutAccount: !!c.stripeAccountId },
+        live: (await activeLive(c.id)) ? await liveFeed(c, (await activeLive(c.id))!, me) : null,
+        channel: { ...publicCreator(c), autoPublish: c.autoPublish, autoLive: c.autoLive, programId: c.programId, programName: program?.name ?? null, chargesEnabled: c.chargesEnabled, hasPayoutAccount: !!c.stripeAccountId },
         billingConfigured: isStripeConfigured(),
         missing: channelReadiness(c),
         stats: {
@@ -554,6 +697,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         priceCents: z.number().int().optional(),
         showWeights: z.boolean().optional(),
         autoPublish: z.boolean().optional(),
+        autoLive: z.boolean().optional(),
         programId: z.number().int().nullable().optional(),
       }).parse(req.body);
       let c = await creatorByUser(me);
@@ -735,6 +879,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const followMap = new Map(mine.map((f) => [f.creatorId, f]));
       const out = await Promise.all(live.map(async (c) => ({
         ...publicCreator(c), followers: await followerCount(c.id), following: followIsLive(followMap.get(c.id)?.status),
+        liveNow: !!(await activeLive(c.id)),
       })));
       res.json(out);
     } catch (e) { bad(res, e); }
@@ -752,7 +897,8 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         const [drop] = await db.select().from(creatorDrops).where(eq(creatorDrops.creatorId, c.id)).orderBy(desc(creatorDrops.publishedAt)).limit(1);
         const fresh = drop && Date.now() - new Date(drop.publishedAt).getTime() < 36 * 3_600_000;
         const done = fresh ? (await db.select({ id: creatorDropCompletions.id }).from(creatorDropCompletions).where(and(eq(creatorDropCompletions.dropId, drop!.id), eq(creatorDropCompletions.userId, me))).limit(1)).length > 0 : false;
-        return { slug: c.slug, displayName: c.displayName, fanClubName: c.fanClubName, accentHex: c.accentHex, avatarUrl: c.avatarUrl, todayDrop: fresh ? { id: drop!.id, title: drop!.title } : null, doneToday: done };
+        const live = await activeLive(c.id);
+        return { slug: c.slug, displayName: c.displayName, fanClubName: c.fanClubName, accentHex: c.accentHex, avatarUrl: c.avatarUrl, liveNow: live ? { title: live.title ?? "Training now" } : null, todayDrop: fresh ? { id: drop!.id, title: drop!.title } : null, doneToday: done };
       }));
       res.json(out.filter(Boolean));
     } catch (e) { bad(res, e); }
@@ -778,6 +924,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         channel: publicCreator(c),
         isOwner: c.userId === me,
         followers: await followerCount(c.id),
+        liveNow: !!(await activeLive(c.id)),
         follow: follow ? { status: follow.status, live: followIsLive(follow.status), followWorkouts: follow.followWorkouts, followNutrition: follow.followNutrition, currentPeriodEnd: follow.currentPeriodEnd } : null,
         access,
         paid: isStripeConfigured() && c.priceCents > 0,
@@ -972,6 +1119,84 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const [ch] = await db.select().from(creatorChallenges).where(and(eq(creatorChallenges.id, Number(req.params.id)), eq(creatorChallenges.creatorId, c.id))).limit(1);
       if (!ch || ch.endsAt < new Date()) return res.status(404).json({ message: "This challenge has ended." });
       await db.insert(creatorChallengeMembers).values({ challengeId: ch.id, userId: me }).onConflictDoNothing();
+      res.json({ ok: true });
+    } catch (e) { bad(res, e); }
+  });
+
+  // ════════ Live ════════
+
+  app.post("/api/creators/me/live/start", isAuthenticated, async (req, res) => {
+    try {
+      const me = getUserId(req);
+      const c = await creatorByUser(me);
+      if (!c) return res.status(404).json({ message: "Set up your channel first." });
+      if (c.status !== "live") return res.status(400).json({ message: "Your channel has to be live before you can go live." });
+      const live = await startLive(c, { source: "manual" });
+      res.json({ ok: true, live: await liveFeed(c, live as any, me) });
+    } catch (e) { bad(res, e); }
+  });
+
+  app.post("/api/creators/me/live/end", isAuthenticated, async (req, res) => {
+    try {
+      const me = getUserId(req);
+      const c = await creatorByUser(me);
+      if (!c) return res.status(404).json({ message: "Not found." });
+      await endLive(c);
+      res.json({ ok: true });
+    } catch (e) { bad(res, e); }
+  });
+
+  /** Small status for the creator's workout screen. */
+  app.get("/api/creators/me/live", isAuthenticated, async (req, res) => {
+    try {
+      const me = getUserId(req);
+      const c = await creatorByUser(me);
+      if (!c || c.status !== "live") return res.json({ creator: false });
+      const live = await activeLive(c.id);
+      const parts = live ? await db.select({ id: creatorLiveParticipants.id }).from(creatorLiveParticipants).where(eq(creatorLiveParticipants.liveId, live.id)) : [];
+      res.json({ creator: true, slug: c.slug, autoLive: c.autoLive, live: live ? { id: live.id, startedAt: live.startedAt, trainingAlong: parts.length } : null });
+    } catch (e) { bad(res, e); }
+  });
+
+  app.get("/api/train-with/:slug/live", isAuthenticated, async (req, res) => {
+    try {
+      const me = getUserId(req);
+      const c = await creatorBySlug(String(req.params.slug));
+      if (!c) return res.status(404).json({ message: "Channel not found." });
+      const live = await activeLive(c.id);
+      if (!live) return res.json(null);
+      if (!(await canSeeChannel(c, me))) {
+        return res.json({ id: live.id, title: live.title ?? "Training now", startedAt: live.startedAt, locked: true });
+      }
+      res.json(await liveFeed(c, live, me));
+    } catch (e) { bad(res, e); }
+  });
+
+  /** Starts the same planned workout the creator is doing, alongside them. */
+  app.post("/api/train-with/:slug/live/join", isAuthenticated, async (req, res) => {
+    try {
+      const me = getUserId(req);
+      const c = await creatorBySlug(String(req.params.slug));
+      if (!c || !(await canSeeChannel(c, me))) return res.status(403).json({ message: "Join this channel to train along." });
+      const live = await activeLive(c.id);
+      if (!live) return res.status(404).json({ message: "They've finished. Their session will post shortly." });
+      if (!live.programWorkoutId || !live.programId) return res.status(400).json({ message: "This live session isn't from a planned workout. Watch along; the full session posts when they finish." });
+      let [up] = await db.select().from(userPrograms).where(and(eq(userPrograms.userId, me), eq(userPrograms.programId, live.programId))).limit(1);
+      if (!up) up = await storage.createUserProgram({ userId: me, programId: live.programId, currentWeek: 1, currentDay: 1, isActive: false } as any);
+      await db.insert(creatorLiveParticipants).values({ liveId: live.id, userId: me }).onConflictDoNothing();
+      res.json({ userProgramId: up.id, programWorkoutId: live.programWorkoutId, liveId: live.id });
+    } catch (e) { bad(res, e); }
+  });
+
+  /** The workout screen reports the fan's log id once it exists. */
+  app.post("/api/train-with/live/:id/attach", isAuthenticated, async (req, res) => {
+    try {
+      const me = getUserId(req);
+      const { workoutLogId } = z.object({ workoutLogId: z.number().int() }).parse(req.body);
+      const [log] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, workoutLogId)).limit(1);
+      if (!log || log.userId !== me) return res.status(404).json({ message: "Not found." });
+      await db.update(creatorLiveParticipants).set({ workoutLogId })
+        .where(and(eq(creatorLiveParticipants.liveId, Number(req.params.id)), eq(creatorLiveParticipants.userId, me)));
       res.json({ ok: true });
     } catch (e) { bad(res, e); }
   });

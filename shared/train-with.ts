@@ -151,7 +151,7 @@ export function nutritionAllowed(age: number | null | undefined): boolean {
 // ── Creator channels ────────────────────────────────────────────────────────
 
 export const CREATOR_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])$/;
-export const RESERVED_SLUGS = new Set(["new", "studio", "me", "admin", "api", "search", "top"]);
+export const RESERVED_SLUGS = new Set(["new", "studio", "me", "admin", "api", "search", "top", "live", "following"]);
 
 export function normalizeSlug(input: string): string {
   return input.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
@@ -173,4 +173,14 @@ export function channelReadiness(c: { displayName?: string | null; slug?: string
 /** Follow statuses that grant access to a channel. */
 export function followIsLive(status: string | null | undefined): boolean {
   return status === "active" || status === "trialing" || status === "past_due" || status === "comp";
+}
+
+// ── Live sessions ───────────────────────────────────────────────────────────
+
+/** A live session nobody ended is treated as over after this long. */
+export const LIVE_MAX_HOURS = 4;
+
+export function liveIsActive(l: { startedAt: Date | string; endedAt: Date | string | null } | null | undefined, now = new Date()): boolean {
+  if (!l || l.endedAt) return false;
+  return now.getTime() - new Date(l.startedAt).getTime() < LIVE_MAX_HOURS * 3_600_000;
 }

@@ -13,6 +13,13 @@
 - Meal plan: members get the creator's meals sized to their own calorie target (never below 1,200 kcal). Hidden for members under 18.
 - Challenges: "do N of my sessions" or "any N workouts" over 3–90 days, with a leaderboard.
 
+## Live training
+- Auto-live (on by default, `/studio`): when a live-channel creator starts a workout, their channel goes live and members who follow their workouts get a notification.
+- With auto-live off, the creator presses **Go live** on their workout screen or in the studio; **End live** stops it. Finishing the workout also ends it, and a live session nobody ended expires after 4 hours.
+- Members see a LIVE card on the channel (and a LIVE tag in the directory and on Today) with what the creator is doing set by set; weights only if the creator shows weights.
+- **Train along** starts the same planned workout in the member's workout screen. When the creator finishes and the session publishes, members who finished alongside them are credited on its board.
+- Train along needs the creator's workout to come from a program; a freeform session can be watched, not joined.
+
 ## Money
 - Add-on billing uses Stripe Connect destination charges: the creator is paid directly, Aithōs keeps a 30% application fee (`PLATFORM_FEE_PERCENT`) and the card fee comes out of that.
 - Fans who join through a channel are attributed to the creator's referral code, so the creator also earns the existing affiliate commission on the fan's main subscription.

@@ -12,6 +12,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import confetti from "canvas-confetti";
 import { useCapabilities } from "@/lib/capabilities";
+import { CreatorLiveBar, FanLiveStrip } from "@/components/live-control";
 import {
   CHAT_PILL_OFFSET_BOTTOM_CSS,
   CHAT_PILL_CLEARANCE_CSS,
@@ -958,6 +959,16 @@ export default function Workout() {
     return v ? Number(v) : null;
   })();
   const [workoutLogId, setWorkoutLogId] = useState<number | null>(guidedSummaryWorkoutLogId);
+  // Training along with a live creator: tell the server which log is ours
+  // so finishing it credits us on their session.
+  const liveAttachedRef = useRef<number | null>(null);
+  useEffect(() => {
+    const p = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const liveId = Number(p?.get("live")) || null;
+    if (!liveId || !workoutLogId || liveAttachedRef.current === workoutLogId) return;
+    liveAttachedRef.current = workoutLogId;
+    apiRequest("POST", `/api/train-with/live/${liveId}/attach`, { workoutLogId }).catch(() => {});
+  }, [workoutLogId]);
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
   const [focusMode, setFocusMode] = useState(false);
   const [sets, setSets] = useState<Record<number, SetEntry[]>>({});
@@ -1072,7 +1083,7 @@ export default function Workout() {
     if (typeof window === "undefined") return null;
     const p = new URLSearchParams(window.location.search);
     const up = Number(p.get("up")), pw = Number(p.get("pw"));
-    return up > 0 && pw > 0 ? { up, pw, slug: p.get("with") } : null;
+    return up > 0 && pw > 0 ? { up, pw, slug: p.get("with"), liveId: Number(p.get("live")) || null } : null;
   }, []);
   const { data: ownActiveProgram, isLoading: loadingOwnActive } = useQuery<any>({
     queryKey: ["/api/active-program"],
@@ -1084,6 +1095,7 @@ export default function Workout() {
   });
   const activeProgram = trainWith ? allUserPrograms?.find((p) => p.id === trainWith.up) : ownActiveProgram;
   const loadingActive = trainWith ? loadingUserPrograms : loadingOwnActive;
+
 
   const { data: exercises } = useQuery<Exercise[]>({
     queryKey: ["/api/exercises"],
@@ -2325,6 +2337,8 @@ export default function Workout() {
     // so it stays anchored at the safe-area floor regardless of this height.
     <div className="max-w-lg mx-auto flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}
+      {!trainWith && <CreatorLiveBar />}
+      {trainWith?.liveId && trainWith.slug && <FanLiveStrip slug={trainWith.slug} />}
 
       {showMedicalBanner && (
         <SessionBanner
