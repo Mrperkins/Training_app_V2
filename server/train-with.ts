@@ -17,10 +17,11 @@ import {
   buddyPairs, buddyNudges, creators, creatorFollows, creatorDrops, creatorDropCompletions,
   creatorMealPlans, creatorChallenges, creatorChallengeMembers, friendships, friendInvites,
   creatorLiveSessions, creatorLiveParticipants,
-  workoutLogs, setLogs, exercises, programs, programWorkouts, userPrograms, userProfiles,
+  workoutLogs, setLogs, exercises, programs, programWorkouts, programExercises, userPrograms, userProfiles,
   type Creator, type PlanDay,
 } from "@shared/schema";
 import { users } from "@shared/models/auth";
+import { publishLive, subscribeLive } from "./live-bus";
 import {
   MAX_BUDDIES, planCompletion, headToHeadScore, buddyStreakWeeks, weekKey, estimate1rm, scaleLoad,
   readinessAdjustSets, portionFactor, nutritionAllowed, normalizeSlug, isValidSlug, channelReadiness,
@@ -308,6 +309,7 @@ export async function onWorkoutFinishedForTrainWith(userId: string, workoutLogId
       const live = await activeLive(c.id);
       if (live && (live.workoutLogId === workoutLogId || !live.workoutLogId)) {
         await db.update(creatorLiveSessions).set({ endedAt: new Date(), workoutLogId }).where(eq(creatorLiveSessions.id, live.id));
+        publishLive(c.id, "end").catch(() => {});
       }
     }
     if (c && c.status === "live" && c.autoPublish) await publishDrop(c, workoutLogId).catch(() => {});
@@ -389,13 +391,17 @@ export async function startLive(c: Creator, opts: { workoutLogId?: number | null
   const title = (await liveTitleFor(log ?? null)) ?? "Training now";
   if (current) {
     if (log && !current.workoutLogId) {
-      await db.update(creatorLiveSessions).set({ workoutLogId: log.id, programWorkoutId: pwId, programId, title }).where(eq(creatorLiveSessions.id, current.id));
+      // Fans may already be following a mirror workout; keep it.
+      const keep = current.mirror ? {} : { programWorkoutId: pwId, programId };
+      await db.update(creatorLiveSessions).set({ workoutLogId: log.id, title, ...keep }).where(eq(creatorLiveSessions.id, current.id));
+      publishLive(c.id, "update").catch(() => {});
     }
     return { ...current, workoutLogId: current.workoutLogId ?? log?.id ?? null };
   }
   const [live] = await db.insert(creatorLiveSessions).values({
     creatorId: c.id, workoutLogId: log?.id ?? null, programWorkoutId: pwId, programId, source: opts.source, title,
   }).returning();
+  publishLive(c.id, "start").catch(() => {});
   (async () => {
     const fans = await db.select({ u: creatorFollows.followerUserId, s: creatorFollows.status, w: creatorFollows.followWorkouts })
       .from(creatorFollows).where(eq(creatorFollows.creatorId, c.id));
@@ -409,7 +415,10 @@ export async function startLive(c: Creator, opts: { workoutLogId?: number | null
 
 export async function endLive(c: Creator) {
   const current = await activeLive(c.id);
-  if (current) await db.update(creatorLiveSessions).set({ endedAt: new Date() }).where(eq(creatorLiveSessions.id, current.id));
+  if (current) {
+    await db.update(creatorLiveSessions).set({ endedAt: new Date() }).where(eq(creatorLiveSessions.id, current.id));
+    publishLive(c.id, "end").catch(() => {});
+  }
   return current;
 }
 
@@ -429,6 +438,89 @@ export async function onWorkoutStartedForTrainWith(userId: string, workoutLogId:
     if (c.autoLive || (current && !current.workoutLogId)) await startLive(c, { workoutLogId, source: current?.source as any ?? "auto" });
   } catch (e) {
     console.error("[train-with] start hook failed:", (e as Error).message);
+  }
+}
+
+/**
+ * Freeform live sessions have no planned workout to share, so fans follow a
+ * mirror workout (in the creator's hidden drops program) that gains each
+ * exercise, and each extra set, as the creator logs it.
+ */
+async function ensureMirror(c: Creator, live: typeof creatorLiveSessions.$inferSelect) {
+  if (live.programWorkoutId) return live;
+  const programId = await ensureDropsProgram(c);
+  const count = rows(await db.execute(sql`SELECT COUNT(*)::int AS n FROM program_workouts WHERE program_id = ${programId}`))[0];
+  const pw = await storage.createProgramWorkout({ programId, weekNumber: 1, dayNumber: Number(count?.n ?? 0) + 1, dayLabel: `Live: ${live.title ?? "Training now"}` } as any);
+  const [updated] = await db.update(creatorLiveSessions).set({ programWorkoutId: pw.id, programId, mirror: true }).where(eq(creatorLiveSessions.id, live.id)).returning();
+  await syncMirror(updated);
+  return updated;
+}
+
+async function syncMirror(live: typeof creatorLiveSessions.$inferSelect): Promise<boolean> {
+  if (!live.mirror || !live.programWorkoutId || !live.workoutLogId) return false;
+  const snap = await snapshotLog(live.workoutLogId);
+  const existing = await storage.getProgramExercises(live.programWorkoutId);
+  const byEx = new Map(existing.map((pe) => [pe.exerciseId, pe]));
+  let changed = false;
+  for (let i = 0; i < snap.length; i++) {
+    const e = snap[i];
+    const pe = byEx.get(e.exerciseId);
+    if (!pe) {
+      await storage.createProgramExercise({ programWorkoutId: live.programWorkoutId, exerciseId: e.exerciseId, orderIndex: i, sets: Math.max(e.sets.length, 1), reps: repsLabel(e.sets), rpe: null, restTime: null, notes: null } as any);
+      changed = true;
+    } else if (e.sets.length > pe.sets) {
+      await db.update(programExercises).set({ sets: e.sets.length, reps: repsLabel(e.sets) }).where(eq(programExercises.id, pe.id));
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * A set for an exercise that isn't in the log's planned workout. Adds it to
+ * the planned workout, or for a creator's freeform live session to the live
+ * mirror (which also links the log to it). Returns the program exercise id.
+ */
+export async function resolveFreeformExercise(userId: string, workoutLogId: number, exerciseId: number): Promise<number | null> {
+  if (!Number.isFinite(workoutLogId) || !Number.isFinite(exerciseId)) return null;
+  const log = rows(await db.execute(sql`SELECT id, user_id, program_workout_id FROM workout_logs WHERE id = ${workoutLogId}`))[0];
+  if (!log || log.user_id !== userId) return null;
+  let pwId: number | null = log.program_workout_id ?? null;
+  if (!pwId) {
+    const c = await creatorByUser(userId);
+    if (!c) return null;
+    let live = await activeLive(c.id);
+    if (!live) return null;
+    if (!live.workoutLogId) { await db.update(creatorLiveSessions).set({ workoutLogId }).where(eq(creatorLiveSessions.id, live.id)); live = { ...live, workoutLogId }; }
+    if (live.workoutLogId !== workoutLogId) return null;
+    live = await ensureMirror(c, live);
+    pwId = live.programWorkoutId!;
+    await db.execute(sql`UPDATE workout_logs SET program_workout_id = ${pwId} WHERE id = ${workoutLogId} AND program_workout_id IS NULL`);
+  }
+  const existing = await storage.getProgramExercises(pwId);
+  const hit = existing.find((pe) => pe.exerciseId === exerciseId);
+  if (hit) return hit.id;
+  const pe = await storage.createProgramExercise({ programWorkoutId: pwId, exerciseId, orderIndex: existing.length, sets: 1, reps: "—", rpe: null, restTime: null, notes: null } as any);
+  return pe.id;
+}
+
+/** Called when any set is logged or updated. */
+export async function onSetLoggedForTrainWith(userId: string, workoutLogId: number): Promise<void> {
+  try {
+    const c = await creatorByUser(userId);
+    if (!c) return;
+    let live = await activeLive(c.id);
+    if (!live) return;
+    if (!live.workoutLogId) {
+      await startLive(c, { workoutLogId, source: live.source as any });
+      live = await activeLive(c.id);
+      if (!live) return;
+    }
+    if (live.workoutLogId !== workoutLogId) return;
+    await syncMirror(live);
+    publishLive(c.id, "set").catch(() => {});
+  } catch (e) {
+    console.error("[train-with] set hook failed:", (e as Error).message);
   }
 }
 
@@ -458,7 +550,8 @@ async function liveFeed(c: Creator, live: typeof creatorLiveSessions.$inferSelec
     id: live.id, title: live.title ?? "Training now", startedAt: live.startedAt, source: live.source,
     current: exercisesSoFar.length ? exercisesSoFar[exercisesSoFar.length - 1].name : planned[0] ?? null,
     exercisesSoFar, planned, trainingAlong: parts.length,
-    canTrainAlong: !!live.programWorkoutId && viewerId !== c.userId,
+    canTrainAlong: viewerId !== c.userId,
+    freeform: live.mirror || !live.programWorkoutId,
     joined: !!me, completed: !!me?.completedAt,
   };
 }
@@ -1180,11 +1273,14 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if (!c || !(await canSeeChannel(c, me))) return res.status(403).json({ message: "Join this channel to train along." });
       const live = await activeLive(c.id);
       if (!live) return res.status(404).json({ message: "They've finished. Their session will post shortly." });
-      if (!live.programWorkoutId || !live.programId) return res.status(400).json({ message: "This live session isn't from a planned workout. Watch along; the full session posts when they finish." });
-      let [up] = await db.select().from(userPrograms).where(and(eq(userPrograms.userId, me), eq(userPrograms.programId, live.programId))).limit(1);
-      if (!up) up = await storage.createUserProgram({ userId: me, programId: live.programId, currentWeek: 1, currentDay: 1, isActive: false } as any);
+      // Freeform session: build (or reuse) the mirror workout fans follow.
+      const session = live.programWorkoutId && live.programId ? live : await ensureMirror(c, live);
+      if (!session.programWorkoutId || !session.programId) return res.status(500).json({ message: "Couldn't set up the session. Try again." });
+      let [up] = await db.select().from(userPrograms).where(and(eq(userPrograms.userId, me), eq(userPrograms.programId, session.programId))).limit(1);
+      if (!up) up = await storage.createUserProgram({ userId: me, programId: session.programId, currentWeek: 1, currentDay: 1, isActive: false } as any);
       await db.insert(creatorLiveParticipants).values({ liveId: live.id, userId: me }).onConflictDoNothing();
-      res.json({ userProgramId: up.id, programWorkoutId: live.programWorkoutId, liveId: live.id });
+      publishLive(c.id, "join").catch(() => {});
+      res.json({ userProgramId: up.id, programWorkoutId: session.programWorkoutId, liveId: live.id, freeform: session.mirror });
     } catch (e) { bad(res, e); }
   });
 
@@ -1198,6 +1294,73 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       await db.update(creatorLiveParticipants).set({ workoutLogId })
         .where(and(eq(creatorLiveParticipants.liveId, Number(req.params.id)), eq(creatorLiveParticipants.userId, me)));
       res.json({ ok: true });
+    } catch (e) { bad(res, e); }
+  });
+
+  // ════════ Live stream (Server-Sent Events) ════════
+  app.get("/api/train-with/:slug/live/stream", isAuthenticated, async (req, res) => {
+    const me = getUserId(req);
+    const c = await creatorBySlug(String(req.params.slug));
+    if (!c) return res.status(404).json({ message: "Channel not found." });
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    (res as any).flushHeaders?.();
+    const send = (data: unknown) => { try { res.write(`data: ${JSON.stringify(data)}\n\n`); (res as any).flush?.(); } catch { /* closed */ } };
+    send({ kind: "hello", creatorId: c.id, viewer: me === c.userId ? "creator" : "fan" });
+    const off = subscribeLive(c.id, (e) => send(e));
+    const ping = setInterval(() => { try { res.write(": ping\n\n"); } catch { /* closed */ } }, 20_000);
+    req.on("close", () => { clearInterval(ping); off(); });
+  });
+
+  // ════════ Marketplace (public) ════════
+  const optionalUser = (req: Request): string | null => { try { return getUserId(req) || null; } catch { return null; } };
+
+  app.get("/api/discover", async (req, res) => {
+    try {
+      const me = optionalUser(req);
+      const q = String(req.query.q ?? "").trim().toLowerCase();
+      const live = await db.select().from(creators).where(eq(creators.status, "live")).orderBy(desc(creators.updatedAt)).limit(100);
+      const mine = me ? await db.select().from(creatorFollows).where(eq(creatorFollows.followerUserId, me)) : [];
+      const followMap = new Map(mine.map((f) => [f.creatorId, f]));
+      const creatorCards = (await Promise.all(live.map(async (c) => {
+        const l = await activeLive(c.id);
+        const [last] = await db.select({ t: creatorDrops.title, at: creatorDrops.publishedAt }).from(creatorDrops).where(eq(creatorDrops.creatorId, c.id)).orderBy(desc(creatorDrops.publishedAt)).limit(1);
+        return {
+          kind: "creator" as const, ...publicCreator(c), followers: await followerCount(c.id),
+          following: followIsLive(followMap.get(c.id)?.status),
+          liveNow: l ? { title: l.title ?? "Training now", startedAt: l.startedAt } : null,
+          lastSession: last ? { title: last.t, at: last.at } : null,
+        };
+      }))).filter((c) => !q || [c.displayName, c.tagline, c.fanClubName].some((x) => x?.toLowerCase().includes(q)));
+      creatorCards.sort((a, b) => Number(!!b.liveNow) - Number(!!a.liveNow) || b.followers - a.followers);
+      const coaches = (await storage.getPublicCoaches({ q: q || undefined })).map((co) => ({
+        kind: "coach" as const, coachUserId: co.coachUserId, displayName: co.businessName || "Coach", slug: co.slug, logoUrl: co.logoUrl,
+        tagline: co.tagline, specialties: co.specialties, coachingStyle: co.coachingStyle, sessionRateCents: co.sessionRateCents,
+        location: co.location, yearsExperience: co.yearsExperience,
+      }));
+      res.json({ signedIn: !!me, creators: creatorCards, coaches });
+    } catch (e) { bad(res, e); }
+  });
+
+  /** A channel as a signed-out visitor sees it (the link creators share). */
+  app.get("/api/public/train-with/:slug", async (req, res) => {
+    try {
+      const c = await creatorBySlug(String(req.params.slug));
+      if (!c || c.status !== "live") return res.status(404).json({ message: "Channel not found." });
+      const l = await activeLive(c.id);
+      const drops = await db.select({ id: creatorDrops.id, title: creatorDrops.title, at: creatorDrops.publishedAt, exercises: creatorDrops.exercises }).from(creatorDrops).where(eq(creatorDrops.creatorId, c.id)).orderBy(desc(creatorDrops.publishedAt)).limit(6);
+      const program = c.programId ? await storage.getProgram(c.programId) : null;
+      const meal = await db.select({ id: creatorMealPlans.id }).from(creatorMealPlans).where(eq(creatorMealPlans.creatorId, c.id)).limit(1);
+      const { isStripeConfigured } = await import("./stripe-service");
+      res.json({
+        channel: publicCreator(c), followers: await followerCount(c.id), paid: isStripeConfigured() && c.priceCents > 0,
+        liveNow: l ? { title: l.title ?? "Training now", startedAt: l.startedAt } : null,
+        program: program ? { name: program.name, daysPerWeek: program.daysPerWeek } : null, hasMealPlan: meal.length > 0,
+        drops: drops.map((d) => ({ id: d.id, title: d.title, publishedAt: d.at, exerciseNames: (d.exercises as DropExercise[]).map((e) => e.name).slice(0, 3), exerciseCount: (d.exercises as DropExercise[]).length })),
+      });
     } catch (e) { bad(res, e); }
   });
 }

@@ -11,7 +11,9 @@ import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import { formatCents } from "@shared/train-with";
 import { Page, Kicker, Title, Card, Btn, Pill, Avatar, Bar, Toggle, Empty, timeAgo } from "@/components/community-ui";
-import { ChannelLiveCard, LivePill } from "@/components/live-control";
+import { ChannelLiveCard, LivePill, LiveAvatar, useLiveStream } from "@/components/live-control";
+import { signUpThen } from "@/pages/discover";
+import { useEffect } from "react";
 
 interface ChannelCard {
   id: number; slug: string; displayName: string; fanClubName: string | null; tagline: string | null; bio: string | null;
@@ -78,6 +80,7 @@ export function TrainWithChannel() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const [tab, setTab] = useState<Tab>("today");
+  useLiveStream(slug);
   const refresh = () => { queryClient.invalidateQueries({ queryKey: key }); queryClient.invalidateQueries({ queryKey: ["/api/train-with/following"] }); };
 
   const follow = useMutation({
@@ -109,6 +112,14 @@ export function TrainWithChannel() {
     onError: (e) => toast({ title: "Couldn't switch plans", description: errText(e), variant: "destructive" }),
   });
 
+  // Arrived from "Sign up to join": continue straight to joining.
+  const autoJoin = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("join") === "1";
+  useEffect(() => {
+    if (!autoJoin || !data || data.access || data.isOwner || follow.isPending || data.channel.status !== "live") return;
+    window.history.replaceState(null, "", `/with/${slug}`);
+    follow.mutate();
+  }, [autoJoin, data?.access]);
+
   if (isLoading) return <Page><Card>Loading channel…</Card></Page>;
   if (error || !data) return <Page><Empty title="Channel not found" body={errText(error) || "This channel may have moved."} action={<Btn onClick={() => refetch()}>Try again</Btn>} /></Page>;
 
@@ -123,7 +134,8 @@ export function TrainWithChannel() {
         background: c.heroUrl ? `linear-gradient(180deg, rgba(0,0,0,.25), ${C.ink} 96%), url(${c.heroUrl}) center 30%/cover` : `radial-gradient(120% 90% at 20% 0%, ${tint(accent, 40)}, ${C.ink} 70%)` }}>
         <div style={{ maxWidth: 640, width: "100%", margin: "0 auto", padding: "60px 16px 18px", display: "grid", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <Avatar name={c.displayName} src={c.avatarUrl} size={60} ring={accent} />
+            <LiveAvatar name={c.displayName} src={c.avatarUrl} size={64} live={data.liveNow} ring={accent}
+              onClick={data.liveNow ? () => document.querySelector("[data-testid=card-channel-live]")?.scrollIntoView({ behavior: "smooth" }) : undefined} />
             <div>
               <Kicker color={C.t2}>Train with</Kicker>
               <h1 style={{ margin: "4px 0 0", fontFamily: "var(--font-display, var(--font-sans))", fontSize: 30, fontWeight: 800, letterSpacing: "-0.02em", color: C.t1, lineHeight: 1 }}>{c.displayName}</h1>
@@ -383,9 +395,9 @@ export function TrainWithTodayCard() {
       {data.map((f) => (
         <Link key={f.slug} href={`/with/${f.slug}`} style={{ textDecoration: "none" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 14, borderRadius: 16, border: `1px solid ${tint(f.accentHex || "var(--volt)", 35)}`, background: `linear-gradient(140deg, ${tint(f.accentHex || "var(--volt)", 12)}, ${C.ink2} 60%)`, cursor: "pointer" }}>
-            <Avatar name={f.displayName} src={f.avatarUrl} size={40} ring={f.accentHex || undefined} />
+            <LiveAvatar name={f.displayName} src={f.avatarUrl} size={46} live={!!f.liveNow} ring={f.accentHex || undefined} />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Kicker>Train with {f.displayName}</Kicker>{f.liveNow && <LivePill />}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Kicker>Train with {f.displayName}</Kicker></div>
               <div style={{ fontSize: 14.5, fontWeight: 600, color: C.t1, marginTop: 3 }}>
                 {f.liveNow ? `Training now: ${f.liveNow.title}` : f.todayDrop ? (f.doneToday ? `Done: ${f.todayDrop.title}` : `New today: ${f.todayDrop.title}`) : "No session posted today"}
               </div>
@@ -394,6 +406,73 @@ export function TrainWithTodayCard() {
           </div>
         </Link>
       ))}
+    </div>
+  );
+}
+
+/** /with/:slug for signed-out visitors: what a creator's shared link opens. */
+export function PublicChannel() {
+  // Rendered outside <Route> for signed-out visitors, so read the path directly.
+  const [loc] = useLocation();
+  const slug = decodeURIComponent(loc.split("/")[2] || "");
+  const { data, isLoading, error } = useQuery<any>({
+    queryKey: [`/api/public/train-with/${slug}`],
+    queryFn: async () => { const r = await fetch(`/api/public/train-with/${slug}`); if (!r.ok) throw new Error(`${r.status}: ${await r.text()}`); return r.json(); },
+    refetchInterval: 30_000,
+  });
+  if (isLoading) return <div style={{ minHeight: "100dvh", background: C.ink }}><Page><Card>Loading…</Card></Page></div>;
+  if (error || !data) return <div style={{ minHeight: "100dvh", background: C.ink }}><Page><Empty title="Channel not found" body="This link may have changed." action={<Btn onClick={() => (window.location.href = "/discover")}>Browse creators</Btn>} /></Page></div>;
+  const c = data.channel as ChannelCard;
+  const accent = accentOf(c);
+  const club = c.fanClubName || `${c.displayName.split(" ")[0]}'s crew`;
+  const join = () => signUpThen(`/with/${slug}?join=1`);
+  return (
+    <div data-testid="page-public-channel" style={{ minHeight: "100dvh", background: C.ink }}>
+      <div style={{ position: "relative", minHeight: 300, display: "flex", alignItems: "flex-end",
+        background: c.heroUrl ? `linear-gradient(180deg, rgba(0,0,0,.2), ${C.ink} 96%), url(${c.heroUrl}) center 30%/cover` : `radial-gradient(120% 90% at 20% 0%, ${tint(accent, 40)}, ${C.ink} 70%)` }}>
+        <div style={{ maxWidth: 640, width: "100%", margin: "0 auto", padding: "56px 16px 18px", display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <LiveAvatar name={c.displayName} src={c.avatarUrl} size={72} live={!!data.liveNow} ring={accent} />
+            <div>
+              <Kicker color={C.t2}>Train with</Kicker>
+              <h1 style={{ margin: "4px 0 0", fontFamily: "var(--font-display, var(--font-sans))", fontSize: 32, fontWeight: 800, letterSpacing: "-0.02em", color: C.t1, lineHeight: 1 }}>{c.displayName}</h1>
+            </div>
+          </div>
+          {c.tagline && <p style={{ margin: 0, color: C.t2, fontSize: 15, lineHeight: 1.5 }}>{c.tagline}</p>}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {data.liveNow && <LivePill label={`LIVE · ${data.liveNow.title}`} />}
+            <Pill color={accent}>{Number(data.followers).toLocaleString()} in {club}</Pill>
+          </div>
+        </div>
+      </div>
+      <Page>
+        <Card accent={accent}>
+          <div style={{ fontSize: 18, fontWeight: 700, color: C.t1 }}>{data.liveNow ? `${c.displayName.split(" ")[0]} is training right now` : `Join ${club}`}</div>
+          <ul style={{ margin: "10px 0 0", paddingLeft: 18, color: C.t2, fontSize: 14, lineHeight: 1.7 }}>
+            <li>Every session they log, the same day, scaled to your strength</li>
+            <li>Train along live when they're training</li>
+            {data.hasMealPlan && <li>Their meals, sized to your calorie target</li>}
+            <li>Challenges and a daily board with everyone training</li>
+          </ul>
+          <Btn primary onClick={join} style={{ width: "100%", marginTop: 14 }} testId="button-public-join">
+            {data.paid ? `Sign up and join · ${formatCents(c.priceCents)}/month` : "Sign up and join free"}
+          </Btn>
+          <div style={{ fontSize: 12, color: C.t3, marginTop: 8, textAlign: "center" }}>Already have an account? <a href="/login-choice" onClick={(e) => { e.preventDefault(); join(); }} style={{ color: C.t2 }}>Sign in</a></div>
+        </Card>
+        {data.drops?.length > 0 && (
+          <Card>
+            <Kicker>Recent sessions</Kicker>
+            {data.drops.map((d: any) => (
+              <div key={d.id} style={{ padding: "11px 0", borderTop: `1px solid ${C.seam}`, marginTop: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span style={{ fontWeight: 600, color: C.t1 }}>{d.title}</span><span style={{ fontSize: 12, color: C.t3 }}>{timeAgo(d.publishedAt)}</span></div>
+                <div style={{ fontSize: 12.5, color: C.t2, marginTop: 4 }}>{d.exerciseNames.join(" · ")}{d.exerciseCount > 3 ? ` + ${d.exerciseCount - 3} more` : ""}</div>
+              </div>
+            ))}
+          </Card>
+        )}
+        {c.bio && <Card><Kicker>About</Kicker><p style={{ margin: "8px 0 0", fontSize: 14, color: C.t2, lineHeight: 1.6, whiteSpace: "pre-line" }}>{c.bio}</p></Card>}
+        <Btn onClick={() => (window.location.href = "/discover")}>Browse all creators and coaches</Btn>
+      </Page>
     </div>
   );
 }

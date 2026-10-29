@@ -4127,6 +4127,9 @@ export const creatorLiveSessions = pgTable("creator_live_sessions", {
   programWorkoutId: integer("program_workout_id").references(() => programWorkouts.id),
   programId: integer("program_id").references(() => programs.id),
   source: text("source").notNull().default("auto"), // auto | manual
+  // Freeform session: fans follow a mirror workout that gains each exercise
+  // as the creator logs it.
+  mirror: boolean("mirror").notNull().default(false),
   title: text("title"),
   startedAt: timestamp("started_at").defaultNow().notNull(),
   endedAt: timestamp("ended_at"),

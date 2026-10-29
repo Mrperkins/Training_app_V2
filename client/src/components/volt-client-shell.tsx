@@ -49,7 +49,7 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
   {
     title: "Community",
     items: [
-      { label: "Train With", href: "/with", icon: "trophy", color: C.volt },
+      { label: "Discover", href: "/discover", icon: "trophy", color: C.volt },
       { label: "Battle buddies", href: "/buddies", icon: "person" },
     ],
   },
@@ -85,7 +85,6 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Account",
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
-      { label: "Find a Coach", href: "/coaches", icon: "person" },
       { label: "Connections", href: "/connections", icon: "refresh" },
       { label: "Creator studio", href: "/studio", icon: "bolt" },
       { label: "Settings", href: "/settings", icon: "pencil" },
@@ -137,7 +136,7 @@ export function VoltSlideMenu({
       .map((g) => ({
         ...g,
         items: g.items
-          .filter((i) => isEnabled(i.href) && !["/coaches", "/affiliate", "/with", "/studio"].includes(i.href))
+          .filter((i) => isEnabled(i.href) && !["/coaches", "/affiliate", "/with", "/discover", "/studio"].includes(i.href))
           .map((i) => (i.href === "/pricing" ? { ...i, label: tenant.sellsPlans ? "Plans" : "Membership" } : i)),
       }))
       .filter((g) => g.items.length > 0);
@@ -164,7 +163,7 @@ export function VoltSlideMenu({
         ...g,
         items: g.items.filter((i) =>
           (caps.ai || !AI_ONLY_PATHS.includes(i.href))
-          && (i.href !== "/coaches" || (!hasCoach && (directory?.length ?? 0) > 0))),
+          ),
       }))
       .filter((g) => g.items.length > 0);
   }, [isAthleteMenu, tenantGroups, myCoach, tenant, caps.ai, directory]);

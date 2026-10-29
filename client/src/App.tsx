@@ -89,7 +89,8 @@ import RevenuePage from "@/pages/revenue";
 import CoachLanding from "@/pages/coach-landing";
 import CoachesPage from "@/pages/coaches";
 import BuddiesPage, { BuddyJoin } from "@/pages/buddies";
-import TrainWithDirectory, { TrainWithChannel } from "@/pages/train-with";
+import { TrainWithChannel, PublicChannel } from "@/pages/train-with";
+import DiscoverPage, { NEXT_KEY } from "@/pages/discover";
 import CreatorStudio from "@/pages/creator-studio";
 import MessagesPage from "@/pages/messages";
 import InboxPage from "@/pages/inbox";
@@ -305,7 +306,8 @@ function Router() {
       <Route path="/friends/invite/:token" component={FriendsInviteAccept} />
       <Route path="/buddies" component={BuddiesPage} />
       <Route path="/buddies/join/:token" component={BuddyJoin} />
-      <Route path="/with" component={TrainWithDirectory} />
+      <Route path="/discover" component={DiscoverPage} />
+      <Route path="/with" component={DiscoverPage} />
       <Route path="/with/:slug" component={TrainWithChannel} />
       <Route path="/studio" component={CreatorStudio} />
       {/* Feature Pack routes */}
@@ -803,7 +805,7 @@ function ClientAppShell({
 
 function AppLayout() {
   const { user, isLoading } = useAuth();
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const { onCoachHost } = useTenant();
   const { toast } = useToast();
 
@@ -843,6 +845,15 @@ function AppLayout() {
       if (ref) localStorage.setItem("volt_ref", ref);
     } catch {}
   }, []);
+  // Back to where a signed-out visitor was heading ("Sign up to join").
+  useEffect(() => {
+    if (!user) return;
+    let next: string | null = null;
+    try { next = localStorage.getItem(NEXT_KEY); } catch { /* optional */ }
+    if (!next || !next.startsWith("/")) return;
+    try { localStorage.removeItem(NEXT_KEY); } catch { /* optional */ }
+    setTimeout(() => navigate(next!), 0);
+  }, [user]);
   useEffect(() => {
     if (!user) return;
     const ref = localStorage.getItem("volt_ref");
@@ -987,6 +998,9 @@ function AppLayout() {
     if (location.startsWith("/coach/report/")) return <CoachAiReport />;
     if (location.startsWith("/c/")) return <CoachLanding />;
     if (onCoachHost) return <TenantLanding />;
+    // The marketplace and creators' shared channel links work signed out.
+    if (location === "/discover" || location === "/with") return <DiscoverPage />;
+    if (location.startsWith("/with/")) return <PublicChannel />;
     return <LandingAithos />;
   }
 

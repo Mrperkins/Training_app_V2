@@ -1181,6 +1181,8 @@ export default function Workout() {
   const { data: programExercises } = useQuery<ProgramExerciseWithCircadian[]>({
     queryKey: ["/api/program-workouts", todayWorkout?.id, "exercises"],
     enabled: !!todayWorkout?.id,
+    // Training along live: exercises can appear as the creator logs them.
+    refetchInterval: trainWith?.liveId ? 15_000 : false,
   });
 
   // Task #414 — Session-level shift banner. Surfaces the disruption reason
@@ -1362,6 +1364,26 @@ export default function Workout() {
       setSets(initial);
     }
   }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched, weddingFetched, exercises]);
+
+  // Live train-along: a freeform session gains exercises (and sets) while
+  // the athlete is mid-workout. Add entries for them without touching any
+  // sets already logged.
+  useEffect(() => {
+    if (!trainWith?.liveId || Object.keys(sets).length === 0) return;
+    const missing = sorted.filter((pe) => !sets[pe.id] || sets[pe.id].length < pe.sets);
+    if (missing.length === 0) return;
+    setSets((prev) => {
+      const next = { ...prev };
+      for (const pe of missing) {
+        const have = next[pe.id] ?? [];
+        const add = Array.from({ length: Math.max(0, pe.sets - have.length) }, (_, i) => ({
+          setNumber: have.length + i + 1, weight: "", reps: pe.reps, rpe: pe.rpe?.toString() || "", completed: false,
+        }));
+        next[pe.id] = [...have, ...add];
+      }
+      return next;
+    });
+  }, [sorted, trainWith?.liveId]);
 
   // Called when the athlete taps "Use full session" in the adaptation banner.
   // Clears the feedback-driven set reduction from local state and appends any
@@ -2338,7 +2360,7 @@ export default function Workout() {
     <div className="max-w-lg mx-auto flex flex-col bg-background">
       {showConfetti && <ConfettiEffect />}
       {!trainWith && <CreatorLiveBar />}
-      {trainWith?.liveId && trainWith.slug && <FanLiveStrip slug={trainWith.slug} />}
+      {trainWith?.liveId && trainWith.slug && <FanLiveStrip slug={trainWith.slug} programWorkoutId={trainWith.pw} />}
 
       {showMedicalBanner && (
         <SessionBanner

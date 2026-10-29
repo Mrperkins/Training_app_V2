@@ -14,7 +14,7 @@ import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
-import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutStartedForTrainWith } from "./train-with";
+import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise } from "./train-with";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -5201,6 +5201,12 @@ export async function registerRoutes(
   });
 
   app.post("/api/set-logs", isAuthenticated, async (req, res) => {
+    // Freeform sets (an exercise the plan doesn't have) arrive without a
+    // programExerciseId; give them one so they can be stored and mirrored live.
+    if (req.body && req.body.programExerciseId == null && req.body.exerciseId != null && req.body.workoutLogId != null) {
+      const peId = await resolveFreeformExercise(getUserId(req), Number(req.body.workoutLogId), Number(req.body.exerciseId)).catch(() => null);
+      if (peId) req.body.programExerciseId = peId;
+    }
     const parsed = insertSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
@@ -5239,6 +5245,8 @@ export async function registerRoutes(
       const ov = await storage.findApprovedOverrideForSetLog(ownerId, parsed.data.programExerciseId);
       if (ov) await storage.markSuggestionApplied(ov.id);
     }
+    // A live creator's set reaches watching fans right away.
+    onSetLoggedForTrainWith(ownerId, created.workoutLogId).catch(() => {});
     res.json(created);
   });
 
@@ -5254,6 +5262,7 @@ export async function registerRoutes(
     if (!workoutAccess) return;
 
     const updated = await storage.updateSetLog(id, parsed.data);
+    if (updated?.workoutLogId) onSetLoggedForTrainWith(getUserId(req), updated.workoutLogId).catch(() => {});
 
     // Wire tempoTutCalculator: when a set is completed, compute target TUT
     // for the logged rep count using a default hypertrophy tempo (3-1-1-0).

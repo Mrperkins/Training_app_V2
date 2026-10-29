@@ -18,7 +18,15 @@
 - With auto-live off, the creator presses **Go live** on their workout screen or in the studio; **End live** stops it. Finishing the workout also ends it, and a live session nobody ended expires after 4 hours.
 - Members see a LIVE card on the channel (and a LIVE tag in the directory and on Today) with what the creator is doing set by set; weights only if the creator shows weights.
 - **Train along** starts the same planned workout in the member's workout screen. When the creator finishes and the session publishes, members who finished alongside them are credited on its board.
-- Train along needs the creator's workout to come from a program; a freeform session can be watched, not joined.
+- Freeform sessions can be joined too: members get a live copy of the creator's session that grows as the creator adds exercises and sets.
+- Updates are pushed instantly (server-sent events over Postgres LISTEN/NOTIFY, `server/live-bus.ts`); polling every 20-30 s is only a fallback if the stream drops.
+- One notification per live session: going live again while the same session is still running doesn't re-notify members.
+- Live badge: a pulsing red ring around the creator's avatar with a LIVE tag, on Discover, the channel header and Today. Tapping it goes to the live session.
+
+## Discover (`/discover`)
+- One list of creators and coaches, live creators first, with a "Live now" row at the top, search and filters (Live now, Creators, Coaches). Works signed out.
+- Tapping a card opens a preview. Members can open the channel or watch live; signed-in non-members join (free, or Stripe checkout for paid channels); signed-out visitors go to sign up and land back on the channel, which then finishes joining.
+- A creator's shared link (`/with/:slug`) shows a public channel page to signed-out visitors.
 
 ## Money
 - Add-on billing uses Stripe Connect destination charges: the creator is paid directly, Aithōs keeps a 30% application fee (`PLATFORM_FEE_PERCENT`) and the card fee comes out of that.

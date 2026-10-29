@@ -12,6 +12,70 @@ import { useUnits } from "@/hooks/use-units";
 
 const LIVE_RED = "#E5484D";
 
+/**
+ * Near-instant updates: a Server-Sent Events stream per channel. Each event
+ * refetches the live feed (and, for fans training along, their workout's
+ * exercise list). Polling stays on as a slow fallback.
+ */
+export function useLiveStream(slug: string | null | undefined, extraKeys: unknown[][] = []) {
+  useEffect(() => {
+    if (!slug || typeof EventSource === "undefined") return;
+    let es: EventSource | null = null;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let closed = false;
+    const connect = () => {
+      es = new EventSource(`/api/train-with/${slug}/live/stream`, { withCredentials: true });
+      es.onmessage = (m) => {
+        let kind = "";
+        try { kind = JSON.parse(m.data)?.kind ?? ""; } catch { /* ignore */ }
+        if (kind === "hello") return;
+        queryClient.invalidateQueries({ queryKey: [`/api/train-with/${slug}/live`] });
+        if (kind === "start" || kind === "end") {
+          queryClient.invalidateQueries({ queryKey: [`/api/train-with/${slug}`] });
+          queryClient.invalidateQueries({ queryKey: ["/api/train-with/following"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/discover"] });
+        }
+        if (kind === "join" || kind === "start" || kind === "end") queryClient.invalidateQueries({ queryKey: ["/api/creators/me/live"] });
+        for (const k of extraKeys) queryClient.invalidateQueries({ queryKey: k });
+      };
+      es.onerror = () => {
+        es?.close();
+        if (!closed) retry = setTimeout(connect, 3000);
+      };
+    };
+    connect();
+    return () => { closed = true; es?.close(); if (retry) clearTimeout(retry); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, JSON.stringify(extraKeys)]);
+}
+
+/**
+ * Avatar with a live ring, the pattern people know from Instagram, TikTok
+ * and YouTube: a red ring that pulses, a LIVE tag over the bottom edge, and
+ * tapping it goes straight into the live session.
+ */
+export function LiveAvatar({ name, src, size = 56, live, onClick, ring }: { name: string; src?: string | null; size?: number; live: boolean; onClick?: () => void; ring?: string }) {
+  const initials = name.split(/\s+/).map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+  const inner = size - (live ? 8 : 2);
+  const face = src
+    ? <img src={src} alt="" style={{ width: inner, height: inner, borderRadius: "50%", objectFit: "cover", display: "block" }} />
+    : <div style={{ width: inner, height: inner, borderRadius: "50%", background: C.ink4, display: "grid", placeItems: "center", fontSize: inner * 0.34, fontWeight: 700, color: C.t2 }}>{initials || "?"}</div>;
+  const body = (
+    <span style={{ position: "relative", width: size, height: size, display: "inline-grid", placeItems: "center", flexShrink: 0 }}>
+      {live && <span className="aithos-live-ring" aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: "50%", background: `conic-gradient(${LIVE_RED}, #FF7A59, ${LIVE_RED})` }} />}
+      <span style={{ position: "relative", borderRadius: "50%", padding: live ? 2 : 0, background: live ? C.ink : "transparent", border: live ? "none" : `1px solid ${ring ?? C.seam}` }}>{face}</span>
+      {live && (
+        <span style={{ position: "absolute", left: "50%", bottom: -6, transform: "translateX(-50%)", padding: "1px 6px", borderRadius: 4, background: LIVE_RED, color: "#fff", fontSize: Math.max(8, Math.round(size * 0.17)), fontWeight: 800, letterSpacing: "0.06em", border: `2px solid ${C.ink}`, lineHeight: 1.2 }}>LIVE</span>
+      )}
+      <style>{`@keyframes aithosLiveRing{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.06);opacity:.85}}
+        .aithos-live-ring{animation:aithosLiveRing 1.8s ease-in-out infinite}
+        @media (prefers-reduced-motion: reduce){.aithos-live-ring{animation:none}}`}</style>
+    </span>
+  );
+  if (!onClick) return body;
+  return <button type="button" onClick={onClick} aria-label={live ? `${name} is live. Watch now` : name} style={{ background: "none", border: "none", padding: 0, cursor: "pointer" }}>{body}</button>;
+}
+
 export function LiveDot({ size = 8 }: { size?: number }) {
   return (
     <span aria-hidden="true" style={{ position: "relative", width: size, height: size, display: "inline-block", flexShrink: 0 }}>
@@ -51,8 +115,9 @@ export function CreatorLiveBar() {
   const { toast } = useToast();
   useTick(30_000);
   const { data } = useQuery<{ creator: boolean; slug?: string; autoLive?: boolean; live: null | { id: number; startedAt: string; trainingAlong: number } }>({
-    queryKey: ["/api/creators/me/live"], refetchInterval: 20_000,
+    queryKey: ["/api/creators/me/live"], refetchInterval: 30_000,
   });
+  useLiveStream(data?.creator ? data.slug : null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["/api/creators/me/live"] });
   const start = useMutation({
     mutationFn: async () => (await apiRequest("POST", "/api/creators/me/live/start")).json(),
@@ -85,7 +150,7 @@ export function CreatorLiveBar() {
 interface LiveFeed {
   id: number; title: string; startedAt: string; locked?: boolean; source?: string; current?: string | null;
   exercisesSoFar?: Array<{ exerciseId: number; name: string; sets: Array<{ reps: number; weight: number | null }> }>;
-  planned?: string[]; trainingAlong?: number; canTrainAlong?: boolean; joined?: boolean; completed?: boolean;
+  planned?: string[]; trainingAlong?: number; canTrainAlong?: boolean; joined?: boolean; completed?: boolean; freeform?: boolean;
 }
 
 /** On a channel page: the creator's live session, updating every few seconds. */
@@ -94,7 +159,8 @@ export function ChannelLiveCard({ slug, name }: { slug: string; name: string }) 
   const [, setLocation] = useLocation();
   const { formatWeight } = useUnits();
   useTick(30_000);
-  const { data } = useQuery<LiveFeed | null>({ queryKey: [`/api/train-with/${slug}/live`], refetchInterval: 8_000 });
+  const { data } = useQuery<LiveFeed | null>({ queryKey: [`/api/train-with/${slug}/live`], refetchInterval: 20_000 });
+  useLiveStream(slug);
   const join = useMutation({
     mutationFn: async () => (await apiRequest("POST", `/api/train-with/${slug}/live/join`)).json(),
     onSuccess: (r: any) => setLocation(`/workout?up=${r.userProgramId}&pw=${r.programWorkoutId}&with=${encodeURIComponent(slug)}&live=${r.liveId}`),
@@ -129,12 +195,15 @@ export function ChannelLiveCard({ slug, name }: { slug: string; name: string }) 
           {!data.exercisesSoFar?.length && !!data.planned?.length && (
             <div style={{ fontSize: 12.5, color: C.t3, marginTop: 8 }}>Today: {data.planned.join(" · ")}</div>
           )}
+          {data.canTrainAlong && data.freeform && !data.joined && (
+            <div style={{ fontSize: 12, color: C.t3, marginTop: 10 }}>{first} is going off-plan today. Each exercise appears in your workout the moment they start it.</div>
+          )}
           {data.canTrainAlong ? (
             <button onClick={() => join.mutate()} disabled={join.isPending || data.completed} data-testid="button-train-along" style={{
               width: "100%", minHeight: 48, marginTop: 14, borderRadius: 12, border: "none", background: LIVE_RED, color: "#fff", fontWeight: 700, fontSize: 14, cursor: "pointer",
             }}>{data.completed ? "You trained along" : data.joined ? "Back to your workout" : `Train along with ${first}`}</button>
           ) : (
-            <div style={{ fontSize: 12.5, color: C.t3, marginTop: 10 }}>The full session posts here when {first} finishes.</div>
+            <div style={{ fontSize: 12.5, color: C.t3, marginTop: 10 }}>This is your channel. Members are watching this live.</div>
           )}
         </>
       )}
@@ -143,8 +212,10 @@ export function ChannelLiveCard({ slug, name }: { slug: string; name: string }) 
 }
 
 /** On a fan's workout screen while training along: what the creator is on now. */
-export function FanLiveStrip({ slug }: { slug: string }) {
-  const { data } = useQuery<LiveFeed | null>({ queryKey: [`/api/train-with/${slug}/live`], refetchInterval: 10_000 });
+export function FanLiveStrip({ slug, programWorkoutId }: { slug: string; programWorkoutId?: number | null }) {
+  const { data } = useQuery<LiveFeed | null>({ queryKey: [`/api/train-with/${slug}/live`], refetchInterval: 20_000 });
+  // Freeform sessions grow as the creator logs: refetch this workout's exercises too.
+  useLiveStream(slug, programWorkoutId ? [["/api/program-workouts", programWorkoutId, "exercises"]] : []);
   if (!data || data.locked) return null;
   return (
     <div data-testid="strip-fan-live" style={{ margin: "12px 16px 0", padding: "10px 12px", borderRadius: 14, display: "flex", alignItems: "center", gap: 10, background: tint(LIVE_RED, 10), border: `1px solid ${tint(LIVE_RED, 40)}` }}>

@@ -64,6 +64,13 @@
       "when": 1793300028307,
       "tag": "0008_creator_live",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1793301267356,
+      "tag": "0009_live_mirror",
+      "breakpoints": true
     }
   ]
 }
