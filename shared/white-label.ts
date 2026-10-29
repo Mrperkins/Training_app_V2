@@ -312,7 +312,7 @@ export function brandAccents(hex: string, bg: string): { accent: string; accent2
 
 // ── Public tenant payload ───────────────────────────────────────────────────
 
-export type WlSkin = "atlas" | "ember" | "clinic";
+export type WlSkin = "signature" | "atlas" | "ember" | "clinic";
 
 export interface PublicPlan {
   id: number;

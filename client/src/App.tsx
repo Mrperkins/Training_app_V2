@@ -401,7 +401,7 @@ function ClientBottomNav() {
   return (
     <nav
       className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
-      style={{ background: "var(--ink-2)", borderTop: "1px solid var(--seam)" }}
+      style={{ background: "var(--ink)", borderTop: "1px solid var(--seam)" }}
       data-testid="nav-bottom"
     >
       <div className="max-w-lg mx-auto flex">
@@ -410,14 +410,12 @@ function ClientBottomNav() {
           const color = active ? "var(--volt)" : "var(--t3)";
           return (
             <Link key={tab.testId} href={tab.href} className="flex-1">
-              <div className="flex flex-col items-center pt-2.5 pb-2 gap-1 cursor-pointer" data-testid={tab.testId} style={{ color }}>
-                <AIcon name={tab.icon} size={20} color={color} stroke={active ? 1.9 : 1.5} />
-                <span style={{
-                  fontFamily: "var(--font-data, ui-monospace, monospace)", fontSize: 9,
-                  fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase",
-                }}>
+              <div className="flex flex-col items-center pt-3 pb-1.5 gap-1 cursor-pointer" data-testid={tab.testId} aria-current={active ? "page" : undefined}>
+                <AIcon name={tab.icon} size={21} color={color} stroke={active ? 1.8 : 1.5} />
+                <span style={{ fontFamily: "var(--font-sans)", fontSize: 11, fontWeight: active ? 600 : 500, color: active ? "var(--t1)" : "var(--t3)" }}>
                   {tab.label}
                 </span>
+                <span style={{ width: 4, height: 4, borderRadius: 2, background: active ? "var(--volt)" : "transparent" }} />
               </div>
             </Link>
           );

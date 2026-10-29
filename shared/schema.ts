@@ -628,7 +628,7 @@ export const userProfiles = pgTable("user_profiles", {
   timeFormat: text("time_format").default("12h"),                // 12h | 24h
   language: text("language").default("en"),
   themePreference: text("theme_preference").default("system"),   // light | dark | system (system = the direction's designed default)
-  skinPreference: text("skin_preference").default("atlas"),      // atlas | ember | clinic (volt = legacy alias of atlas)
+  skinPreference: text("skin_preference").default("signature"),  // signature | atlas | ember | clinic (volt = legacy alias)
   notifTraining: boolean("notif_training").default(true),
   notifRecovery: boolean("notif_recovery").default(true),
   notifNutrition: boolean("notif_nutrition").default(true),
@@ -664,7 +664,7 @@ export const userPreferencesSchema = z.object({
   timeFormat: z.enum(["12h", "24h"]),
   language: z.string().min(2).max(8),
   themePreference: z.enum(["light", "dark", "system"]),
-  skinPreference: z.enum(["volt", "atlas", "ember", "clinic"]),
+  skinPreference: z.enum(["volt", "signature", "atlas", "ember", "clinic"]),
   notifTraining: z.boolean(),
   notifRecovery: z.boolean(),
   notifNutrition: z.boolean(),
@@ -684,7 +684,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   timeFormat: "12h",
   language: "en",
   themePreference: "system",
-  skinPreference: "atlas",
+  skinPreference: "signature",
   notifTraining: true,
   notifRecovery: true,
   notifNutrition: true,

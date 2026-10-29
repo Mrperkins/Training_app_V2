@@ -405,8 +405,8 @@ export function VoltClientHeader({
             <span
               data-testid="text-app-name"
               style={{
-                fontFamily: "var(--font-sans)", fontSize: 17, fontWeight: 600,
-                letterSpacing: "0.04em", color: C.t1,
+                fontFamily: "var(--font-sans)", fontSize: 15, fontWeight: 700,
+                letterSpacing: logoUrl ? "0.04em" : "0.22em", textTransform: logoUrl ? "none" : "uppercase", color: C.t1,
               }}
             >{appName}</span>
           </div>

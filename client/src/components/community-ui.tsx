@@ -19,8 +19,8 @@ export function Kicker({ children, color, style }: { children: ReactNode; color?
 export function Title({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
   return (
     <div style={{ display: "grid", gap: 6 }}>
-      <h1 style={{ margin: 0, fontFamily: "var(--font-display, var(--font-sans))", fontWeight: 700, fontSize: 30, lineHeight: 1.05, letterSpacing: "-0.02em", color: C.t1, textWrap: "balance" as any }}>{children}</h1>
-      {sub && <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.55, color: C.t2, maxWidth: 560 }}>{sub}</p>}
+      <h1 style={{ margin: 0, fontFamily: "var(--font-display, var(--font-sans))", fontWeight: "var(--font-display-weight, 700)" as any, textTransform: "var(--display-case, none)" as any, fontSize: 34, lineHeight: 0.98, letterSpacing: "-0.025em", color: C.t1, textWrap: "balance" as any }}>{children}</h1>
+      {sub && <p style={{ margin: 0, fontFamily: "var(--font-serif, inherit)", fontStyle: "italic", fontSize: 16, lineHeight: 1.5, color: C.t2, maxWidth: 520 }}>{sub}</p>}
     </div>
   );
 }
@@ -29,7 +29,7 @@ export function Card({ children, style, testId, accent }: { children: ReactNode;
   return (
     <div data-testid={testId} style={{
       background: accent ? `linear-gradient(160deg, ${tint(accent, 10)}, ${C.ink2} 60%)` : C.ink2,
-      border: `1px solid ${accent ? tint(accent, 35) : C.seam}`, borderRadius: 16, padding: 16, ...style,
+      border: `1px solid ${accent ? tint(accent, 30) : C.seam}`, borderRadius: 20, padding: 18, ...style,
     }}>{children}</div>
   );
 }
@@ -39,9 +39,9 @@ export function Btn({ children, onClick, primary, disabled, testId, style, small
 }) {
   return (
     <button type={type} onClick={onClick} disabled={disabled} data-testid={testId} style={{
-      minHeight: small ? 36 : 46, padding: small ? "0 12px" : "0 18px", borderRadius: 12, cursor: disabled ? "default" : "pointer",
-      border: primary ? "none" : `1px solid ${C.seamB}`, background: primary ? C.volt : "transparent",
-      color: primary ? "var(--on-volt)" : C.t1, fontWeight: 600, fontSize: small ? 12.5 : 14, opacity: disabled ? 0.5 : 1,
+      minHeight: small ? 38 : 52, padding: small ? "0 14px" : "0 22px", borderRadius: small ? 12 : 16, cursor: disabled ? "default" : "pointer",
+      border: primary ? "none" : `1px solid ${C.seamB}`, background: primary ? "var(--cta, var(--volt))" : "transparent",
+      color: primary ? "var(--on-cta, var(--on-volt))" : C.t1, fontWeight: primary ? 700 : 600, fontSize: small ? 12.5 : 14.5, letterSpacing: primary ? "0.01em" : 0, opacity: disabled ? 0.5 : 1,
       display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, whiteSpace: "nowrap", ...style,
     }}>{children}</button>
   );
@@ -114,3 +114,18 @@ export function timeAgo(iso: string | Date | null | undefined): string {
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
   return `${Math.round(s / 86400)}d ago`;
 }
+
+/** Training photography for creators who haven't uploaded their own yet. */
+const STOCK = ["/img/train/back-squat.jpg", "/img/train/deadlift.jpg"];
+export function photoFor(seed: number | string, own?: string | null): string {
+  if (own) return own;
+  const n = typeof seed === "number" ? seed : [...seed].reduce((a, ch) => a + ch.charCodeAt(0), 0);
+  return STOCK[Math.abs(n) % STOCK.length];
+}
+
+/** Heavy display line used for names and headlines in the Signature look. */
+export const displayType = (size: number): CSSProperties => ({
+  fontFamily: "var(--font-display, var(--font-sans))", fontWeight: "var(--font-display-weight, 800)" as any,
+  textTransform: "var(--display-case, none)" as any, fontSize: size, lineHeight: 0.95, letterSpacing: "-0.025em", color: C.t1, margin: 0,
+});
+export const serifLine = (size = 16): CSSProperties => ({ fontFamily: "var(--font-serif, inherit)", fontStyle: "italic", fontSize: size, lineHeight: 1.45, color: C.t2, margin: 0 });

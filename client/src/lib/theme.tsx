@@ -34,7 +34,7 @@ interface SkinContextValue {
 }
 
 const SkinContext = createContext<SkinContextValue>({
-  skin: "atlas",
+  skin: "signature",
   mode: "light",
   setSkin: () => {},
   setMode: () => {},

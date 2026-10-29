@@ -120,7 +120,7 @@ function Empty({ title, body, actions: allActions = [], testId }) {
 // but never started it, so Today opened on "No program running". Offer it
 // as a one-tap start; fall back to the generic empty state otherwise.
 function NoProgram({ testId, body, go }) {
-  const { T } = useKit();
+  const { K, T } = useKit();
   const { data: profile } = useQuery<any>({ queryKey: ["/api/profile"] });
   const { data: programs } = useQuery<any[]>({ queryKey: ["/api/programs"] });
   const rec = profile?.recommendedProgramId ? programs?.find((p) => p.id === profile.recommendedProgramId) : null;
@@ -140,7 +140,7 @@ function NoProgram({ testId, body, go }) {
   return (
     <Panel testId={`${testId}-recommended`}>
       <Label>Recommended for you</Label>
-      <div style={{ color: T.t1, fontSize: 20, fontWeight: 500, marginTop: 6 }}>{rec.name}</div>
+      <div style={{ color: T.t1, fontSize: 20, fontWeight: 500, marginTop: 6, ...(K.titleStyle || {}) }}>{rec.name}</div>
       {meta && <Body size={12} style={{ marginTop: 4 }}>{meta}</Body>}
       <Body style={{ marginTop: 8 }}>Picked from your answers during setup. Start it now and your first session is ready today.</Body>
       {start.isError && <Body size={12} style={{ marginTop: 8, color: T.t2 }}>Couldn't start it. Try again.</Body>}
@@ -476,7 +476,7 @@ function FuelSummary({ onLog }) {
 export function HomeScreen() {
   const caps = useCapabilities();
   const D = useAithosData();
-  const { T } = useKit();
+  const { K, T } = useKit();
   const [, go] = useLocation();
   const { tenant, hasFeature } = useTenant();
   const [meal, setMeal] = useState(false);
@@ -505,7 +505,7 @@ export function HomeScreen() {
       {wk ? (
         <Panel pad={18} testId="card-today-session">
           <Label>Today's session</Label>
-          <div style={{ fontSize: 20, fontWeight: 500, color: T.t1, marginTop: 6 }}>{wk.name}</div>
+          <div style={{ fontSize: 20, fontWeight: 500, color: T.t1, marginTop: 6, ...(K.titleStyle || {}) }}>{wk.name}</div>
           <Body size={12} style={{ marginTop: 4 }}>{wk.block} · {wk.exercises.length} exercise{wk.exercises.length === 1 ? "" : "s"}</Body>
           <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
             <Btn onClick={() => go("/train")}>Preview</Btn>

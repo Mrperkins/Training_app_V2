@@ -10,8 +10,10 @@ import { C, tint } from "@/lib/volt";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { formatCents } from "@shared/train-with";
-import { Page, Kicker, Title, Card, Btn, Pill, Empty, inputStyle, timeAgo } from "@/components/community-ui";
-import { LiveAvatar, LivePill } from "@/components/live-control";
+import { Kicker, Card, Btn, Empty, timeAgo, photoFor, displayType, serifLine } from "@/components/community-ui";
+import { LiveAvatar, LiveDot } from "@/components/live-control";
+
+const RED = "#E5484D";
 
 interface CreatorItem {
   kind: "creator"; id: number; slug: string; displayName: string; fanClubName: string | null; tagline: string | null; bio: string | null;
@@ -55,107 +57,154 @@ export default function DiscoverPage() {
   const coaches = useMemo(() => (data?.coaches ?? []).filter((c) => match([c.displayName, c.tagline, c.location, ...(c.specialties ?? [])])), [data, needle]);
   const liveNow = creators.filter((c) => c.liveNow);
 
+  const hero = filter !== "coaches" ? liveNow[0] : undefined;
+  const restLive = liveNow.slice(1);
+  const creatorList = (filter === "live" ? liveNow : creators).filter((c) => c !== hero);
+  const tabs: [Filter, string][] = [["all", "All"], ["live", liveNow.length ? `Live ${liveNow.length}` : "Live"], ["creators", "Creators"], ["coaches", "Coaches"]];
+
   return (
     <div data-testid="page-discover" style={{ minHeight: "100dvh", background: C.ink }}>
-      <Page wide>
-        <Kicker>Discover</Kicker>
-        <Title sub="Train with creators you follow, or find a coach. Live now shows who's training at this moment.">Find your people.</Title>
+      <div style={{ maxWidth: 960, margin: "0 auto", padding: "28px 16px 120px", display: "grid", gap: 22 }}>
+        <header style={{ display: "grid", gap: 10 }}>
+          <h1 style={displayType(46)}>Train with</h1>
+          <p style={serifLine(17)}>Creators and coaches on Aithōs. Whoever is training right now comes first.</p>
+        </header>
 
-        <label>
-          <span style={{ position: "absolute", left: -9999 }}>Search</span>
-          <input id="discover-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search creators, coaches, specialties" style={inputStyle} data-testid="input-discover-search" />
-        </label>
-        <div role="tablist" style={{ display: "flex", gap: 6, overflowX: "auto" }}>
-          {([["all", "All"], ["live", `Live now${liveNow.length ? ` · ${liveNow.length}` : ""}`], ["creators", "Creators"], ["coaches", "Coaches"]] as [Filter, string][]).map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} data-testid={`filter-${k}`} style={{
-              minHeight: 38, padding: "0 14px", borderRadius: 999, whiteSpace: "nowrap", cursor: "pointer", fontSize: 13, fontWeight: 600,
-              border: `1px solid ${filter === k ? (k === "live" ? "#E5484D" : "var(--volt)") : C.seam}`,
-              background: filter === k ? tint(k === "live" ? "#E5484D" : "var(--volt)", 14) : "transparent", color: filter === k ? C.t1 : C.t2,
-            }}>{label}</button>
-          ))}
+        <div style={{ display: "grid", gap: 12 }}>
+          <label style={{ position: "relative", display: "block" }}>
+            <span style={{ position: "absolute", left: -9999 }}>Search</span>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ position: "absolute", left: 0, top: 15, color: C.t3 }}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input id="discover-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or specialty" data-testid="input-discover-search"
+              style={{ width: "100%", minHeight: 46, padding: "10px 0 10px 26px", border: "none", borderBottom: `1px solid ${C.seamB}`, background: "transparent", color: C.t1, fontSize: 15, fontFamily: "inherit", outline: "none" }} />
+          </label>
+          <div role="tablist" aria-label="Show" style={{ display: "inline-flex", alignSelf: "start", justifySelf: "start", padding: 4, gap: 2, borderRadius: 999, background: C.ink2, border: `1px solid ${C.seam}`, maxWidth: "100%", overflowX: "auto" }}>
+            {tabs.map(([k, label]) => {
+              const on = filter === k;
+              return (
+                <button key={k} role="tab" aria-selected={on} onClick={() => setFilter(k)} data-testid={`filter-${k}`} style={{
+                  minHeight: 36, padding: "0 16px", borderRadius: 999, border: "none", cursor: "pointer", whiteSpace: "nowrap",
+                  display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 600,
+                  background: on ? "var(--cta, var(--volt))" : "transparent", color: on ? "var(--on-cta, var(--on-volt))" : C.t2,
+                }}>{k === "live" && liveNow.length > 0 && <LiveDot size={6} />}{label}</button>
+              );
+            })}
+          </div>
         </div>
 
         {isLoading ? <Card>Loading…</Card> : error || !data ? (
-          <Empty title="Couldn't load" body={errText(error)} action={<Btn onClick={() => refetch()}>Try again</Btn>} />
+          <Empty title="Couldn't load the list" body={errText(error) || "Check your connection and try again."} action={<Btn onClick={() => refetch()}>Try again</Btn>} />
         ) : (
           <>
-            {liveNow.length > 0 && filter !== "coaches" && (
-              <div data-testid="row-live-now">
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}><LivePill label="LIVE NOW" /></div>
-                <div style={{ display: "flex", gap: 16, overflowX: "auto", paddingBottom: 8 }}>
-                  {liveNow.map((c) => (
-                    <div key={c.id} style={{ display: "grid", justifyItems: "center", gap: 10, width: 76, flexShrink: 0 }}>
-                      <LiveAvatar name={c.displayName} src={c.avatarUrl} size={68} live onClick={() => setPreview(c)} />
-                      <span style={{ fontSize: 12, color: C.t1, textAlign: "center", lineHeight: 1.2, maxWidth: 76, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.displayName.split(" ")[0]}</span>
-                    </div>
-                  ))}
-                </div>
+            {hero && <LiveHero c={hero} onOpen={() => setPreview(hero)} />}
+
+            {restLive.length > 0 && filter !== "coaches" && (
+              <div data-testid="row-live-now" style={{ display: "flex", gap: 18, overflowX: "auto", paddingBottom: 4 }}>
+                {restLive.map((c) => (
+                  <div key={c.id} style={{ display: "grid", justifyItems: "center", gap: 10, width: 74, flexShrink: 0 }}>
+                    <LiveAvatar name={c.displayName} src={photoFor(c.slug, c.avatarUrl)} size={68} live onClick={() => setPreview(c)} />
+                    <span style={{ fontSize: 12, color: C.t1, maxWidth: 74, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.displayName.split(" ")[0]}</span>
+                  </div>
+                ))}
               </div>
             )}
 
             {(filter === "all" || filter === "creators" || filter === "live") && (
-              <section style={{ display: "grid", gap: 10 }}>
-                {filter === "all" && <Kicker>Creators</Kicker>}
-                {(filter === "live" ? liveNow : creators).length === 0 ? (
-                  <Empty title={filter === "live" ? "No one is live right now" : "No creators yet"} body={filter === "live" ? "When a creator starts training, they show up here." : "Creator channels will appear here as they launch."} />
+              <section aria-label="Creators" style={{ display: "grid", gap: 14 }}>
+                {filter === "all" && creatorList.length > 0 && <h2 style={displayType(20)}>Creators</h2>}
+                {creatorList.length === 0 && !hero ? (
+                  <Empty title={filter === "live" ? "Nobody is live right now" : "No creators yet"} body={filter === "live" ? "Creators show up here the moment they start training." : "Creator channels appear here as they open."} />
                 ) : (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 10 }}>
-                    {(filter === "live" ? liveNow : creators).map((c) => <CreatorCard key={c.id} c={c} onOpen={() => setPreview(c)} />)}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(46%, 220px), 1fr))", gap: 12 }}>
+                    {creatorList.map((c) => <CreatorTile key={c.id} c={c} onOpen={() => setPreview(c)} />)}
                   </div>
                 )}
               </section>
             )}
 
             {(filter === "all" || filter === "coaches") && (
-              <section style={{ display: "grid", gap: 10 }}>
-                {filter === "all" && <Kicker>Coaches</Kicker>}
-                {coaches.length === 0 ? <Empty title="No coaches listed yet" body="Coaches who list themselves in the directory appear here." /> : (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 10 }}>
-                    {coaches.map((c) => <CoachCard key={c.coachUserId} c={c} onOpen={() => setPreview(c)} />)}
-                  </div>
-                )}
+              <section aria-label="Coaches" style={{ display: "grid", gap: 6 }}>
+                <h2 style={displayType(20)}>Coaches</h2>
+                <p style={{ ...serifLine(15), marginBottom: 6 }}>One-on-one programming, check-ins and form review.</p>
+                {coaches.length === 0 ? (
+                  <div style={{ borderTop: `1px solid ${C.seam}`, padding: "18px 0", color: C.t3, fontSize: 14 }}>No coaches have listed themselves yet.</div>
+                ) : coaches.map((c) => <CoachRow key={c.coachUserId} c={c} onOpen={() => setPreview(c)} />)}
               </section>
             )}
           </>
         )}
-      </Page>
+      </div>
       {preview && <Preview item={preview} signedIn={!!data?.signedIn} onClose={() => setPreview(null)} />}
     </div>
   );
 }
 
-function CreatorCard({ c, onOpen }: { c: CreatorItem; onOpen: () => void }) {
+const shade = "linear-gradient(180deg, rgba(7,7,10,0) 30%, rgba(7,7,10,.55) 62%, rgba(7,7,10,.96) 100%)";
+const photoStyle = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "saturate(.75) contrast(1.05)" } as const;
+const minutes = (iso: string) => Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+
+function LiveHero({ c, onOpen }: { c: CreatorItem; onOpen: () => void }) {
+  const what = c.liveNow?.title && c.liveNow.title !== "Training now" ? c.liveNow.title : "a session";
   return (
-    <button type="button" onClick={onOpen} data-testid={`card-creator-${c.slug}`} style={{ textAlign: "left", padding: 14, borderRadius: 16, cursor: "pointer", display: "flex", gap: 12, alignItems: "center",
-      border: `1px solid ${c.liveNow ? tint("#E5484D", 45) : C.seam}`, background: c.liveNow ? `linear-gradient(140deg, ${tint("#E5484D", 10)}, ${C.ink2} 60%)` : C.ink2 }}>
-      <LiveAvatar name={c.displayName} src={c.avatarUrl} size={56} live={!!c.liveNow} ring={c.accentHex ?? undefined} />
-      <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
-        <div style={{ fontWeight: 700, fontSize: 15.5, color: C.t1 }}>{c.displayName}</div>
-        <div style={{ fontSize: 12.5, color: C.t2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {c.liveNow ? (c.liveNow.title && c.liveNow.title !== "Training now" ? `Training now: ${c.liveNow.title}` : "Training now") : c.tagline || (c.lastSession ? `Last session ${timeAgo(c.lastSession.at)}` : "Train with me")}
-        </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
-          <Pill>{c.followers.toLocaleString()} {c.followers === 1 ? "member" : "members"}</Pill>
-          {c.following ? <Pill color="var(--emerald)">Member</Pill> : <Pill color={c.accentHex || "var(--volt)"}>{formatCents(c.priceCents)}/mo</Pill>}
-        </div>
-      </div>
+    <button type="button" onClick={onOpen} data-testid={`hero-live-${c.slug}`} aria-label={`${c.displayName} is live. Open`} style={{
+      position: "relative", display: "block", width: "100%", minHeight: 420, borderRadius: 26, overflow: "hidden", border: `1px solid ${tint(RED, 40)}`,
+      padding: 0, cursor: "pointer", textAlign: "left", background: C.ink2,
+    }}>
+      <img src={photoFor(c.slug, c.heroUrl || c.avatarUrl)} alt="" style={photoStyle} />
+      <span style={{ position: "absolute", inset: 0, background: shade }} />
+      <span style={{ position: "absolute", top: 16, left: 16, display: "inline-flex", alignItems: "center", gap: 7, padding: "6px 11px", borderRadius: 999, background: RED, color: "#fff", fontSize: 12, fontWeight: 800, letterSpacing: "0.06em" }}>
+        <LiveDot size={6} /> LIVE
+      </span>
+      <span style={{ position: "absolute", top: 18, right: 18, fontSize: 12.5, color: "rgba(243,241,236,.8)", fontVariantNumeric: "tabular-nums" }}>{c.liveNow ? `${minutes(c.liveNow.startedAt)} min in` : ""}</span>
+      <span style={{ position: "absolute", left: 20, right: 20, bottom: 20, display: "grid", gap: 12 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <LiveAvatar name={c.displayName} src={c.avatarUrl} size={52} live />
+          <span style={{ ...serifLine(16), color: "rgba(243,241,236,.86)" }}>training {what} now</span>
+        </span>
+        <span style={{ ...displayType(44), color: "#F3F1EC" }}>{c.displayName}</span>
+        <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 13, color: "rgba(243,241,236,.7)" }}>{c.following ? "You're a member" : `${formatCents(c.priceCents)} a month`}</span>
+          <span style={{ display: "inline-flex", alignItems: "center", minHeight: 44, padding: "0 20px", borderRadius: 14, background: "#F3F1EC", color: "#07070A", fontWeight: 700, fontSize: 14 }}>{c.following ? "Watch live" : "Preview"}</span>
+        </span>
+      </span>
     </button>
   );
 }
 
-function CoachCard({ c, onOpen }: { c: CoachItem; onOpen: () => void }) {
+function CreatorTile({ c, onOpen }: { c: CreatorItem; onOpen: () => void }) {
+  const live = !!c.liveNow;
   return (
-    <button type="button" onClick={onOpen} data-testid={`card-coach-${c.coachUserId}`} style={{ textAlign: "left", padding: 14, borderRadius: 16, cursor: "pointer", display: "flex", gap: 12, alignItems: "center", border: `1px solid ${C.seam}`, background: C.ink2 }}>
-      <LiveAvatar name={c.displayName} src={c.logoUrl} size={56} live={false} />
-      <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
-        <div style={{ fontWeight: 700, fontSize: 15.5, color: C.t1 }}>{c.displayName}</div>
-        <div style={{ fontSize: 12.5, color: C.t2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.tagline || c.specialties.slice(0, 3).join(" · ") || "Coach"}</div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
-          <Pill>Coach</Pill>
-          {c.coachingStyle && <Pill>{styleLabel[c.coachingStyle] ?? c.coachingStyle}</Pill>}
-          {c.sessionRateCents ? <Pill color="var(--volt)">from {formatCents(c.sessionRateCents)}</Pill> : null}
-        </div>
-      </div>
+    <button type="button" onClick={onOpen} data-testid={`card-creator-${c.slug}`} style={{
+      position: "relative", display: "block", aspectRatio: "3 / 4", borderRadius: 20, overflow: "hidden", padding: 0, cursor: "pointer", textAlign: "left",
+      border: `1px solid ${live ? tint(RED, 50) : C.seam}`, background: C.ink2,
+    }}>
+      <img src={photoFor(c.slug, c.heroUrl || c.avatarUrl)} alt="" style={photoStyle} />
+      <span style={{ position: "absolute", inset: 0, background: shade }} />
+      {live && <span style={{ position: "absolute", top: 10, left: 10, display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 8px", borderRadius: 999, background: RED, color: "#fff", fontSize: 10.5, fontWeight: 800, letterSpacing: "0.06em" }}><LiveDot size={5} />LIVE</span>}
+      {c.following && <span style={{ position: "absolute", top: 10, right: 10, padding: "4px 9px", borderRadius: 999, background: "rgba(7,7,10,.6)", border: "1px solid rgba(243,241,236,.2)", color: "#F3F1EC", fontSize: 11, fontWeight: 600 }}>Member</span>}
+      <span style={{ position: "absolute", left: 14, right: 14, bottom: 14, display: "grid", gap: 6 }}>
+        <span style={{ ...displayType(22), color: "#F3F1EC" }}>{c.displayName}</span>
+        <span style={{ fontSize: 12, color: "rgba(243,241,236,.7)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {live ? "Training now" : c.lastSession ? `Last trained ${timeAgo(c.lastSession.at)}` : c.tagline || "New channel"}
+        </span>
+        {!c.following && <span style={{ fontSize: 12, color: "var(--volt)", fontWeight: 600 }}>{formatCents(c.priceCents)} a month</span>}
+      </span>
+    </button>
+  );
+}
+
+function CoachRow({ c, onOpen }: { c: CoachItem; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} data-testid={`card-coach-${c.coachUserId}`} style={{
+      display: "grid", gridTemplateColumns: "auto 1fr auto", gap: 14, alignItems: "center", padding: "16px 0", background: "none", border: "none",
+      borderTop: `1px solid ${C.seam}`, cursor: "pointer", textAlign: "left", color: "inherit", width: "100%",
+    }}>
+      <LiveAvatar name={c.displayName} src={c.logoUrl} size={48} live={false} />
+      <span style={{ minWidth: 0, display: "grid", gap: 3 }}>
+        <span style={{ fontWeight: 700, fontSize: 16, color: C.t1 }}>{c.displayName}</span>
+        <span style={{ ...serifLine(14), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.specialties.slice(0, 3).join(", ") || c.tagline || "Strength coaching"}</span>
+        <span style={{ fontSize: 12, color: C.t3 }}>{[c.coachingStyle ? styleLabel[c.coachingStyle] ?? c.coachingStyle : null, c.location].filter(Boolean).join(", ")}</span>
+      </span>
+      <span style={{ fontSize: 13, color: C.t2, textAlign: "right", whiteSpace: "nowrap" }}>{c.sessionRateCents ? <>from<br /><b style={{ color: C.t1, fontSize: 15 }}>{formatCents(c.sessionRateCents)}</b></> : null}</span>
     </button>
   );
 }
@@ -170,55 +219,61 @@ function Preview({ item, signedIn, onClose }: { item: CreatorItem | CoachItem; s
   });
   const isCreator = item.kind === "creator";
   const c = item as CreatorItem, k = item as CoachItem;
+  const rows: [string, string][] = isCreator
+    ? [["Sessions", "Every workout they log, the same day, with weights scaled to your strength."], ["Live", "Train along in real time whenever they're training."], ["Meals", "Their meal plan, sized to your own calorie target."], ["Board", "Challenges and a daily board with everyone training."]]
+    : [["Style", k.coachingStyle ? styleLabel[k.coachingStyle] ?? k.coachingStyle : "Online"], ...(k.yearsExperience ? [["Experience", `${k.yearsExperience} years coaching`] as [string, string]] : []), ...(k.sessionRateCents ? [["Rate", `from ${formatCents(k.sessionRateCents)} a session`] as [string, string]] : [])];
   return (
     <div role="dialog" aria-modal="true" aria-label={`${item.displayName} preview`} style={{ position: "fixed", inset: 0, zIndex: 900, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.6)", backdropFilter: "blur(6px)" }} />
-      <div data-testid="sheet-preview" style={{ position: "relative", width: "min(560px, 100%)", maxHeight: "86dvh", overflowY: "auto", background: C.ink2, borderTop: `1px solid ${C.seam}`, borderRadius: "22px 22px 0 0", padding: "18px 18px calc(22px + env(safe-area-inset-bottom, 0px))", animation: "aithosSheet .35s cubic-bezier(.2,.8,.2,1)" }}>
-        <style>{`@keyframes aithosSheet{from{transform:translateY(40px);opacity:0}}`}</style>
-        <div style={{ width: 40, height: 4, borderRadius: 2, background: C.t5, margin: "0 auto 14px" }} />
-        <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-          <LiveAvatar name={item.displayName} src={isCreator ? c.avatarUrl : k.logoUrl} size={72} live={isCreator && !!c.liveNow} />
-          <div style={{ minWidth: 0 }}>
-            <Kicker>{isCreator ? "Creator" : "Coach"}</Kicker>
-            <div style={{ fontSize: 22, fontWeight: 800, color: C.t1, marginTop: 4, letterSpacing: "-0.01em" }}>{item.displayName}</div>
-            {isCreator && c.fanClubName && <div style={{ fontSize: 12.5, color: C.t3, marginTop: 2 }}>{c.followers.toLocaleString()} in {c.fanClubName}</div>}
-            {!isCreator && k.location && <div style={{ fontSize: 12.5, color: C.t3, marginTop: 2 }}>{k.location}</div>}
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.7)", backdropFilter: "blur(8px)" }} />
+      <div data-testid="sheet-preview" style={{ position: "relative", width: "min(560px, 100%)", maxHeight: "92dvh", overflowY: "auto", background: C.ink2, borderRadius: "26px 26px 0 0", animation: "aithosSheet .35s cubic-bezier(.2,.8,.2,1)" }}>
+        <style>{`@keyframes aithosSheet{from{transform:translateY(40px);opacity:0}} @media (prefers-reduced-motion: reduce){[data-testid=sheet-preview]{animation:none!important}}`}</style>
+        {isCreator && (
+          <div style={{ position: "relative", height: 230 }}>
+            <img src={photoFor(c.slug, c.heroUrl || c.avatarUrl)} alt="" style={photoStyle} />
+            <span style={{ position: "absolute", inset: 0, background: `linear-gradient(180deg, rgba(7,7,10,.2), ${C.ink2} 98%)` }} />
+            {c.liveNow && <span style={{ position: "absolute", top: 16, left: 16, display: "inline-flex", alignItems: "center", gap: 7, padding: "5px 10px", borderRadius: 999, background: RED, color: "#fff", fontSize: 11.5, fontWeight: 800, letterSpacing: "0.06em" }}><LiveDot size={6} />LIVE · {minutes(c.liveNow.startedAt)} min</span>}
+          </div>
+        )}
+        <button onClick={onClose} aria-label="Close" style={{ position: "absolute", top: 12, right: 12, width: 36, height: 36, borderRadius: "50%", border: "1px solid rgba(243,241,236,.2)", background: "rgba(7,7,10,.55)", color: "#F3F1EC", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>×</button>
+        <div style={{ padding: `${isCreator ? 0 : 26}px 22px calc(24px + env(safe-area-inset-bottom, 0px))`, marginTop: isCreator ? -40 : 0, position: "relative", display: "grid", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 14 }}>
+            <LiveAvatar name={item.displayName} src={isCreator ? c.avatarUrl : k.logoUrl} size={64} live={isCreator && !!c.liveNow} />
+            <div style={{ minWidth: 0, display: "grid", gap: 4 }}>
+              <h2 style={displayType(30)}>{item.displayName}</h2>
+              <span style={{ fontSize: 12.5, color: C.t3 }}>{isCreator ? `${c.followers.toLocaleString()} in ${c.fanClubName || "their crew"}` : k.location || "Coach"}</span>
+            </div>
+          </div>
+          {item.tagline && <p style={serifLine(17)}>{item.tagline}</p>}
+          <dl style={{ margin: 0, display: "grid" }}>
+            {rows.map(([label, text]) => (
+              <div key={label} style={{ display: "grid", gridTemplateColumns: "92px 1fr", gap: 14, padding: "12px 0", borderTop: `1px solid ${C.seam}` }}>
+                <dt style={{ fontSize: 12.5, fontWeight: 600, color: "var(--volt)" }}>{label}</dt>
+                <dd style={{ margin: 0, fontSize: 14.5, color: C.t1, lineHeight: 1.45 }}>{text}</dd>
+              </div>
+            ))}
+          </dl>
+          {!isCreator && k.specialties.length > 0 && <p style={{ margin: 0, fontSize: 13.5, color: C.t2 }}>{k.specialties.join(", ")}</p>}
+          <div style={{ display: "grid", gap: 8 }}>
+            {isCreator ? (
+              <>
+                {c.following ? (
+                  <Btn primary onClick={() => setLocation(`/with/${c.slug}`)} testId="button-preview-open">{c.liveNow ? "Watch live" : "Open channel"}</Btn>
+                ) : signedIn ? (
+                  <Btn primary onClick={() => join.mutate(c.slug)} disabled={join.isPending} testId="button-preview-join">{join.isPending ? "Opening…" : `Join for ${formatCents(c.priceCents)} a month`}</Btn>
+                ) : (
+                  <Btn primary onClick={() => signUpThen(`/with/${c.slug}?join=1`)} testId="button-preview-signup">Sign up and join, {formatCents(c.priceCents)} a month</Btn>
+                )}
+                {!c.following && <Btn onClick={() => setLocation(`/with/${c.slug}`)}>See their channel</Btn>}
+              </>
+            ) : (
+              <>
+                {k.slug && <Btn primary onClick={() => (window.location.href = `/c/${k.slug}`)} testId="button-preview-coach">View coach</Btn>}
+                {signedIn ? <Btn onClick={() => setLocation("/coaches")}>Request coaching</Btn> : <Btn onClick={() => signUpThen("/coaches")}>Sign up to request coaching</Btn>}
+              </>
+            )}
+            {isCreator && !c.following && <p style={{ margin: "2px 0 0", fontSize: 12, color: C.t3, textAlign: "center" }}>Added to your plan. Cancel anytime.</p>}
           </div>
         </div>
-        {item.tagline && <p style={{ fontSize: 14.5, color: C.t2, lineHeight: 1.55, margin: "14px 0 0" }}>{item.tagline}</p>}
-
-        {isCreator ? (
-          <>
-            {c.liveNow && <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8 }}><LivePill /><span style={{ fontSize: 13.5, color: C.t1 }}>{c.liveNow.title} · started {timeAgo(c.liveNow.startedAt)}</span></div>}
-            <ul style={{ margin: "14px 0 0", paddingLeft: 18, color: C.t2, fontSize: 13.5, lineHeight: 1.7 }}>
-              <li>Every session they log, the same day, scaled to you</li>
-              <li>Train along live when they're training</li>
-              <li>Their meals sized to your target, challenges, daily board</li>
-            </ul>
-            <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
-              {c.following ? (
-                <Btn primary onClick={() => setLocation(`/with/${c.slug}`)} testId="button-preview-open">{c.liveNow ? "Watch live" : "Open channel"}</Btn>
-              ) : signedIn ? (
-                <Btn primary onClick={() => join.mutate(c.slug)} disabled={join.isPending} testId="button-preview-join">{join.isPending ? "Opening…" : `Join for ${formatCents(c.priceCents)}/month`}</Btn>
-              ) : (
-                <Btn primary onClick={() => signUpThen(`/with/${c.slug}?join=1`)} testId="button-preview-signup">Sign up to join · {formatCents(c.priceCents)}/month</Btn>
-              )}
-              <Btn onClick={() => setLocation(`/with/${c.slug}`)}>Preview channel</Btn>
-            </div>
-          </>
-        ) : (
-          <>
-            {k.specialties.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 12 }}>{k.specialties.map((s) => <Pill key={s}>{s}</Pill>)}</div>}
-            <div style={{ fontSize: 13, color: C.t3, marginTop: 10 }}>
-              {[k.coachingStyle ? styleLabel[k.coachingStyle] ?? k.coachingStyle : null, k.yearsExperience ? `${k.yearsExperience} years coaching` : null, k.sessionRateCents ? `from ${formatCents(k.sessionRateCents)} a session` : null].filter(Boolean).join(" · ")}
-            </div>
-            <div style={{ display: "grid", gap: 8, marginTop: 16 }}>
-              {k.slug && <Btn primary onClick={() => (window.location.href = `/c/${k.slug}`)} testId="button-preview-coach">View coach</Btn>}
-              {signedIn ? <Btn onClick={() => setLocation("/coaches")}>Request coaching</Btn> : <Btn onClick={() => signUpThen("/coaches")}>Sign up to request coaching</Btn>}
-            </div>
-          </>
-        )}
-        <button onClick={onClose} style={{ marginTop: 12, width: "100%", background: "none", border: "none", color: C.t3, fontSize: 13, padding: 10, cursor: "pointer" }}>Close</button>
       </div>
     </div>
   );

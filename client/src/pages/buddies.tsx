@@ -70,7 +70,7 @@ export default function BuddiesPage() {
       <Card accent="var(--volt)" testId="card-my-week">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <Kicker>Your week</Kicker>
-          <span style={{ fontSize: 12, color: C.t3 }}>{data.me.week.sessions} of {data.me.week.planned} sessions · {data.me.week.prs} PR{data.me.week.prs === 1 ? "" : "s"}</span>
+          <span style={{ fontSize: 12, color: C.t3 }}>{data.me.week.sessions >= data.me.week.planned ? `${data.me.week.sessions} sessions, plan done` : `${data.me.week.sessions} of ${data.me.week.planned} sessions`}{data.me.week.prs ? `, ${data.me.week.prs} PR${data.me.week.prs === 1 ? "" : "s"}` : ""}</span>
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 12, marginTop: 10 }}>
           <span style={{ fontSize: 44, fontWeight: 800, lineHeight: 0.9, letterSpacing: "-0.03em", color: C.t1 }} data-testid="text-my-score">{data.me.week.score}</span>

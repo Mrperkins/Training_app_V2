@@ -7,7 +7,7 @@
 
 import { brandAccents, isHexColor } from "@shared/white-label";
 
-export type SkinId = "volt" | "atlas" | "ember" | "clinic";
+export type SkinId = "volt" | "signature" | "atlas" | "ember" | "clinic";
 export type SkinMode = "light" | "dark";
 
 interface DirectionPalette {
@@ -43,6 +43,44 @@ export interface SkinDef {
 }
 
 // ─── Direction palettes (verbatim from the handoff token functions) ────────
+
+// The approved premium direction (Noir home + Atelier workout prototype):
+// obsidian, champagne gold, bone. The default for every athlete.
+const SIGNATURE: SkinDef = {
+  id: "signature",
+  label: "Signature",
+  description: "Obsidian, champagne gold and bone. The Aithōs look.",
+  defaultMode: "dark",
+  mode: "dark",
+  preview: { bg: "#07070A", accent: "#CDB27C", surface: "#0E0E12" },
+  fonts: {
+    display: "'Hanken Grotesk', -apple-system, system-ui, sans-serif",
+    displayStyle: "normal",
+    displayWeight: 800,
+    body: "'Hanken Grotesk', -apple-system, system-ui, sans-serif",
+    data: "'IBM Plex Mono', ui-monospace, monospace",
+  },
+  palette: {
+    dark: {
+      bg: "#07070A", surface: "#0E0E12", surface2: "#16161B",
+      line: "rgba(243,241,236,0.085)",
+      t1: "#F3F1EC", t2: "#A6A3AB", t3: "#6E6B74",
+      accent: "#CDB27C", accent2: "#E2CDA0",
+      pos: "#8BD3A4", warn: "#D8AE66", alert: "#DB7A6E",
+      info: "#8FB0D2", premium: "#CDB27C",
+      chip: "rgba(243,241,236,0.06)",
+    },
+    light: {
+      bg: "#F3F1EC", surface: "#FBFAF7", surface2: "#ECE9E2",
+      line: "rgba(7,7,10,0.09)",
+      t1: "#07070A", t2: "#55525B", t3: "#85818B",
+      accent: "#8C6F38", accent2: "#B0915A",
+      pos: "#3D8A5C", warn: "#A87A2E", alert: "#B5493D",
+      info: "#3F6890", premium: "#8C6F38",
+      chip: "rgba(7,7,10,0.05)",
+    },
+  },
+};
 
 const ATLAS: SkinDef = {
   id: "atlas",
@@ -152,14 +190,15 @@ const CLINIC: SkinDef = {
   },
 };
 
-export const SKINS: SkinDef[] = [ATLAS, EMBER, CLINIC];
+export const SKINS: SkinDef[] = [SIGNATURE, ATLAS, EMBER, CLINIC];
 
 export const SKIN_MAP: Record<SkinId, SkinDef> = {
+  signature: SIGNATURE,
   atlas: ATLAS,
   ember: EMBER,
   clinic: CLINIC,
-  // Legacy id from the pre-redesign skin system — aliases to Atlas.
-  volt: ATLAS,
+  // Legacy id from the pre-redesign skin system.
+  volt: SIGNATURE,
 };
 
 // ─── CSS var generation ─────────────────────────────────────────────────────
@@ -251,6 +290,12 @@ export function buildSkinVars(def: SkinDef, skinMode: SkinMode): Record<string, 
     "--font-display-weight": String(f.displayWeight),
     "--font-sans": f.body,
     "--font-data": f.data,
+    "--font-mono": f.data,
+    "--font-serif": "'Bodoni Moda', 'Didot', Georgia, serif",
+    // Primary call to action: bone on obsidian for Signature, the accent elsewhere.
+    "--cta": def.id === "signature" ? p.t1 : p.accent,
+    "--on-cta": def.id === "signature" ? p.bg : onAccent,
+    "--display-case": def.id === "signature" ? "uppercase" : "none",
 
     // shadcn HSL triples
     "--background": hexToHslTriple(p.bg),
@@ -297,6 +342,6 @@ function mix1(hexA: string, pct: number, hexB: string): string {
 
 /** Resolve a stored preference id (may be legacy "volt") to a real direction. */
 export function resolveSkinId(id: string | null | undefined): Exclude<SkinId, "volt"> {
-  const def = SKIN_MAP[(id as SkinId) ?? "atlas"] ?? ATLAS;
+  const def = SKIN_MAP[(id as SkinId) ?? "signature"] ?? SIGNATURE;
   return def.id;
 }

@@ -59,7 +59,7 @@ export function LiveAvatar({ name, src, size = 56, live, onClick, ring }: { name
   const inner = size - (live ? 8 : 2);
   const face = src
     ? <img src={src} alt="" style={{ width: inner, height: inner, borderRadius: "50%", objectFit: "cover", display: "block" }} />
-    : <div style={{ width: inner, height: inner, borderRadius: "50%", background: C.ink4, display: "grid", placeItems: "center", fontSize: inner * 0.34, fontWeight: 700, color: C.t2 }}>{initials || "?"}</div>;
+    : <div style={{ width: inner, height: inner, borderRadius: "50%", background: `radial-gradient(circle at 30% 25%, ${C.ink4}, ${C.ink2})`, boxShadow: `inset 0 0 0 1px ${tint("var(--volt)", 45)}`, display: "grid", placeItems: "center", fontFamily: "var(--font-serif, inherit)", fontSize: inner * 0.38, fontWeight: 500, color: "var(--volt)", letterSpacing: "0.02em" }}>{initials || "?"}</div>;
   const body = (
     <span style={{ position: "relative", width: size, height: size, display: "inline-grid", placeItems: "center", flexShrink: 0 }}>
       {live && <span className="aithos-live-ring" aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: "50%", background: `conic-gradient(${LIVE_RED}, #FF7A59, ${LIVE_RED})` }} />}
@@ -99,6 +99,7 @@ export function LivePill({ label = "LIVE" }: { label?: string }) {
 function elapsed(since: string | Date): string {
   const s = Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000));
   const m = Math.floor(s / 60);
+  if (m < 1) return "Just started";
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
 }
 function useTick(ms: number) {
@@ -174,7 +175,7 @@ export function ChannelLiveCard({ slug, name }: { slug: string; name: string }) 
         <LivePill label="LIVE NOW" />
         <span style={{ fontSize: 12, color: C.t3 }}>{elapsed(data.startedAt)}{data.trainingAlong ? ` · ${data.trainingAlong} training along` : ""}</span>
       </div>
-      <div style={{ fontSize: 22, fontWeight: 800, color: C.t1, marginTop: 10, letterSpacing: "-0.01em" }}>{first} is training: {data.title}</div>
+      <div style={{ fontSize: 22, fontWeight: 800, color: C.t1, marginTop: 10, letterSpacing: "-0.01em" }}>{data.title && data.title !== "Training now" ? `${first} is training ${data.title}` : `${first} is training now`}</div>
       {data.locked ? (
         <div style={{ fontSize: 13.5, color: C.t2, marginTop: 6 }}>Join the channel to watch every set and train along.</div>
       ) : (

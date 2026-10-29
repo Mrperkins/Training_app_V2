@@ -121,7 +121,7 @@ export async function buildTenantConfig(app: CoachApp, source: WL.TenantConfig["
     logoUrl: app.logoUrl ?? profile?.logoUrl ?? null,
     iconUrl: app.iconUrl ?? null,
     brandColorHex: WL.isHexColor(app.brandColorHex) ? app.brandColorHex : null,
-    skin: (["atlas", "ember", "clinic"] as const).find((s) => s === app.skin) ?? null,
+    skin: (["signature", "atlas", "ember", "clinic"] as const).find((s) => s === app.skin) ?? null,
     features: WL.normalizeFeatures(app.features),
     poweredBy: !(app.hidePoweredBy && WL.canRemoveCredit(profile?.billingTier)),
     supportEmail: app.supportEmail ?? null,
@@ -478,7 +478,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
         }
       }
       if (b.brandColorHex !== undefined) patch.brandColorHex = b.brandColorHex ? String(b.brandColorHex).toUpperCase() : null;
-      if (b.skin !== undefined) patch.skin = ["atlas", "ember", "clinic"].includes(b.skin) ? b.skin : null;
+      if (b.skin !== undefined) patch.skin = ["signature", "atlas", "ember", "clinic"].includes(b.skin) ? b.skin : null;
       if (b.features !== undefined) patch.features = WL.normalizeFeatures(b.features);
       if (b.supportEmail !== undefined) patch.supportEmail = str(b.supportEmail, 120) ?? null;
       if (b.hidePoweredBy !== undefined) patch.hidePoweredBy = !!b.hidePoweredBy;

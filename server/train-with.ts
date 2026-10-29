@@ -450,7 +450,7 @@ async function ensureMirror(c: Creator, live: typeof creatorLiveSessions.$inferS
   if (live.programWorkoutId) return live;
   const programId = await ensureDropsProgram(c);
   const count = rows(await db.execute(sql`SELECT COUNT(*)::int AS n FROM program_workouts WHERE program_id = ${programId}`))[0];
-  const pw = await storage.createProgramWorkout({ programId, weekNumber: 1, dayNumber: Number(count?.n ?? 0) + 1, dayLabel: `Live: ${live.title ?? "Training now"}` } as any);
+  const pw = await storage.createProgramWorkout({ programId, weekNumber: 1, dayNumber: Number(count?.n ?? 0) + 1, dayLabel: live.title && live.title !== "Training now" ? live.title : "Freeform session" } as any);
   const [updated] = await db.update(creatorLiveSessions).set({ programWorkoutId: pw.id, programId, mirror: true }).where(eq(creatorLiveSessions.id, live.id)).returning();
   await syncMirror(updated);
   return updated;

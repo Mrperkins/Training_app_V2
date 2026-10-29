@@ -13,6 +13,7 @@ import { formatCents } from "@shared/train-with";
 import { Page, Kicker, Title, Card, Btn, Pill, Avatar, Bar, Toggle, Empty, timeAgo } from "@/components/community-ui";
 import { ChannelLiveCard, LivePill, LiveAvatar, useLiveStream } from "@/components/live-control";
 import { signUpThen } from "@/pages/discover";
+import { photoFor, displayType, serifLine } from "@/components/community-ui";
 import { useEffect } from "react";
 
 interface ChannelCard {
@@ -130,25 +131,12 @@ export function TrainWithChannel() {
 
   return (
     <div data-testid="page-train-with-channel">
-      <div style={{ position: "relative", minHeight: 260, display: "flex", alignItems: "flex-end",
-        background: c.heroUrl ? `linear-gradient(180deg, rgba(0,0,0,.25), ${C.ink} 96%), url(${c.heroUrl}) center 30%/cover` : `radial-gradient(120% 90% at 20% 0%, ${tint(accent, 40)}, ${C.ink} 70%)` }}>
-        <div style={{ maxWidth: 640, width: "100%", margin: "0 auto", padding: "60px 16px 18px", display: "grid", gap: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <LiveAvatar name={c.displayName} src={c.avatarUrl} size={64} live={data.liveNow} ring={accent}
-              onClick={data.liveNow ? () => document.querySelector("[data-testid=card-channel-live]")?.scrollIntoView({ behavior: "smooth" }) : undefined} />
-            <div>
-              <Kicker color={C.t2}>Train with</Kicker>
-              <h1 style={{ margin: "4px 0 0", fontFamily: "var(--font-display, var(--font-sans))", fontSize: 30, fontWeight: 800, letterSpacing: "-0.02em", color: C.t1, lineHeight: 1 }}>{c.displayName}</h1>
-            </div>
-          </div>
-          {c.tagline && <p style={{ margin: 0, color: C.t2, fontSize: 14.5, lineHeight: 1.5, maxWidth: 520 }}>{c.tagline}</p>}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <Pill color={accent}>{data.followers.toLocaleString()} in {club}</Pill>
-            {data.today && <Pill color={C.emerald}>{(data.today.trainedCount ?? 0).toLocaleString()} trained today</Pill>}
-            {c.status !== "live" && <Pill color={C.amber}>Preview: channel isn't live</Pill>}
-          </div>
-        </div>
-      </div>
+      <ChannelHero c={c} live={!!data.liveNow} liveTitle={(data.liveNow as any)?.title} followers={data.followers} club={club}
+        onLive={data.liveNow ? () => document.querySelector("[data-testid=card-channel-live]")?.scrollIntoView({ behavior: "smooth" }) : undefined}
+        extra={<>
+          {data.today && (data.today.trainedCount ?? 0) > 0 && <span>{(data.today.trainedCount ?? 0).toLocaleString()} trained today</span>}
+          {c.status !== "live" && <span style={{ color: C.amber }}>Preview, not open yet</span>}
+        </>} />
 
       <Page>
         {data.liveNow && <ChannelLiveCard slug={slug} name={c.displayName} />}
@@ -171,11 +159,11 @@ export function TrainWithChannel() {
         )}
 
         {(data.access || data.isOwner) && (
-          <div role="tablist" style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 2 }}>
+          <div role="tablist" style={{ display: "flex", gap: 2, padding: 4, borderRadius: 999, background: C.ink2, border: `1px solid ${C.seam}`, overflowX: "auto" }}>
             {(["today", "sessions", ...(data.hasMealPlan ? ["nutrition"] : []), "challenges"] as Tab[]).map((t) => (
               <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} data-testid={`tab-${t}`} style={{
-                minHeight: 38, padding: "0 14px", borderRadius: 999, border: `1px solid ${tab === t ? accent : C.seam}`,
-                background: tab === t ? tint(accent, 16) : "transparent", color: tab === t ? C.t1 : C.t2, fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
+                flex: 1, minHeight: 36, padding: "0 14px", borderRadius: 999, border: "none",
+                background: tab === t ? "var(--cta, var(--volt))" : "transparent", color: tab === t ? "var(--on-cta, var(--on-volt))" : C.t2, fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
               }}>{t === "today" ? "Today" : t === "sessions" ? "Sessions" : t === "nutrition" ? "Meals" : "Challenges"}</button>
             ))}
           </div>
@@ -394,15 +382,16 @@ export function TrainWithTodayCard() {
     <div style={{ display: "grid", gap: 8 }} data-testid="card-train-with-today">
       {data.map((f) => (
         <Link key={f.slug} href={`/with/${f.slug}`} style={{ textDecoration: "none" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, padding: 14, borderRadius: 16, border: `1px solid ${tint(f.accentHex || "var(--volt)", 35)}`, background: `linear-gradient(140deg, ${tint(f.accentHex || "var(--volt)", 12)}, ${C.ink2} 60%)`, cursor: "pointer" }}>
-            <LiveAvatar name={f.displayName} src={f.avatarUrl} size={46} live={!!f.liveNow} ring={f.accentHex || undefined} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}><Kicker>Train with {f.displayName}</Kicker></div>
-              <div style={{ fontSize: 14.5, fontWeight: 600, color: C.t1, marginTop: 3 }}>
-                {f.liveNow ? `Training now: ${f.liveNow.title}` : f.todayDrop ? (f.doneToday ? `Done: ${f.todayDrop.title}` : `New today: ${f.todayDrop.title}`) : "No session posted today"}
+          <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 14, padding: "16px 16px 16px 16px", borderRadius: 20, overflow: "hidden", border: `1px solid ${f.liveNow ? "rgba(229,72,77,.5)" : C.seam}`, background: C.ink2, cursor: "pointer" }}>
+            <img src={photoFor(f.slug)} alt="" style={{ position: "absolute", inset: "0 0 0 40%", width: "60%", height: "100%", objectFit: "cover", opacity: 0.35, filter: "saturate(.6)", maskImage: "linear-gradient(90deg, transparent, #000 70%)", WebkitMaskImage: "linear-gradient(90deg, transparent, #000 70%)" }} />
+            <span style={{ position: "relative" }}><LiveAvatar name={f.displayName} src={f.avatarUrl} size={50} live={!!f.liveNow} /></span>
+            <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, color: C.t2 }}>Train with {f.displayName}</div>
+              <div style={{ fontSize: 15.5, fontWeight: 700, color: C.t1, marginTop: 3 }}>
+                {f.liveNow ? "Training now. Join in" : f.todayDrop ? (f.doneToday ? `Done: ${f.todayDrop.title}` : `New today: ${f.todayDrop.title}`) : "No session posted today"}
               </div>
             </div>
-            <span aria-hidden="true" style={{ color: C.t3, fontSize: 18 }}>›</span>
+            <span aria-hidden="true" style={{ position: "relative", color: C.t2, fontSize: 20 }}>›</span>
           </div>
         </Link>
       ))}
@@ -428,51 +417,64 @@ export function PublicChannel() {
   const join = () => signUpThen(`/with/${slug}?join=1`);
   return (
     <div data-testid="page-public-channel" style={{ minHeight: "100dvh", background: C.ink }}>
-      <div style={{ position: "relative", minHeight: 300, display: "flex", alignItems: "flex-end",
-        background: c.heroUrl ? `linear-gradient(180deg, rgba(0,0,0,.2), ${C.ink} 96%), url(${c.heroUrl}) center 30%/cover` : `radial-gradient(120% 90% at 20% 0%, ${tint(accent, 40)}, ${C.ink} 70%)` }}>
-        <div style={{ maxWidth: 640, width: "100%", margin: "0 auto", padding: "56px 16px 18px", display: "grid", gap: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <LiveAvatar name={c.displayName} src={c.avatarUrl} size={72} live={!!data.liveNow} ring={accent} />
-            <div>
-              <Kicker color={C.t2}>Train with</Kicker>
-              <h1 style={{ margin: "4px 0 0", fontFamily: "var(--font-display, var(--font-sans))", fontSize: 32, fontWeight: 800, letterSpacing: "-0.02em", color: C.t1, lineHeight: 1 }}>{c.displayName}</h1>
-            </div>
-          </div>
-          {c.tagline && <p style={{ margin: 0, color: C.t2, fontSize: 15, lineHeight: 1.5 }}>{c.tagline}</p>}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {data.liveNow && <LivePill label={`LIVE · ${data.liveNow.title}`} />}
-            <Pill color={accent}>{Number(data.followers).toLocaleString()} in {club}</Pill>
-          </div>
-        </div>
-      </div>
+      <ChannelHero c={c} live={!!data.liveNow} liveTitle={data.liveNow?.title} followers={Number(data.followers)} club={club} tall />
       <Page>
-        <Card accent={accent}>
-          <div style={{ fontSize: 18, fontWeight: 700, color: C.t1 }}>{data.liveNow ? `${c.displayName.split(" ")[0]} is training right now` : `Join ${club}`}</div>
-          <ul style={{ margin: "10px 0 0", paddingLeft: 18, color: C.t2, fontSize: 14, lineHeight: 1.7 }}>
-            <li>Every session they log, the same day, scaled to your strength</li>
-            <li>Train along live when they're training</li>
-            {data.hasMealPlan && <li>Their meals, sized to your calorie target</li>}
-            <li>Challenges and a daily board with everyone training</li>
-          </ul>
-          <Btn primary onClick={join} style={{ width: "100%", marginTop: 14 }} testId="button-public-join">
-            {data.paid ? `Sign up and join · ${formatCents(c.priceCents)}/month` : "Sign up and join free"}
-          </Btn>
-          <div style={{ fontSize: 12, color: C.t3, marginTop: 8, textAlign: "center" }}>Already have an account? <a href="/login-choice" onClick={(e) => { e.preventDefault(); join(); }} style={{ color: C.t2 }}>Sign in</a></div>
-        </Card>
-        {data.drops?.length > 0 && (
-          <Card>
-            <Kicker>Recent sessions</Kicker>
-            {data.drops.map((d: any) => (
-              <div key={d.id} style={{ padding: "11px 0", borderTop: `1px solid ${C.seam}`, marginTop: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span style={{ fontWeight: 600, color: C.t1 }}>{d.title}</span><span style={{ fontSize: 12, color: C.t3 }}>{timeAgo(d.publishedAt)}</span></div>
-                <div style={{ fontSize: 12.5, color: C.t2, marginTop: 4 }}>{d.exerciseNames.join(" · ")}{d.exerciseCount > 3 ? ` + ${d.exerciseCount - 3} more` : ""}</div>
+        <section style={{ display: "grid", gap: 14 }}>
+          <h2 style={displayType(26)}>{data.liveNow ? `${c.displayName.split(" ")[0]} is training right now` : `Join ${club}`}</h2>
+          <dl style={{ margin: 0, display: "grid" }}>
+            {([["Sessions", "Every workout they log, the same day, with weights scaled to your strength."], ["Live", "Train along in real time whenever they're training."], ...(data.hasMealPlan ? [["Meals", "Their meal plan, sized to your own calorie target."]] : []), ["Board", "Challenges and a daily board with everyone training."]] as [string, string][]).map(([k, v]) => (
+              <div key={k} style={{ display: "grid", gridTemplateColumns: "92px 1fr", gap: 14, padding: "12px 0", borderTop: `1px solid ${C.seam}` }}>
+                <dt style={{ fontSize: 12.5, fontWeight: 600, color: "var(--volt)" }}>{k}</dt>
+                <dd style={{ margin: 0, fontSize: 14.5, color: C.t1, lineHeight: 1.45 }}>{v}</dd>
               </div>
             ))}
-          </Card>
+          </dl>
+          <Btn primary onClick={join} style={{ width: "100%" }} testId="button-public-join">
+            {data.paid ? `Sign up and join, ${formatCents(c.priceCents)} a month` : "Sign up and join"}
+          </Btn>
+          <div style={{ fontSize: 13, color: C.t3, textAlign: "center" }}>Already have an account? <a href="/login-choice" onClick={(e) => { e.preventDefault(); join(); }} style={{ color: C.t1 }}>Sign in</a></div>
+        </section>
+        {data.drops?.length > 0 && (
+          <section style={{ display: "grid", marginTop: 8 }}>
+            <h2 style={{ ...displayType(20), marginBottom: 10 }}>Recent sessions</h2>
+            {data.drops.map((d: any) => (
+              <div key={d.id} style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, padding: "14px 0", borderTop: `1px solid ${C.seam}` }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 15.5, color: C.t1 }}>{d.title}</div>
+                  <div style={{ ...serifLine(14), marginTop: 3 }}>{d.exerciseNames.join(", ")}{d.exerciseCount > 3 ? ` and ${d.exerciseCount - 3} more` : ""}</div>
+                </div>
+                <span style={{ fontSize: 12.5, color: C.t3, whiteSpace: "nowrap" }}>{timeAgo(d.publishedAt)}</span>
+              </div>
+            ))}
+          </section>
         )}
         {c.bio && <Card><Kicker>About</Kicker><p style={{ margin: "8px 0 0", fontSize: 14, color: C.t2, lineHeight: 1.6, whiteSpace: "pre-line" }}>{c.bio}</p></Card>}
-        <Btn onClick={() => (window.location.href = "/discover")}>Browse all creators and coaches</Btn>
+        <Btn onClick={() => (window.location.href = "/discover")}>See everyone on Aithōs</Btn>
       </Page>
+    </div>
+  );
+}
+
+/** Full-bleed photo header shared by the member and public channel pages. */
+function ChannelHero({ c, live, liveTitle, followers, club, onLive, extra, tall }: {
+  c: ChannelCard; live: boolean; liveTitle?: string; followers: number; club: string; onLive?: () => void; extra?: React.ReactNode; tall?: boolean;
+}) {
+  return (
+    <div style={{ position: "relative", minHeight: tall ? 440 : 380, display: "flex", alignItems: "flex-end", overflow: "hidden", background: C.ink }}>
+      <img src={photoFor(c.slug, c.heroUrl)} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 30%", filter: "saturate(.7) contrast(1.05)" }} />
+      <span style={{ position: "absolute", inset: 0, background: `linear-gradient(180deg, rgba(7,7,10,.15) 0%, rgba(7,7,10,.35) 45%, ${C.ink} 98%)` }} />
+      <div style={{ position: "relative", maxWidth: 640, width: "100%", margin: "0 auto", padding: "80px 16px 22px", display: "grid", gap: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <LiveAvatar name={c.displayName} src={c.avatarUrl} size={58} live={live} onClick={onLive} />
+          <span style={{ ...serifLine(16), color: "rgba(243,241,236,.85)" }}>{live ? (liveTitle && liveTitle !== "Training now" ? `training ${liveTitle} now` : "training right now") : "train with"}</span>
+        </div>
+        <h1 style={{ ...displayType(50), color: "#F3F1EC" }}>{c.displayName}</h1>
+        {c.tagline && <p style={{ margin: 0, color: "rgba(243,241,236,.8)", fontSize: 15, lineHeight: 1.5, maxWidth: 520 }}>{c.tagline}</p>}
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, color: "rgba(243,241,236,.65)" }}>
+          <span><b style={{ color: "#F3F1EC" }}>{followers.toLocaleString()}</b> in {club}</span>
+          {extra}
+        </div>
+      </div>
     </div>
   );
 }
