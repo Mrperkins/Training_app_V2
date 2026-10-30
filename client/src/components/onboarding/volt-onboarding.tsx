@@ -778,7 +778,7 @@ const DEFAULTS: FormState = {
   motivation: "",
   coachStyle: "",
   recoveryTools: [],
-  skinPreference: "volt" as SkinId,
+  skinPreference: "signature" as SkinId,
 };
 
 function fromExisting(p: VoltOnboardingProfile | null): FormState {
