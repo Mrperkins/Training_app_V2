@@ -4,6 +4,8 @@
  * Master Express route registry — every HTTP endpoint in the app is mounted here. Heavy use of inline Zod schemas + the `storage` interface to keep individual handlers thin.
  */
 
+import { logPlanChange, getPlanChanges } from "./plan-change-log";
+import { consecutiveLowEaDays, isSustainedLowEa } from "@shared/coach-safety";
 import { dayKeyFor, rememberTimeZone } from "./local-day";
 import type { Express, Request } from "express";
 import express from "express";
@@ -4569,6 +4571,11 @@ export async function registerRoutes(
           });
         }
       }
+      void logPlanChange({
+        userId, domain: "training", rule: mode,
+        change: `${exercise.name}: set 4 at ${set4.proposedWeightLb} lb (${set4.deltaLb >= 0 ? "+" : ""}${set4.deltaLb} lb)`,
+        trigger: { exercise: exercise.name, anchorReps, currentWeightLb, upperBody: isUpper, bucket: set4.bucket, table: "Mann APRE chart (Training & Conditioning 2017)", suggestionId: suggestion?.id ?? null },
+      });
       res.json({ set4, suggestionId: suggestion?.id ?? null });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -4642,6 +4649,11 @@ export async function registerRoutes(
           });
         }
       }
+      void logPlanChange({
+        userId, domain: "training", rule: mode,
+        change: `${exercise.name}: next session at ${nextWeek.proposedWeightLb} lb (${nextWeek.deltaLb >= 0 ? "+" : ""}${nextWeek.deltaLb} lb)`,
+        trigger: { exercise: exercise.name, set4Reps, currentWeightLb, upperBody: isUpper, bucket: nextWeek.bucket, table: "Mann APRE chart (Training & Conditioning 2017)", suggestionId: suggestion?.id ?? null },
+      });
       res.json({ nextWeek, suggestionId: suggestion?.id ?? null });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -9422,6 +9434,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
         recommendedDeficitMaxKcal: number;
         recalibrationIntervalDays: number;
         weeklyTrainingMix: { resistanceSessions: number; cardioSessions: number; rationale: string };
+        deficitPaused?: { lowEaDays: number; reason: string };
+        tdeeSource: "adaptive" | "formula";
+        adaptive: import("@shared/adaptive-tdee").AdaptiveTdeeResult | null;
+        adaptiveNote: string | null;
       } | null = null;
       if (isFatLoss && haveBasics) {
         const ACTIVITY_LEVELS = [
@@ -9437,7 +9453,31 @@ Use evidence-based exercise selection. Include compound movements first, then is
           ? (rawActivity as ActivityLevel)
           : "moderately_active";
         const deficitKcal = profile.fatLossDeficitKcal ?? 750;
+        // Adaptive expenditure from the weight trend + food log, when there's
+        // enough data; otherwise the formula estimate stands.
+        let adaptive: import("@shared/adaptive-tdee").AdaptiveTdeeOutcome | null = null;
+        try {
+          const { adaptiveTdee } = await import("@shared/adaptive-tdee");
+          const sinceKey = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10);
+          const [bios, foods] = await Promise.all([
+            storage.getBiometricsForUser(userId, sinceKey),
+            storage.getAllNutritionLogs(userId),
+          ]);
+          adaptive = adaptiveTdee({
+            weighIns: bios.filter((b: any) => b.weightLb).map((b: any) => ({ date: b.recordedDate, weightLb: b.weightLb })),
+            intake: foods.filter((f: any) => f.logDate && f.logDate >= sinceKey).map((f: any) => ({ date: f.logDate, kcal: f.calories || 0 })),
+            today: dayKeyFor(req),
+          });
+        } catch (e) { console.warn("[nutrition/targets] adaptive TDEE failed", e); }
+        if (adaptive?.ok) {
+          void logPlanChange({
+            userId, domain: "nutrition", rule: "adaptive_tdee", dedupeHours: 24 * 7,
+            change: `Expenditure set to ${adaptive.result.tdee} kcal/day from food log and weight trend`,
+            trigger: { ...adaptive.result, formula: "TDEE = avg intake - (weigh-in slope lb/day x 3500)" },
+          });
+        }
         const fatLossResult = computeFatLossTarget({
+          adaptiveTdeeKcal: adaptive?.ok ? adaptive.result.tdee : null,
           weightLb: profile.currentWeightLb!,
           heightInches: profile.heightInches!,
           age: profile.age!,
@@ -9451,6 +9491,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
           bmr: fatLossResult.bmr,
           tdee: fatLossResult.tdee,
           bmrSource: fatLossResult.bmrSource,
+          tdeeSource: fatLossResult.tdeeSource,
+          adaptive: adaptive?.ok ? adaptive.result : null,
+          adaptiveNote: adaptive && !adaptive.ok ? adaptive.reason : null,
           deficitKcal: fatLossResult.requestedDeficitKcal,
           appliedDeficitKcal: fatLossResult.appliedDeficitKcal,
           calories: fatLossResult.calories,
@@ -9468,6 +9511,30 @@ Use evidence-based exercise selection. Include compound movements first, then is
           recalibrationIntervalDays: FAT_LOSS_RECALIBRATION_INTERVAL_DAYS,
           weeklyTrainingMix: { ...fatLossResult.weeklyTrainingMix },
         };
+        // Safety layer: five or more consecutive days of clinically low EA
+        // pauses the deficit entirely (calories back to estimated TDEE, the
+        // difference added as carbohydrate) until intake recovers.
+        try {
+          const snaps = await storage.getEnergyAvailabilitySnapshots(userId, 14);
+          const run = consecutiveLowEaDays(snaps as any[]);
+          if (isSustainedLowEa(run) && fatLoss.appliedDeficitKcal > 0) {
+            const add = fatLoss.appliedDeficitKcal;
+            fatLoss.calories += add;
+            fatLoss.carbsG += Math.round(add / 4);
+            fatLoss.appliedDeficitKcal = 0;
+            fatLoss.projectedWeeklyChangeLb = 0;
+            fatLoss.withinRecommendedBand = false;
+            void logPlanChange({
+              userId, domain: "safety", rule: "sustained_low_ea", dedupeHours: 24,
+              change: `Fat-loss deficit paused; calories raised ${add} kcal to maintenance`,
+              trigger: { lowEaDays: run, threshold: "EA < 30 kcal/kg FFM/day for 5+ consecutive days", latestEa: (snaps as any[])[0]?.ea ?? null },
+            });
+            fatLoss.deficitPaused = {
+              lowEaDays: run,
+              reason: `Energy availability has been below 30 kcal/kg fat-free mass for ${run} days in a row, so your deficit is paused and calories are set to maintenance. Weight loss resumes once intake recovers. If this keeps happening, talk to a physician or registered dietitian.`,
+            };
+          }
+        } catch { /* safety layer is best-effort; never block targets */ }
       }
 
       if (mode === "recomp") {
@@ -12094,8 +12161,14 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         return res.status(201).json({ checkin, decision: null, approvalSuggestionId: null });
       }
 
-      const { decideNextSession } = await import("./rehab-progression");
-      const decision = decideNextSession(checkin);
+      const { decideRehabNextSession } = await import("./rehab-progression");
+      const rehabPathway = (await storage.getUserProfile(userId))?.rehabPathway ?? null;
+      const decision = decideRehabNextSession(await storage.getRehabPainCheckins(userId, { limit: 28 }), rehabPathway);
+      void logPlanChange({
+        userId, domain: "rehab", rule: rehabPathway === "tendinopathy" ? "silbernagel" : "rehab_traffic_light",
+        change: `Next rehab session: ${decision.decision} (${decision.loadChangePct > 0 ? "+" : ""}${decision.loadChangePct}% load${decision.restDays ? `, ${decision.restDays} recovery days` : ""})`,
+        trigger: { checkinId: checkin.id, painLevel: checkin.painLevel, painDuringSessionLevel: checkin.painDuringSessionLevel, rehabPathway, reasoning: decision.reasoning },
+      });
 
       // Task #269 — Push every traffic-light tier (Green / Yellow / Red)
       // into the coach's approvals queue so the coach signs off on the
@@ -12222,8 +12295,11 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         parsed.data.workoutLogId,
         parsed.data.painDuringSessionLevel,
       );
-      const { decideNextSession } = await import("./rehab-progression");
-      res.status(201).json({ checkin, decision: decideNextSession(checkin) });
+      const { decideRehabNextSession } = await import("./rehab-progression");
+      res.status(201).json({ checkin, decision: decideRehabNextSession(
+        await storage.getRehabPainCheckins(userId, { limit: 28 }),
+        (await storage.getUserProfile(userId))?.rehabPathway,
+      ) });
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to record in-session pain" });
     }
@@ -12251,8 +12327,8 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const profile = await storage.getUserProfile(userId);
       const isRehab = profile?.pathway === "rehab";
       const latest = await storage.getLatestRehabPainCheckin(userId);
-      const { decideNextSession } = await import("./rehab-progression");
-      const decision = decideNextSession(latest);
+      const { decideRehabNextSession } = await import("./rehab-progression");
+      const decision = decideRehabNextSession(await storage.getRehabPainCheckins(userId, { limit: 28 }), profile?.rehabPathway);
 
       // Compute pending-prompt window. We surface the prompt for the most
       // recent completed workout log when the athlete hasn't logged a
@@ -12558,16 +12634,30 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   // current next-session decision. Used by the rehab section of the
   // coach client detail page. Task #269 also surfaces the rehab sub-pathway
   // (rehabPathway) so the DRA tracker card knows whether to render.
+  // Plan-change audit trail (athlete's own, and a coach's view of a client).
+  app.get("/api/me/plan-changes", isAuthenticated, async (req, res) => {
+    try {
+      res.json(await getPlanChanges(getUserId(req), Number(req.query.limit) || 50));
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+  app.get("/api/coach/clients/:clientId/plan-changes", isAuthenticated, async (req, res) => {
+    try {
+      const clientId = String(req.params.clientId);
+      const coachId = await authorizeCoachForClient(req, res, clientId);
+      if (!coachId) return;
+      res.json(await getPlanChanges(clientId, Number(req.query.limit) || 50));
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
   app.get("/api/coach/clients/:clientId/rehab-progression", isAuthenticated, async (req, res) => {
     try {
       const clientId = String(req.params.clientId);
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       const profile = await storage.getUserProfile(clientId);
-      const checkins = await storage.getRehabPainCheckins(clientId, { limit: 20 });
-      const latest = checkins[0];
-      const { decideNextSession } = await import("./rehab-progression");
-      const decision = decideNextSession(latest);
+      const checkins = await storage.getRehabPainCheckins(clientId, { limit: 28 });
+      const { decideRehabNextSession } = await import("./rehab-progression");
+      const decision = decideRehabNextSession(checkins, profile?.rehabPathway);
       res.json({
         pathway: profile?.pathway || null,
         isRehab: profile?.pathway === "rehab",
@@ -12584,7 +12674,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   // ── Task #269 — Rehab sub-pathway + DRA phase tracker ─────────────────
 
   const rehabPathwaySchema = z.object({
-    rehabPathway: z.enum(["none", "post-acl", "postpartum-dra", "general"]),
+    rehabPathway: z.enum(["none", "post-acl", "postpartum-dra", "tendinopathy", "general"]),
   });
 
   // PATCH coach sets the athlete's rehab sub-pathway. Selecting
@@ -14383,6 +14473,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         ...describeSummary(metrics).lines.map((l) => `- ${l}`),
         `- Score from measured faults: ${metrics.score ?? "not scored"}${metrics.scoreNote ? ` (${metrics.scoreNote})` : ""}`,
         `- Tracking quality: ${Math.round(metrics.trackingQuality * 100)}% of frames judgeable`,
+        ...(metrics.refilm ? [`- VIDEO NOT GOOD ENOUGH FOR SPECIFIC CORRECTIONS: ${metrics.refilm} Do not give joint-angle, depth or bar-path corrections; explain the camera problem and ask for a re-film exactly as described.`] : []),
         metrics.faults.length
           ? `- Faults: ${metrics.faults.map((f) => `${f.label} on reps ${f.reps.join(", ")}`).join("; ")}`
           : "- Faults: none measured",
@@ -20412,6 +20503,43 @@ async function registerWearableAndBillingRoutes(
       });
     } catch (e: any) {
       console.error("[sleep/summary]", e);
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  // Sleep efficiency + the screened sleep-window plan (CBT-I compression).
+  app.get("/api/sleep/efficiency", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const { getSleepTrend } = await import("./sleep-service");
+      const { sevenNightSe, sleepWindowAdvice } = await import("@shared/sleep-efficiency");
+      const [trend, profile] = await Promise.all([getSleepTrend(userId, 14), storage.getUserProfile(userId)]);
+      const summary = sevenNightSe(trend.map((l: any) => ({ date: l.date, durationHours: l.durationHours, bedtime: l.bedtime, waketime: l.waketime })));
+      const screen = (profile as any)?.sleepPlanScreen ?? null;
+      res.json({ ...summary, screen, advice: sleepWindowAdvice(summary, screen) });
+    } catch (e: any) {
+      console.error("[sleep/efficiency]", e);
+      res.status(500).json({ message: e.message });
+    }
+  });
+  app.put("/api/sleep/plan-screen", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const body = z.object({
+        insomnia: z.boolean(), sleepApnea: z.boolean(), bipolar: z.boolean(),
+        seizures: z.boolean(), drowsyAtWheelOrWork: z.boolean(),
+      }).safeParse(req.body);
+      if (!body.success) return res.status(400).json({ message: "Invalid screen answers" });
+      const screen = { ...body.data, answeredAt: new Date().toISOString() };
+      const { db } = await import("./db");
+      const { userProfiles } = await import("@shared/schema");
+      const { eq } = await import("drizzle-orm");
+      const rows = await db.update(userProfiles).set({ sleepPlanScreen: screen, updatedAt: new Date() })
+        .where(eq(userProfiles.userId, userId)).returning({ id: userProfiles.id });
+      if (!rows.length) return res.status(404).json({ message: "Finish setting up your profile first" });
+      res.json({ screen });
+    } catch (e: any) {
+      console.error("[sleep/plan-screen]", e);
       res.status(500).json({ message: e.message });
     }
   });

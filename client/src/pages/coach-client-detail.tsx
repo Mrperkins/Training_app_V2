@@ -1434,6 +1434,15 @@ export default function CoachClientDetail() {
   // ── Task #277: Rehab progression + ACL gate (coach view) ─────────────
   // Three queries: pain check-in history + next-session decision; ACL
   // tests + computed gate; both also drive the inline forms below.
+  const planChangesQuery = useQuery<Array<{ id: number; domain: string; rule: string; change: string; trigger: Record<string, unknown>; createdAt: string }>>({
+    queryKey: ["/api/coach/clients", clientId, "plan-changes"],
+    queryFn: async () => {
+      const res = await fetch(`/api/coach/clients/${clientId}/plan-changes?limit=20`, { credentials: "include" });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    enabled: !!clientId,
+  });
   const rehabProgressionQuery = useQuery<{
     pathway: string | null;
     isRehab: boolean;
@@ -1483,7 +1492,7 @@ export default function CoachClientDetail() {
   });
 
   // ── Task #269 — Rehab sub-pathway picker + DRA tracker (coach view) ──
-  type RehabPathwayValue = "none" | "post-acl" | "postpartum-dra" | "general";
+  type RehabPathwayValue = "none" | "post-acl" | "postpartum-dra" | "tendinopathy" | "general";
   type DraPhaseDef = {
     phase: 1 | 2 | 3 | 4;
     label: string; entryGoal: string;
@@ -2496,6 +2505,34 @@ export default function CoachClientDetail() {
         </div>
       )}
 
+      {/* Automatic plan changes: what the engines changed, the rule, and the data behind it. */}
+      {(planChangesQuery.data?.length ?? 0) > 0 && (
+        <div data-testid="section-plan-changes">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-[var(--t4)]">Automatic plan changes</h3>
+          </div>
+          <div style={{ background: C.ink2, border: `1px solid ${C.seam}` }}>
+            {planChangesQuery.data!.map((c, i) => (
+              <details key={c.id} data-testid={`row-plan-change-${c.id}`}
+                style={{ padding: "10px 16px", borderTop: i ? `1px solid ${C.seam}` : "none" }}>
+                <summary style={{ cursor: "pointer", fontSize: 13, color: C.t1, listStyle: "none", display: "flex", gap: 10, justifyContent: "space-between" }}>
+                  <span style={{ minWidth: 0 }}>{c.change}</span>
+                  <span style={{ flex: "0 0 auto", fontSize: 11, color: C.t3 }}>
+                    {new Date(c.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  </span>
+                </summary>
+                <div style={{ marginTop: 6, fontSize: 11, color: C.t3, lineHeight: 1.5 }}>
+                  <div>Rule: {c.rule} · {c.domain}</div>
+                  <pre style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: "var(--font-data, ui-monospace, monospace)", fontSize: 10.5 }}>
+                    {JSON.stringify(c.trigger, null, 1)}
+                  </pre>
+                </div>
+              </details>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Task #269 — Rehab sub-pathway picker. Always rendered when the
           athlete is on the Rehab pathway so the coach can flip between
           generic rehab, post-ACL (also forces ACL protocol on), and
@@ -2512,6 +2549,7 @@ export default function CoachClientDetail() {
                   ["none",            "None (clear sub-pathway)"],
                   ["post-acl",        "Post-ACL"],
                   ["postpartum-dra",  "Postpartum DRA"],
+                  ["tendinopathy",    "Tendinopathy (pain-monitoring)"],
                   ["general",         "General rehab overlay"],
                 ] as const).map(([val, lbl]) => {
                   const active = (draPhaseQuery.data?.rehabPathway ?? "none") === val;

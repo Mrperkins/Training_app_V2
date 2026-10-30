@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import { C, Ic, Label as VLabel, Num, tint } from "@/lib/volt";
 import type { SleepLog, SleepStages } from "@shared/schema";
+import type { SleepPlanScreen } from "@shared/sleep-efficiency";
 
 type SummaryResp = {
   latest: SleepLog | null;
@@ -76,6 +77,102 @@ function Panel({ accent, children, testid, padding = 16 }: {
       padding,
       marginBottom: 14,
     }}>{children}</div>
+  );
+}
+
+type EfficiencyResp = {
+  avgSe: number | null;
+  nights: number;
+  avgTimeInBedMin: number | null;
+  screen: SleepPlanScreen | null;
+  advice: { action: string; timeInBedMin: number | null; reason: string };
+};
+
+const SCREEN_QUESTIONS: Array<{ key: keyof Omit<SleepPlanScreen, "answeredAt">; label: string }> = [
+  { key: "insomnia", label: "I have trouble falling or staying asleep most nights, for weeks" },
+  { key: "sleepApnea", label: "I have (or have been told I may have) sleep apnea, or I snore loudly and stop breathing" },
+  { key: "bipolar", label: "I have bipolar disorder" },
+  { key: "seizures", label: "I have a seizure disorder" },
+  { key: "drowsyAtWheelOrWork", label: "I drive or do safety-critical or shift work while sleepy" },
+];
+
+const hm = (min: number) => `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} m`;
+
+function SleepWindowCard({ timeFormat, latestWake }: { timeFormat: "12h" | "24h"; latestWake: string | null }) {
+  const { toast } = useToast();
+  const q = useQuery<EfficiencyResp>({ queryKey: ["/api/sleep/efficiency"] });
+  const [open, setOpen] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const save = useMutation({
+    mutationFn: async (body: Record<string, boolean>) => (await apiRequest("PUT", "/api/sleep/plan-screen", body)).json(),
+    onSuccess: () => { setOpen(false); queryClient.invalidateQueries({ queryKey: ["/api/sleep/efficiency"] }); },
+    onError: (e: Error) => toast({ title: "Could not save", description: e.message, variant: "destructive" }),
+  });
+  const d = q.data;
+  if (!d) return null;
+  const { advice } = d;
+  const showWindow = advice.timeInBedMin != null && ["expand", "hold", "compress", "at_floor"].includes(advice.action);
+  let bedFor: string | null = null;
+  if (showWindow && latestWake) {
+    const [h, m] = latestWake.split(":").map(Number);
+    const bed = ((h * 60 + m - advice.timeInBedMin!) % 1440 + 1440) % 1440;
+    bedFor = `${String(Math.floor(bed / 60)).padStart(2, "0")}:${String(bed % 60).padStart(2, "0")}`;
+  }
+  const startScreen = () => {
+    const prev = d.screen ?? null;
+    setAnswers(Object.fromEntries(SCREEN_QUESTIONS.map(({ key }) => [key, prev ? !!prev[key] : false])));
+    setOpen(true);
+  };
+  return (
+    <Panel accent={C.sapphire} testid="card-sleep-efficiency">
+      <VLabel color={C.t3}>Sleep efficiency</VLabel>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 6 }}>
+        <span data-testid="text-sleep-efficiency" style={{ fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700, color: C.t1 }}>
+          {d.avgSe != null ? `${Math.round(d.avgSe)}%` : "—"}
+        </span>
+        <span style={{ fontSize: 12, color: C.t3 }}>
+          {d.avgSe != null ? `time asleep vs. time in bed, last ${d.nights} night${d.nights === 1 ? "" : "s"}` : "No nights with bedtime, wake time and hours slept yet"}
+        </span>
+      </div>
+      {d.avgTimeInBedMin != null && (
+        <div style={{ fontSize: 12, color: C.t3, marginTop: 2 }}>Average time in bed {hm(d.avgTimeInBedMin)}</div>
+      )}
+
+      {showWindow && (
+        <div data-testid="text-sleep-window" style={{ marginTop: 12, fontSize: 13, color: C.t1 }}>
+          This week: {hm(advice.timeInBedMin!)} in bed{bedFor && latestWake ? `, bed at ${fmtTime(bedFor, timeFormat)} for a ${fmtTime(latestWake, timeFormat)} wake-up` : ""}
+        </div>
+      )}
+      {(d.screen || showWindow) && (
+        <div data-testid="text-sleep-advice" style={{ marginTop: 6, fontSize: 12, color: C.t2, lineHeight: 1.5 }}>{advice.reason}</div>
+      )}
+
+      {!open && (
+        <div style={{ marginTop: 12 }}>
+          <Button variant="outline" size="sm" onClick={startScreen} data-testid="button-sleep-screen">
+            {d.screen ? "Update sleep plan answers" : "Trouble sleeping? Start a sleep plan"}
+          </Button>
+        </div>
+      )}
+      {open && (
+        <div data-testid="form-sleep-screen" style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontSize: 12, color: C.t3, lineHeight: 1.5 }}>
+            The plan adjusts your time in bed each week based on how much of it you spend asleep. Tick anything that applies so we can check it's safe for you.
+          </div>
+          {SCREEN_QUESTIONS.map(({ key, label }) => (
+            <label key={key} style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13, color: C.t1, cursor: "pointer" }}>
+              <input type="checkbox" checked={!!answers[key]} data-testid={`check-screen-${key}`}
+                onChange={(e) => setAnswers((a) => ({ ...a, [key]: e.target.checked }))} style={{ marginTop: 3 }} />
+              <span>{label}</span>
+            </label>
+          ))}
+          <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+            <Button size="sm" onClick={() => save.mutate(answers)} disabled={save.isPending} data-testid="button-save-sleep-screen">Save answers</Button>
+            <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </Panel>
   );
 }
 
@@ -501,6 +598,8 @@ export default function Sleep() {
             )}
           </Panel>
         )}
+
+        <SleepWindowCard timeFormat={timeFormat} latestWake={latest?.waketime ?? null} />
 
         {/* Hygiene checklist */}
         <Panel accent={C.sapphire} testid="card-hygiene-checklist">

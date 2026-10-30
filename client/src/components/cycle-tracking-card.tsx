@@ -475,7 +475,7 @@ export function ReadinessCard() {
       <div className="grid grid-cols-3 gap-2 mb-3">
         <Stat label="HRV today" value={data.lnRmssdToday != null ? Math.exp(data.lnRmssdToday) : null} suffix="ms" testId="stat-hrv-today" />
         <Stat label="7-day Z" value={data.lnRmssdZ} suffix="" testId="stat-hrv-z" decimals={2} />
-        <Stat label="ACWR" value={data.acwr} suffix="" testId="stat-acwr" decimals={2} />
+        <Stat label="Load ratio" value={data.acwr} suffix="" testId="stat-acwr" decimals={2} />
       </div>
       {data.reasons.length > 0 && (
         <ul style={{ fontSize: 10.5, color: C.t3, listStyle: "none", padding: 0, margin: 0 }} data-testid="list-readiness-reasons">

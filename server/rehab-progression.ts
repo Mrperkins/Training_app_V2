@@ -182,6 +182,95 @@ export function decideNextSession(
   };
 }
 
+// ── Tendinopathy: Silbernagel pain-monitoring model ─────────────────────
+//
+// Silbernagel et al. (2007) for Achilles and patellar tendinopathy, as used
+// in the APTA tendinopathy guidance: tendons need load, so pain is allowed
+// within limits instead of resting.
+//   • Pain during exercise up to 5/10 is acceptable.
+//   • Pain the next day must settle back to the athlete's baseline.
+//   • Next-day pain must not trend upward week to week.
+// Breaking a rule regresses to heavy slow isometrics (no rest days: tendons
+// lose tolerance when unloaded); 1/10 over baseline holds.
+
+export const TENDON_MAX_DURING = 5;
+
+function median(xs: number[]): number {
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+/** Next-session decision for a tendinopathy. `checkins` newest first. */
+export function decideTendonSession(checkins: RehabPainCheckin[]): NextSessionDecision {
+  const latest = checkins[0];
+  if (!latest) return decideNextSession(null);
+  const t = (c: RehabPainCheckin) => new Date(c.recordedAt as any).getTime() || 0;
+  const clamp = (n: number) => Math.max(0, Math.min(10, Math.round(n)));
+  const during = latest.painDuringSessionLevel != null
+    ? clamp(latest.painDuringSessionLevel)
+    : (latest.painDuringSession ? 4 : 0);
+  const nextDay = latest.painLevel != null && latest.painLevel >= 0 ? clamp(latest.painLevel) : null;
+  const basedOn = {
+    checkinId: latest.id, workoutLogId: latest.workoutLogId,
+    painLevel: nextDay ?? 0, painDuringSession: !!latest.painDuringSession,
+    painDuringSessionLevel: latest.painDuringSessionLevel ?? null,
+    worstPain: Math.max(during, nextDay ?? 0), recordedAt: latest.recordedAt,
+  };
+  const regress = (why: string): NextSessionDecision => ({
+    decision: "regress", loadChangePct: -10, restDays: 0, trafficLight: "red", activeRecoveryDays: 0,
+    reasoning: `${why} Keep the tendon loaded but switch to heavy slow isometric holds (about 5 x 30-45 s) and cut working load 10% until pain settles, then rebuild. Don't rest it completely.`,
+    basedOn,
+  });
+  const hold = (why: string): NextSessionDecision => ({
+    decision: "hold", loadChangePct: 0, restDays: 0, trafficLight: "yellow", activeRecoveryDays: 0,
+    reasoning: `${why} Hold the current load next session.`, basedOn,
+  });
+
+  if (during > TENDON_MAX_DURING) {
+    return regress(`${during}/10 pain during the session is above the 5/10 limit for tendon loading.`);
+  }
+  const prior = checkins.slice(1)
+    .filter((c) => c.painLevel != null && c.painLevel >= 0 && t(latest) - t(c) <= 28 * 86_400_000)
+    .map((c) => ({ at: t(c), pain: clamp(c.painLevel) }));
+  if (nextDay === null) {
+    return hold(`${during}/10 during the session is within limits. Log how the tendon feels tomorrow morning to confirm it settled.`);
+  }
+  if (!prior.length) {
+    return hold(`First check-in: next-day pain ${nextDay}/10 becomes your baseline.`);
+  }
+  const baseline = median(prior.map((p) => p.pain));
+  if (nextDay >= baseline + 2) {
+    return regress(`Next-day pain ${nextDay}/10 didn't settle back to your baseline (${baseline}/10).`);
+  }
+  if (nextDay >= baseline + 1) {
+    return hold(`Next-day pain ${nextDay}/10 is slightly above your baseline (${baseline}/10).`);
+  }
+  // Week-over-week trend of next-day pain.
+  const week = (from: number, to: number) => {
+    const xs = [{ at: t(latest), pain: nextDay }, ...prior]
+      .filter((p) => t(latest) - p.at >= from * 86_400_000 && t(latest) - p.at < to * 86_400_000)
+      .map((p) => p.pain);
+    return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  };
+  const thisWeek = week(0, 7);
+  const lastWeek = week(7, 14);
+  if (thisWeek !== null && lastWeek !== null && thisWeek - lastWeek >= 1) {
+    return hold(`Next-day pain is trending up this week (${thisWeek.toFixed(1)} vs ${lastWeek.toFixed(1)}/10 last week).`);
+  }
+  return {
+    decision: "advance", loadChangePct: 7.5, restDays: 0, trafficLight: "green", activeRecoveryDays: 0,
+    reasoning: `Within the tendon rules: ${during}/10 during, back to baseline (${baseline}/10) the next day, no upward trend. Next session bumps working load +7.5%.`,
+    basedOn,
+  };
+}
+
+/** Pick the rule set for the athlete's rehab sub-pathway. `checkins` newest first. */
+export function decideRehabNextSession(checkins: RehabPainCheckin[], rehabPathway?: string | null): NextSessionDecision {
+  if (rehabPathway === "tendinopathy") return decideTendonSession(checkins);
+  return decideNextSession(checkins[0]);
+}
+
 // ── ACL Return-to-Sport gate ──────────────────────────────────────────────
 
 export const ACL_LSI_THRESHOLD = 90;   // %

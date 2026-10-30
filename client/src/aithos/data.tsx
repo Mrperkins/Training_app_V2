@@ -169,6 +169,10 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   // No invented 2,400 kcal / 180-250-70 split: until the athlete has real
   // targets these are null and the screens ask them to set them.
   const kcalTarget: number | null = targetsConfigured ? Math.round(tgt.calories) : null;
+  // Why the target is what it is: a safety pause, or expenditure measured
+  // from the athlete's own food log and weight trend.
+  const deficitPaused: { reason: string } | null = targets?.fatLoss?.deficitPaused ?? null;
+  const measuredTdee: number | null = targets?.fatLoss?.tdeeSource === "adaptive" ? (targets.fatLoss.adaptive?.tdee ?? null) : null;
   const macros = {
     p: { v: Math.round(logs.reduce((a, l) => a + (l.proteinG ?? 0), 0)), t: targetsConfigured ? (tgt.proteinG ?? null) : null },
     c: { v: Math.round(logs.reduce((a, l) => a + (l.carbsG ?? 0), 0)), t: targetsConfigured ? (tgt.carbsG ?? null) : null },
@@ -350,7 +354,7 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     recentWorkouts,
     completionRate: adherence?.completionRate ?? null,
     // nutrition
-    meals, kcalConsumed, kcalTarget, macros, targetsConfigured, supplements, logSupplement,
+    meals, kcalConsumed, kcalTarget, macros, targetsConfigured, supplements, logSupplement, deficitPaused, measuredTdee,
     logMeal: logMealMutation.mutateAsync, logMealPending: logMealMutation.isPending,
     deleteMeal: (id: number) => deleteMealMutation.mutate(id),
     addSupplement: addSupplementMutation.mutateAsync, addSupplementPending: addSupplementMutation.isPending,

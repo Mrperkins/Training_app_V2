@@ -832,6 +832,15 @@ export function NutritionScreen() {
           <Body size={13}>{D.kcalTarget ? `/ ${kcal(D.kcalTarget)} kcal` : "kcal today"}</Body>
         </div>
         {D.kcalTarget ? <div style={{ marginTop: 12 }}><Bar pct={(D.kcalConsumed / D.kcalTarget) * 100} /></div> : null}
+        {D.deficitPaused ? (
+          <div data-testid="text-deficit-paused" style={{ marginTop: 12 }}><Body size={12}>
+            <span style={{ color: T.t1, fontWeight: 600 }}>Deficit paused. </span>{D.deficitPaused.reason}
+          </Body></div>
+        ) : D.measuredTdee ? (
+          <div data-testid="text-measured-tdee" style={{ marginTop: 12 }}><Body size={12}>
+            Target built from your measured expenditure, {kcal(D.measuredTdee)} kcal a day, worked out from your food log and weight trend.
+          </Body></div>
+        ) : null}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14, marginTop: 18 }}>
           {[["Protein", D.macros.p], ["Carbs", D.macros.c], ["Fat", D.macros.f]].map(([n, m]) => (
             <div key={n}>
