@@ -827,43 +827,38 @@ html:not(.dark) .aithos-shell .text-red-200, html:not(.dark) .aithos-shell .text
    tint, so blur never stacks. Light mode swaps to frosted pearl. */
 html[data-skin="signature"] {
   --field-base: #050507;
-  --field-warm: rgba(214, 178, 108, 0.42);
-  --field-cool: rgba(96, 128, 176, 0.28);
-  --field-low: rgba(160, 96, 64, 0.16);
-  /* Stained glass: thin, tinted, lightly frosted panes so what is behind
-     stays legible; a dark "lead" line outside and a lit rim inside. */
-  --glass-pane: linear-gradient(155deg, rgba(236, 210, 156, 0.17) 0%, rgba(205, 170, 110, 0.06) 42%, rgba(110, 142, 196, 0.11) 100%), rgba(10, 10, 13, 0.24);
-  --glass-inset: rgba(205, 178, 124, 0.06);
-  --glass-chrome: linear-gradient(180deg, rgba(236, 214, 166, 0.07), rgba(236, 214, 166, 0.02)), rgba(9, 9, 12, 0.62);
-  --glass-sheet: linear-gradient(160deg, rgba(236, 214, 166, 0.08), rgba(120, 148, 196, 0.05)), rgba(12, 12, 15, 0.86);
-  --glass-edge: rgba(255, 255, 255, 0.15);
-  --glass-edge-strong: rgba(255, 255, 255, 0.2);
-  --glass-spec: rgba(255, 255, 255, 0.16);
-  --glass-lead: rgba(0, 0, 0, 0.6);
-  --glass-radius: 14px;
-  --glass-blur: blur(7px) saturate(175%);
-  --glass-blur-chrome: blur(14px) saturate(185%);
-  --glass-shadow: 0 0 0 1px var(--glass-lead), inset 0 1px 0 0 var(--glass-spec), inset 0 0 26px 0 rgba(214, 178, 108, 0.07), 0 22px 44px -30px rgba(0, 0, 0, 0.9);
-  --glass-shadow-chrome: 0 0 0 1px var(--glass-lead), inset 0 1px 0 0 rgba(255, 255, 255, 0.16), 0 16px 34px -18px rgba(0, 0, 0, 0.8);
-  --gold-sheen: linear-gradient(180deg, #ECDBB2 0%, #CDB27C 50%, #B08C4E 100%);
+  --field-warm: rgba(205, 178, 124, 0.26);
+  --field-cool: rgba(112, 132, 168, 0.16);
+  --field-low: rgba(205, 178, 124, 0.09);
+  --glass-pane: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.018) 100%), rgba(20, 20, 25, 0.4);
+  --glass-inset: rgba(255, 255, 255, 0.035);
+  --glass-chrome: rgba(13, 13, 16, 0.82);
+  --glass-sheet: rgba(16, 16, 20, 0.78);
+  --glass-edge: rgba(255, 255, 255, 0.085);
+  --glass-edge-strong: rgba(255, 255, 255, 0.13);
+  --glass-spec: rgba(255, 255, 255, 0.07);
+  --glass-blur: blur(24px) saturate(150%);
+  --glass-blur-chrome: blur(40px) saturate(180%);
+  --glass-shadow: inset 0 1px 0 0 var(--glass-spec), 0 30px 60px -36px rgba(0, 0, 0, 0.85);
+  --glass-shadow-chrome: inset 0 1px 0 0 rgba(255, 255, 255, 0.09), 0 18px 40px -18px rgba(0, 0, 0, 0.75);
+  --gold-sheen: linear-gradient(180deg, #E8D6AC 0%, #CDB27C 52%, #B8975A 100%);
   --gold-ink: #0B0A08;
 }
 html[data-skin="signature"][data-mode="light"] {
-  --field-base: #ECE8E0;
-  --field-warm: rgba(214, 178, 108, 0.38);
-  --field-cool: rgba(120, 150, 196, 0.26);
-  --field-low: rgba(170, 104, 72, 0.14);
-  --glass-pane: linear-gradient(155deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 250, 238, 0.4) 50%, rgba(232, 238, 248, 0.42) 100%);
-  --glass-inset: rgba(140, 111, 56, 0.07);
-  --glass-chrome: rgba(250, 248, 243, 0.66);
-  --glass-sheet: rgba(250, 248, 243, 0.9);
-  --glass-edge: rgba(255, 255, 255, 0.85);
-  --glass-edge-strong: rgba(255, 255, 255, 0.95);
-  --glass-spec: rgba(255, 255, 255, 0.95);
-  --glass-lead: rgba(60, 46, 20, 0.16);
-  --glass-shadow: 0 0 0 1px var(--glass-lead), inset 0 1px 0 0 var(--glass-spec), inset 0 0 22px 0 rgba(214, 178, 108, 0.1), 0 18px 36px -26px rgba(60, 48, 24, 0.35);
-  --glass-shadow-chrome: 0 0 0 1px var(--glass-lead), inset 0 1px 0 0 rgba(255, 255, 255, 0.95), 0 14px 30px -18px rgba(60, 48, 24, 0.3);
-  --gold-sheen: linear-gradient(180deg, #BC9A5C 0%, #96753C 100%);
+  --field-base: #EEEBE4;
+  --field-warm: rgba(205, 178, 124, 0.28);
+  --field-cool: rgba(150, 168, 196, 0.22);
+  --field-low: rgba(205, 178, 124, 0.12);
+  --glass-pane: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.5) 100%);
+  --glass-inset: rgba(7, 7, 10, 0.035);
+  --glass-chrome: rgba(250, 249, 246, 0.66);
+  --glass-sheet: rgba(250, 249, 246, 0.86);
+  --glass-edge: rgba(7, 7, 10, 0.07);
+  --glass-edge-strong: rgba(7, 7, 10, 0.11);
+  --glass-spec: rgba(255, 255, 255, 0.9);
+  --glass-shadow: inset 0 1px 0 0 var(--glass-spec), 0 24px 48px -32px rgba(60, 48, 24, 0.35);
+  --glass-shadow-chrome: inset 0 1px 0 0 rgba(255, 255, 255, 0.95), 0 16px 36px -18px rgba(60, 48, 24, 0.3);
+  --gold-sheen: linear-gradient(180deg, #B8975A 0%, #9C7C43 100%);
   --gold-ink: #FFFDF8;
 }
 
@@ -874,7 +869,6 @@ html[data-skin="signature"] body::before {
   background:
     radial-gradient(75% 40% at 10% 2%, var(--field-warm), transparent 72%),
     radial-gradient(60% 45% at 105% 42%, var(--field-cool), transparent 72%),
-    radial-gradient(55% 35% at -5% 62%, var(--field-cool), transparent 72%),
     radial-gradient(80% 40% at 30% 102%, var(--field-low), transparent 72%),
     var(--field-base);
 }
@@ -898,7 +892,7 @@ html[data-skin="signature"] .aithos-dock {
   left: 12px !important; right: 12px !important;
   bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
   max-width: 560px; margin: 0 auto; padding-bottom: 0 !important;
-  border-radius: 20px;
+  border-radius: 28px;
   background: var(--glass-chrome) !important;
   backdrop-filter: var(--glass-blur-chrome) !important;
   -webkit-backdrop-filter: var(--glass-blur-chrome) !important;
@@ -919,7 +913,7 @@ html[data-skin="signature"] [data-coach-shell] [style*="background: var(--ink-2)
   border-color: var(--glass-edge) !important;
   box-shadow: var(--glass-shadow) !important;
 }
-html[data-skin="signature"] .shadcn-card { border-radius: var(--glass-radius); }
+html[data-skin="signature"] .shadcn-card { border-radius: 22px; }
 /* No blur inside a blur: panes nested in panes just tint. */
 html[data-skin="signature"] .shadcn-card .shadcn-card,
 html[data-skin="signature"] .aithos-shell [style*="background: var(--ink-2)"] [style*="background: var(--ink-2)"] {
@@ -970,11 +964,11 @@ html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--
 /* Panes that never set a radius read as 2018 slabs; give them the pane radius. */
 html[data-skin="signature"] .aithos-shell [style*="background: var(--ink-2)"]:not([style*="border-radius"]),
 html[data-skin="signature"] [data-coach-shell] [style*="background: var(--ink-2)"]:not([style*="border-radius"]) {
-  border-radius: var(--glass-radius);
+  border-radius: 18px;
 }
 /* Dock tabs on secondary pages match the tab screens: the active tab is a lit lozenge. */
 html[data-skin="signature"] .aithos-dock [aria-current="page"] {
-  margin: 4px 2px; padding-top: 6px !important; padding-bottom: 6px !important; border-radius: 14px;
+  margin: 4px 2px; padding-top: 6px !important; padding-bottom: 6px !important; border-radius: 22px;
   background: linear-gradient(180deg, rgba(205, 178, 124, 0.2), rgba(205, 178, 124, 0.08));
   border: 1px solid rgba(205, 178, 124, 0.35);
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.1);
