@@ -154,13 +154,18 @@ function Figure({ diagram, sex, variant, values, highlight, onSelect, groupLabel
         diagram.outline.map((d, i) => <path key={`o${i}`} d={d} fill={C.ink3} />)
       )}
 
-      {diagram.muscles.map(([group, screen, d], i) => {
+      {(() => { const seen = new Set<string>(); return diagram.muscles.map(([group, screen, d], i) => {
         const side = personSide(diagram.view, screen);
+        // One tab stop per group and side; extra pieces of the same muscle stay clickable.
+        const key = `${group}-${side}`;
+        const first = !seen.has(key);
+        seen.add(key);
         const v = Math.max(0, Math.min(1, values[group] ?? 0));
         const hl = isHighlighted(group, side);
         const label = groupLabels[group];
-        const interactive = !!onSelect && !!label;
-        const fillOpacity = v > 0 ? (photo ? 0.16 + 0.7 * v : 0.22 + 0.78 * v) : (photo ? 0 : 1);
+        const clickable = !!onSelect && !!label;
+        const interactive = clickable && first;
+        const fillOpacity = v > 0 ? (photo ? 0.08 + 0.87 * v : 0.18 + 0.82 * v) : (photo ? 0 : 1);
         const fill = v > 0 ? C.volt : (photo ? "transparent" : C.ink5);
         return (
           <path
@@ -171,8 +176,8 @@ function Figure({ diagram, sex, variant, values, highlight, onSelect, groupLabel
             stroke={hl ? C.volt : C.ink}
             strokeOpacity={hl ? 1 : photo ? 0.55 : 1}
             strokeWidth={hl ? 6 : photo ? 1.6 : 3}
-            style={interactive ? { cursor: "pointer", outline: "none" } : undefined}
-            onClick={interactive ? () => onSelect!(group, side) : undefined}
+            style={clickable ? { cursor: "pointer", outline: "none" } : undefined}
+            onClick={clickable ? () => onSelect!(group, side) : undefined}
             onKeyDown={interactive ? keyActivate(() => onSelect!(group, side)) : undefined}
             tabIndex={interactive ? 0 : undefined}
             role={interactive ? "button" : undefined}
@@ -181,7 +186,7 @@ function Figure({ diagram, sex, variant, values, highlight, onSelect, groupLabel
             data-testid={interactive ? `${testIdPrefix}-${group.toLowerCase()}-${side}` : undefined}
           />
         );
-      })}
+      }); })()}
 
       {hotspots.map((h) => {
         const p = diagram.hotspots[h.id];

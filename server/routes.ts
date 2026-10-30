@@ -3429,12 +3429,21 @@ export async function registerRoutes(
         };
       }
 
+      // Sets per muscle-map region (primary = 1 set, secondary = 0.5) for the
+      // post-workout body map.
+      const { setsByMapGroup } = await import("@shared/muscle-map-groups");
+      const musclesWorked = setsByMapGroup(Array.from(byExercise.values()).map((e) => {
+        const ex: any = exMap.get(e.exerciseId);
+        return { name: e.exerciseName, muscleGroup: e.muscleGroup, secondaryMovers: ex?.secondaryMovers ?? null, sets: e.setsCompleted };
+      }));
+
       res.json({
         workoutLog: log,
         exercises: Array.from(byExercise.values()),
         setsCompleted,
         setsTotal,
         volumeByMuscleGroup,
+        musclesWorked,
         prExercises,
         previousSession,
       });
