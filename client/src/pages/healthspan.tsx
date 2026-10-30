@@ -2,6 +2,7 @@
 // Trajectory cards for VO2 max, ApoB, hs-CRP, BMD, RMR, lipids — each
 // rendering the longitudinal series + the longevity-optimal target line +
 // a status chip + delta-vs-previous. Linked from Recovery Hub.
+import { todayKey } from "@/lib/dates";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -16,7 +17,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, tint } from "@/lib/volt";
 
-const TEAL = "#14B8A6";
+// Brand accent (was a fixed teal that clashed with every skin).
+const TEAL = C.volt;
 
 type Direction = "higher_better" | "lower_better" | "stable";
 type Status = "optimal" | "warn" | "off" | "unknown";
@@ -339,7 +341,7 @@ const KEY_UNIT_HINT: Record<string, string> = {
 function ManualEntryForm({ presetKey, onClose }: { presetKey: string; onClose: () => void }) {
   const { toast } = useToast();
   const [value, setValue] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayKey());
   const unit = KEY_UNIT_HINT[presetKey] || "";
 
   const mut = useMutation({
@@ -381,7 +383,7 @@ function ManualEntryForm({ presetKey, onClose }: { presetKey: string; onClose: (
           <Input data-testid={`input-date-${presetKey}`} type="date" value={date} onChange={e => setDate(e.target.value)} />
         </div>
       </div>
-      <Button data-testid={`button-save-manual-${presetKey}`} onClick={() => mut.mutate()} disabled={mut.isPending} style={{ width: "100%", background: TEAL, color: "#fff" }}>
+      <Button data-testid={`button-save-manual-${presetKey}`} onClick={() => mut.mutate()} disabled={mut.isPending} style={{ width: "100%", background: TEAL, color: C.ink }}>
         {mut.isPending ? "Saving…" : "Save reading"}
       </Button>
     </div>
@@ -420,7 +422,7 @@ export default function HealthspanPage() {
           <ArrowLeft size={20} />
         </button>
         <HeartPulse size={20} color={TEAL} />
-        <div style={{ fontFamily: "var(--font-sans)", fontSize: 20, fontWeight: 500, letterSpacing: "-0.01em", color: C.t1 }}>
+        <div className="page-title" style={{ fontFamily: "var(--font-sans)", fontSize: 20, fontWeight: 500, letterSpacing: "-0.01em", color: C.t1 }}>
           Healthspan
         </div>
       </div>
@@ -506,7 +508,7 @@ export default function HealthspanPage() {
               Upload a DEXA, VO₂ max, or blood panel from the Lab Uploads page,
               or add a reading manually below to start your trajectory.
             </div>
-            <Button data-testid="button-go-uploads" onClick={() => navigate("/lab-uploads")} style={{ background: TEAL, color: "#fff" }}>
+            <Button data-testid="button-go-uploads" onClick={() => navigate("/lab-uploads")} style={{ background: TEAL, color: C.ink }}>
               Go to Lab Uploads
             </Button>
           </div>

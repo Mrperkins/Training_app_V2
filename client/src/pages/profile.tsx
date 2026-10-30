@@ -30,7 +30,7 @@ import GoalSliders, { type GoalSlidersValue } from "@/components/onboarding/Goal
 import VoltOnboarding from "@/components/onboarding/volt-onboarding";
 import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, ReferenceDot } from "recharts";
-import { asDate } from "@/lib/dates";
+import { asDate, todayKey } from "@/lib/dates";
 
 interface UserProfile {
   id: number;
@@ -616,7 +616,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                   type="date"
                   value={weddingEventDate}
                   onChange={(e) => setWeddingEventDate(e.target.value)}
-                  min={new Date().toISOString().slice(0, 10)}
+                  min={todayKey()}
                   className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
                   data-testid="input-wedding-event-date"
                 />
@@ -648,7 +648,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                   type="date"
                   value={postpartumStartDate}
                   onChange={(e) => setPostpartumStartDate(e.target.value)}
-                  max={new Date().toISOString().slice(0, 10)}
+                  max={todayKey()}
                   className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
                   data-testid="input-postpartum-start-date"
                 />
@@ -704,7 +704,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
-                  min={new Date().toISOString().slice(0, 10)}
+                  min={todayKey()}
                   className="w-full bg-background border border-border rounded px-3 py-2 text-sm"
                   data-testid="input-due-date"
                 />
@@ -1734,7 +1734,7 @@ function ChangePathwaySheet({
     },
   });
 
-  const todayISO = new Date().toISOString().slice(0, 10);
+  const todayISO = todayKey();
 
   // Date inputs return YYYY-MM-DD strings; comparing them lexicographically
   // is identical to comparing them temporally and avoids any local-vs-UTC

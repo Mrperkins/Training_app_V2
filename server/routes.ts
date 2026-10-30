@@ -4,7 +4,8 @@
  * Master Express route registry — every HTTP endpoint in the app is mounted here. Heavy use of inline Zod schemas + the `storage` interface to keep individual handlers thin.
  */
 
-import type { Express } from "express";
+import { dayKeyFor, rememberTimeZone } from "./local-day";
+import type { Express, Request } from "express";
 import express from "express";
 import crypto from "crypto";
 import { type Server } from "http";
@@ -304,6 +305,7 @@ export async function registerRoutes(
   await setupAuth(app);
   applyAiQuota(app);
   applyAiMeter(app);
+  app.use("/api", rememberTimeZone);
   applyTenantFeatureGuard(app);
   registerAuthRoutes(app);
 
@@ -6112,7 +6114,7 @@ export async function registerRoutes(
         if (typeof parsed.data.lutealSymptomSeverity === "number") {
           lutealSymptomSeverityForEngine = parsed.data.lutealSymptomSeverity;
         } else {
-          const todayStr = new Date().toISOString().slice(0, 10);
+          const todayStr = dayKeyFor(req);
           const recent = await storage.getMenstrualCycleLogs(userId, { limit: 3 });
           const todaysLog = (recent ?? []).find(l => l?.logDate === todayStr) ?? null;
           if (todaysLog && typeof todaysLog.lutealSymptomSeverity === "number") {
@@ -6197,7 +6199,7 @@ export async function registerRoutes(
       cyclePhaseForCheckIn === "luteal"
     ) {
       try {
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = dayKeyFor(req);
         const latestStart = await storage.getLatestMenstrualPeriodStart(userId);
         // Severity-only patch. We omit `flowLevel`/`symptoms`/`notes` so
         // upsertMenstrualCycleLog preserves any same-day values the athlete
@@ -7500,7 +7502,7 @@ export async function registerRoutes(
       storage.getCreatineLogs(userId),
       storage.getCreatineProtocol(userId),
     ]);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayKeyFor(req);
     const phase = classifyCreatinePhase(
       logs.map((l) => ({ logDate: l.logDate, doseG: Number(l.doseG) || 0 })),
       today,
@@ -7530,7 +7532,7 @@ export async function registerRoutes(
     const userId = getUserId(req);
     const parsed = insertCreatineProtocolSchema.safeParse({
       userId,
-      startDate: req.body?.startDate || new Date().toISOString().slice(0, 10),
+      startDate: req.body?.startDate || dayKeyFor(req),
       loadingDays: req.body?.loadingDays ?? 7,
       loadingDoseG: req.body?.loadingDoseG ?? 20,
       maintenanceDoseG: req.body?.maintenanceDoseG ?? 5,
@@ -7556,7 +7558,7 @@ export async function registerRoutes(
 
     const plan = makeLoadingPlan({
       ...parsed.data,
-      startDate: new Date().toISOString().split("T")[0],
+      startDate: dayKeyFor(req),
     });
     const simulation = simulateCreatineSaturation(plan);
     res.json({ plan, simulation });
@@ -9924,7 +9926,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         storage.getCreatineLogs(clientId),
         storage.getCreatineProtocol(clientId),
       ]);
-      const today = new Date().toISOString().slice(0, 10);
+      const today = dayKeyFor(req);
       const creatinePhase = classifyCreatinePhase(
         logs.map((l) => ({ logDate: l.logDate, doseG: Number(l.doseG) || 0 })),
         today,
@@ -10270,7 +10272,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       }
 
       // Today's log totals for the "consumed / remaining" line
-      const today = new Date().toISOString().slice(0, 10);
+      const today = dayKeyFor(req);
       const todayLogs = await storage.getNutritionLogsByDate(today, userId);
       const consumed = todayLogs.reduce((acc, l) => ({
         cal: acc.cal + (l.calories || 0),
@@ -10548,7 +10550,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     const userId = getUserId(req);
     const dateParam = typeof req.query.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
       ? req.query.date
-      : new Date().toISOString().slice(0, 10);
+      : dayKeyFor(req);
     const anchor = new Date(dateParam + "T00:00:00");
     const days: Array<{ date: string; label: string; calories: number }> = [];
     for (let i = 6; i >= 0; i--) {
@@ -13097,7 +13099,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       (data.supplementKey === "creatine" || data.supplementKey === "beta_alanine") &&
       !data.loadingStartDate
     ) {
-      data.loadingStartDate = new Date().toISOString().split("T")[0];
+      data.loadingStartDate = dayKeyFor(req);
     }
     const created = await storage.createUserSupplement(data);
     res.json(created);
@@ -13161,7 +13163,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     const existing = await storage.getUserSupplement(id);
     if (!existing || existing.userId !== userId) return res.status(404).json({ message: "Not found" });
 
-    const today = new Date().toISOString().split("T")[0];
+    const today = dayKeyFor(req);
     // Allow back-logging up to 6 days before today (7-day window inclusive of today).
     const earliest = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000)
       .toISOString().split("T")[0];
@@ -13551,7 +13553,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
         const pr = exercisePRs[set.exerciseId];
         const wl = wlMap.get(set.workoutLogId);
-        const date = wl?.completedAt ? new Date(wl.completedAt).toISOString().slice(0, 10) : null;
+        // Full timestamp, not a UTC day: an evening lift in the US would otherwise
+        // show tomorrow's date. Clients format it in the athlete's local time.
+        const date = wl?.completedAt ? new Date(wl.completedAt).toISOString() : null;
         const e1rmResult = ensemble1RM(set.weight, set.reps);
         const e1rm = e1rmResult ? e1rmResult.estimated1RM : Math.round(set.weight * (1 + set.reps / 30) * 10) / 10;
         const volume = set.weight * set.reps;
@@ -20107,7 +20111,7 @@ async function registerWearableAndBillingRoutes(
         ...req.body,
         userId,
         source: req.body.source || "manual",
-        recordedDate: req.body.recordedDate || new Date().toISOString().slice(0, 10),
+        recordedDate: req.body.recordedDate || dayKeyFor(req),
       });
       const row = await storage.upsertBiometric(body);
       // Task #299 — same event-driven hook as /sync above. A manual
@@ -20442,7 +20446,7 @@ async function registerWearableAndBillingRoutes(
         hygiene?: Record<string, boolean> | null;
         notes?: string | null;
       };
-      const date = (body.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const date = (body.date || dayKeyFor(req)).slice(0, 10);
       // Compute duration from bedtime/waketime when not explicitly provided.
       let durationHours = body.durationHours ?? null;
       if (durationHours == null && body.bedtime && body.waketime) {
@@ -20546,7 +20550,7 @@ async function registerWearableAndBillingRoutes(
       // Task #280 — Surface today's symptom severity if a row exists for
       // today; the athlete UI uses this to pre-fill the slider on the
       // Luteal-day check-in card.
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = dayKeyFor(req);
       const todayLog = (recentLogs ?? []).find(l => l?.logDate === todayStr) ?? null;
       const todayLutealSymptomSeverity =
         todayLog && typeof todayLog.lutealSymptomSeverity === "number"
@@ -20608,7 +20612,7 @@ async function registerWearableAndBillingRoutes(
       const parsed = insertMenstrualCycleLogSchema.parse({
         ...req.body,
         userId,
-        logDate: req.body?.logDate || new Date().toISOString().slice(0, 10),
+        logDate: req.body?.logDate || dayKeyFor(req),
       });
       const row = await storage.upsertMenstrualCycleLog(parsed);
       res.status(201).json(row);
@@ -20673,7 +20677,7 @@ async function registerWearableAndBillingRoutes(
     } = await import("@shared/recovery-modalities");
     const { computeCyclePhase } = await import("@shared/cycle-phase");
 
-    const todayStr = () => new Date().toISOString().slice(0, 10);
+    const todayStr = (r?: Request) => (r ? dayKeyFor(r) : new Date().toISOString().slice(0, 10));
 
     async function loadHubContext(userId: string) {
       const { buildUserContext } = await import("./user-context");
@@ -20797,10 +20801,10 @@ async function registerWearableAndBillingRoutes(
           passiveOnly: ctx.passiveOnly,
           cyclePhase: ctx.cyclePhase,
         });
-        const completions = await storage.getRecoveryCompletionsForDate(userId, todayStr());
+        const completions = await storage.getRecoveryCompletionsForDate(userId, todayStr(req));
         const completedIds = completions.map(c => c.modalityId);
         res.json({
-          date: todayStr(),
+          date: todayStr(req),
           context: ctx,
           plan,
           completedModalityIds: completedIds,
@@ -20824,7 +20828,7 @@ async function registerWearableAndBillingRoutes(
         const since = typeof req.query.since === "string" ? req.query.since : null;
         const rows = since
           ? await storage.getRecoveryCompletionsSince(userId, since)
-          : await storage.getRecoveryCompletionsForDate(userId, todayStr());
+          : await storage.getRecoveryCompletionsForDate(userId, todayStr(req));
         res.json(rows);
       } catch (e: any) {
         res.status(500).json({ message: e.message });
@@ -20851,7 +20855,7 @@ async function registerWearableAndBillingRoutes(
           userId,
           modalityId: parsed.data.modalityId,
           category,
-          completedDate: parsed.data.completedDate ?? todayStr(),
+          completedDate: parsed.data.completedDate ?? todayStr(req),
           durationSec: parsed.data.durationSec ?? modality.duration,
         });
         res.json(row);
@@ -20863,7 +20867,7 @@ async function registerWearableAndBillingRoutes(
     app.delete("/api/recovery/completions/:modalityId", isAuthenticated, async (req, res) => {
       try {
         const userId = getUserId(req);
-        const date = typeof req.query.date === "string" ? req.query.date : todayStr();
+        const date = typeof req.query.date === "string" ? req.query.date : todayStr(req);
         await storage.deleteRecoveryCompletion(userId, String(req.params.modalityId), date);
         res.status(204).end();
       } catch (e: any) {
@@ -20880,7 +20884,7 @@ async function registerWearableAndBillingRoutes(
     app.get("/api/recovery/streak", isAuthenticated, async (req, res) => {
       try {
         const userId = getUserId(req);
-        const today = todayStr();
+        const today = todayStr(req);
         const yesterday = (() => {
           const d = new Date();
           d.setUTCDate(d.getUTCDate() - 1);

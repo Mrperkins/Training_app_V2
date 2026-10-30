@@ -7,6 +7,7 @@
  */
 
 import { brandName } from "@/lib/tenant";
+import { C } from "@/lib/volt";
 import { useState, useRef, useCallback } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -291,7 +292,7 @@ export default function FormAuditUpload() {
       <div className="space-y-1 mb-5">
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-widest">Predictive Coaching</p>
         <h1 className="text-2xl font-extrabold tracking-tight" data-testid="text-page-title">
-          AI <span className="text-blue-400">Form Audit</span>
+          AI <span style={{ color: C.volt }}>Form Audit</span>
         </h1>
       </div>
 

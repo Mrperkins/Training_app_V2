@@ -125,6 +125,45 @@ function classifyForceCurve(name: string, equipment: string): string {
   return "linear";
 }
 
+// Joint actions by movement pattern. The muscle-group template alone gave
+// every quad exercise the same actions, so the swap engine scored a Leg
+// Extension as a 100% match for a Back Squat. Patterns are checked in
+// order; the first hit wins. Returns null when no pattern applies.
+const JOINT_ACTION_PATTERNS: Array<[RegExp, string[]]> = [
+  [/leg extension|sissy/, ["knee_extension"]],
+  [/leg curl|ham curl|nordic|glute ham/, ["knee_flexion"]],
+  [/calf raise/, ["ankle_plantarflexion"]],
+  [/squat|leg press|lunge|step[- ]?up|hack/, ["knee_extension", "hip_extension", "ankle_dorsiflexion"]],
+  [/romanian|rdl|good morning|hinge|hyperextension|pull[- ]through|back extension/, ["hip_extension"]],
+  [/deadlift|block pull|rack pull/, ["hip_extension", "knee_extension"]],
+  [/hip thrust|glute bridge|kickback/, ["hip_extension"]],
+  [/abduction|lateral walk/, ["hip_abduction"]],
+  [/flye|fly\b|pec deck/, ["shoulder_horizontal_adduction"]],
+  [/reverse pec deck|reverse .*fl(y|ye)|rear delt|face pull|pull[- ]apart/, ["shoulder_horizontal_abduction", "scapular_retraction"]],
+  [/lateral raise/, ["shoulder_abduction"]],
+  [/front raise/, ["shoulder_flexion"]],
+  [/upright row/, ["shoulder_abduction", "elbow_flexion"]],
+  [/shrug/, ["scapular_elevation"]],
+  [/overhead press|military|shoulder press|arnold|landmine press|push press/, ["shoulder_flexion", "elbow_extension"]],
+  [/skull|pressdown|pushdown|tricep(s)? extension|kickback/, ["elbow_extension"]],
+  [/close[- ]grip bench|tricep dip/, ["elbow_extension", "shoulder_horizontal_adduction"]],
+  [/bench|floor press|push[- ]?up|dip\b|chest press|decline .*press|incline .*press/, ["shoulder_horizontal_adduction", "elbow_extension"]],
+  [/pullover/, ["shoulder_extension"]],
+  [/pull[- ]?up|chin[- ]?up|pulldown/, ["shoulder_adduction", "elbow_flexion"]],
+  [/row\b/, ["shoulder_extension", "scapular_retraction", "elbow_flexion"]],
+  [/curl/, ["elbow_flexion"]],
+  [/crunch|sit[- ]?up|leg raise/, ["spinal_flexion"]],
+  [/plank|dead bug|pallof/, ["spinal_stabilization"]],
+];
+
+export function jointActionsForName(name: string): string[] | null {
+  const n = name.toLowerCase();
+  // Reverse-fly variants must not fall into the chest fly bucket.
+  if (/reverse pec deck|reverse .*fl(y|ye)|rear delt/.test(n)) return ["shoulder_horizontal_abduction", "scapular_retraction"];
+  for (const [re, actions] of JOINT_ACTION_PATTERNS) if (re.test(n)) return actions;
+  return null;
+}
+
 function isUnilateralName(name: string): boolean {
   const n = name.toLowerCase();
   return /\b(single|one|split|bulgarian|step[- ]?up|lunge|pistol|shrimp|skater|alternating)\b/.test(n)
@@ -145,7 +184,7 @@ async function backfillExerciseBiomechanics(): Promise<void> {
         secondaryMovers: m.secondary,
         plane: m.plane,
         forceCurve: classifyForceCurve(ex.name, equipTok),
-        jointActions: m.actions,
+        jointActions: jointActionsForName(ex.name) ?? m.actions,
         unilateral: isUnilateralName(ex.name),
         requiredEquipment: req,
       })
@@ -155,6 +194,25 @@ async function backfillExerciseBiomechanics(): Promise<void> {
   if (updated > 0) {
     console.log(`[seed] backfilled biomechanical metadata on ${updated} exercise(s)`);
   }
+}
+
+// Rows stamped by the old template still carry their muscle group's generic
+// actions. Re-derive those from the movement pattern; rows a coach edited
+// (anything that no longer matches the template) are left alone.
+async function refineTemplateJointActions(): Promise<void> {
+  const rows = await db.select().from(exercises);
+  let updated = 0;
+  for (const ex of rows) {
+    const m = MOVER_BY_MUSCLE[(ex.muscleGroup || "").toLowerCase()] ?? MOVER_BY_MUSCLE.full_body;
+    const cur = ex.jointActions ?? [];
+    const isTemplate = cur.length === m.actions.length && cur.every((a, i) => a === m.actions[i]);
+    if (!isTemplate) continue;
+    const next = jointActionsForName(ex.name);
+    if (!next || (next.length === cur.length && next.every((a, i) => a === cur[i]))) continue;
+    await db.update(exercises).set({ jointActions: next }).where(eq(exercises.id, ex.id));
+    updated += 1;
+  }
+  if (updated > 0) console.log(`[seed] refined joint actions on ${updated} exercise(s)`);
 }
 
 async function backfillExerciseContraindications(): Promise<void> {
@@ -397,6 +455,7 @@ export async function seedDatabase(storage: IStorage) {
     await backfillProgramPathways();
     await backfillExerciseContraindications();
     await backfillExerciseBiomechanics();
+    await refineTemplateJointActions();
 
     const allExercises = await storage.getExercises();
     const needsUpdate = allExercises.some(e => !e.description || !e.instructions);
@@ -414,6 +473,7 @@ export async function seedDatabase(storage: IStorage) {
   console.log(`Created ${exerciseMap.size} exercises`);
   await backfillExerciseContraindications();
   await backfillExerciseBiomechanics();
+  await refineTemplateJointActions();
 
   // ==================== POWERBUILDING 4x/Week ====================
   console.log("Seeding Powerbuilding 4x/Week program...");

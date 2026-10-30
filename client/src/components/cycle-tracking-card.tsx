@@ -12,6 +12,7 @@
 // All cycle copy is athlete-facing only — the coach sees a scrubbed
 // projection in `coach-client-detail.tsx`.
 
+import { todayKey } from "@/lib/dates";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -169,7 +170,7 @@ function ToggleRow({ label, description, checked, disabled, testId, onChange }: 
 export function CycleLogCard() {
   const { toast } = useToast();
   const { data, isLoading } = useQuery<CycleMeResp>({ queryKey: ["/api/cycle/me"] });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayKey();
 
   // Pre-fill the form from today's log if it exists, otherwise the latest log.
   const todaysLog = useMemo(

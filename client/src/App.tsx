@@ -604,6 +604,19 @@ function CoachAppShell({
     if (location === "/messages" || location.startsWith("/messages/")) setLocation("/coach/triage");
   }, [location]);
 
+  // /profile is the athlete profile. A coach who never set one up would land
+  // in the athlete onboarding; send them to their coach profile instead.
+  // Coaches who also train (athlete onboarding done) keep their athlete page.
+  const { data: athleteProfile } = useQuery<{ onboardingCompleted?: boolean } | null>({
+    queryKey: ["/api/profile"],
+    staleTime: 60 * 1000,
+  });
+  useEffect(() => {
+    if (location === "/profile" && athleteProfile !== undefined && !athleteProfile?.onboardingCompleted) {
+      setLocation("/coach/profile");
+    }
+  }, [location, athleteProfile]);
+
   // Redirect coaches who haven't finished the wizard yet.
   useEffect(() => {
     if (
@@ -992,9 +1005,10 @@ function AppLayout() {
     if (location === "/terms") return <Terms />;
     if (location === "/pricing") return onCoachHost ? <TenantLanding /> : <Pricing />;
     if (location === "/login-choice") return <LoginChoice />;
-    if (location.startsWith("/join/")) return <JoinInvite />;
-    if (location.startsWith("/coach/report/")) return <CoachAiReport />;
-    if (location.startsWith("/c/")) return <CoachLanding />;
+    // These read a URL parameter, so they must render inside a <Route>.
+    if (location.startsWith("/join/")) return <Route path="/join/:token" component={JoinInvite} />;
+    if (location.startsWith("/coach/report/")) return <Route path="/coach/report/:reportId" component={CoachAiReport} />;
+    if (location.startsWith("/c/")) return <Route path="/c/:slug" component={CoachLanding} />;
     if (onCoachHost) return <TenantLanding />;
     // The marketplace and creators' shared channel links work signed out.
     if (location === "/discover" || location === "/with") return <DiscoverPage />;

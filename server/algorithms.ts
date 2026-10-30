@@ -901,12 +901,16 @@ export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[
 
     const cMover = normToken(c.primaryMover) || normToken(c.muscleGroup);
     const moverMatch = cMover && targetMover && cMover === targetMover;
+    // Weights sum to 100: mover 35, plane 15, curve 15, joint actions 20,
+    // same equipment 10, same laterality 5. The last two separate a true
+    // variant (Low-Bar Squat for Back Squat) from a merely related lift
+    // (Walking Lunge), which previously all tied at 100.
     if (moverMatch) {
-      score += 40;
+      score += 35;
       reasons.push("Same primary mover");
     } else if (normToken(c.muscleGroup) === targetMuscle) {
       // Fallback when biomech metadata is missing on either side.
-      score += 25;
+      score += 20;
       reasons.push("Same muscle group");
     } else {
       // Different muscle group entirely — hard reject.
@@ -923,7 +927,7 @@ export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[
       return null;
     }
     if (targetPlane && cPlane === targetPlane) {
-      score += 20;
+      score += 15;
       reasons.push(`Same plane (${targetPlane})`);
     }
 
@@ -932,7 +936,7 @@ export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[
       return null;
     }
     if (targetCurve && cCurve === targetCurve) {
-      score += 20;
+      score += 15;
       reasons.push(`Same force curve (${targetCurve})`);
     }
 
@@ -949,6 +953,14 @@ export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[
           reasons.push(`Joint actions overlap ${Math.round(jaccard * 100)}%`);
         }
       }
+    }
+
+    if (normToken(c.equipment) && normToken(c.equipment) === normToken(target.equipment)) {
+      score += 10;
+      reasons.push("Same equipment");
+    }
+    if (c.unilateral != null && target.unilateral != null && c.unilateral === target.unilateral) {
+      score += 5;
     }
 
     if (!equipmentAvailable) {

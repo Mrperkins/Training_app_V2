@@ -3662,11 +3662,11 @@ export default function AssessmentsPage() {
 
   return (
     <div style={{ minHeight: "100vh", background: C.ink, color: C.t1 }}>
-      {/* First-run audio coach intro — auto-opens once on the user's first
-          camera-driven session and is then hidden via cueVoicePrefs.
-          introCompletedAt. Mounted at the page level so it surfaces no
-          matter which assessment screen the user lands on. */}
-      <VoiceCoachIntro />
+      {/* First-run audio coach intro — opens once, when the user actually
+          enters a camera-driven screen (not on arrival at the hub, where it
+          blocked the list before they had chosen anything). Hidden after via
+          cueVoicePrefs.introCompletedAt. */}
+      {activeType !== null && ASSESSMENTS.find((a) => a.type === activeType)?.supportsAi && <VoiceCoachIntro />}
       {activeType === null && (
         <HubView
           assessments={assessments}

@@ -628,7 +628,10 @@ export const userProfiles = pgTable("user_profiles", {
   timeFormat: text("time_format").default("12h"),                // 12h | 24h
   language: text("language").default("en"),
   themePreference: text("theme_preference").default("system"),   // light | dark | system (system = the direction's designed default)
-  skinPreference: text("skin_preference").default("signature"),  // signature | atlas | ember | clinic (volt = legacy alias)
+  skinPreference: text("skin_preference").default("signature"),
+  // IANA zone last reported by the athlete's device; background jobs use it
+  // for "today" when there is no request to read it from.
+  timeZone: text("time_zone"),  // signature | atlas | ember | clinic (volt = legacy alias)
   notifTraining: boolean("notif_training").default(true),
   notifRecovery: boolean("notif_recovery").default(true),
   notifNutrition: boolean("notif_nutrition").default(true),

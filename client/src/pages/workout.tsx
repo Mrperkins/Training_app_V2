@@ -5104,7 +5104,7 @@ function ComprehensiveWorkoutSummary(props: {
               {/* 0-10 tappable star row */}
               <div>
                 <p style={{ color: C.t4, fontSize: 11, marginBottom: 8 }}>Tap a star to rate (0 = worst, 10 = best)</p>
-                <div style={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "nowrap", overflowX: "auto", paddingBottom: 4 }} data-testid="row-score-stars">
+                <div style={{ display: "flex", gap: 0, alignItems: "center", flexWrap: "nowrap", paddingBottom: 4 }} data-testid="row-score-stars">
                   {Array.from({ length: 11 }, (_, i) => {
                     const isSelected = feedbackScore !== null && i <= feedbackScore;
                     const col = i >= 7 ? C.emerald : i >= 5 ? C.amber : C.crimson;
@@ -5115,7 +5115,7 @@ function ComprehensiveWorkoutSummary(props: {
                         data-testid={`button-score-${i}`}
                         title={`Score ${i}/10`}
                         style={{
-                          flexShrink: 0, width: 32, height: 32, fontSize: 18, lineHeight: 1,
+                          flex: "1 1 0", minWidth: 0, height: 36, fontSize: 18, lineHeight: 1,
                           background: "transparent", border: "none",
                           cursor: "pointer", color: isSelected ? col : C.t5,
                           transition: "color 0.1s, transform 0.1s",

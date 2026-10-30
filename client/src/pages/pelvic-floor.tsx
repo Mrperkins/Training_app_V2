@@ -11,6 +11,7 @@
 //   7. Kegel Protocol card (4-week progressive plan)
 //   8. "See a Pelvic PT" CTA when any symptom ≥ 2 for 3+ consecutive days
 
+import { todayKey } from "@/lib/dates";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -92,7 +93,7 @@ function shortDate(iso: string): string {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayKey();
 }
 
 /** Returns true if any single symptom score is ≥ 2 for 3+ consecutive days. */

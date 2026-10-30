@@ -143,7 +143,7 @@ function FormAuditList() {
             lineHeight: 1.05,
           }}
         >
-          AI <span style={{ color: C.sapphire }}>Form Audit</span>
+          AI <span style={{ color: C.volt }}>Form Audit</span>
         </h1>
       </div>
 
@@ -368,7 +368,7 @@ function FormAuditDetail({ id }: { id: number }) {
             lineHeight: 1.05,
           }}
         >
-          AI <span style={{ color: C.sapphire }}>Form Audit</span>
+          AI <span style={{ color: C.volt }}>Form Audit</span>
         </h1>
       </div>
 

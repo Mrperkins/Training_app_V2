@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { todayKey, dateKey } from "@/lib/dates";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -283,10 +284,10 @@ function scaledMacro(item: { name: string; qty?: string }, extra?: Record<string
   return { p: base.p * k, c: base.c * k, f: base.f * k, cal: base.cal * k };
 }
 
-function getTodayStr() { return new Date().toISOString().split("T")[0]; }
+function getTodayStr() { return todayKey(); }
 function shiftDate(s: string, d: number) {
-  const dt = new Date(s + "T00:00:00"); dt.setDate(dt.getDate() + d);
-  return dt.toISOString().split("T")[0];
+  const dt = new Date(s + "T12:00:00"); dt.setDate(dt.getDate() + d);
+  return dateKey(dt);
 }
 function fileToBase64(file: File): Promise<{ base64: string; mediaType: string }> {
   return new Promise((resolve, reject) => {

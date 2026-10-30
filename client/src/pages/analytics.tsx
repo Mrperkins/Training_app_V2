@@ -20,7 +20,7 @@ import { C, tint } from "@/lib/volt";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUnits } from "@/hooks/use-units";
 import { lbToKg } from "@/lib/units";
-import { asDate } from "@/lib/dates";
+import { asDate, todayKey } from "@/lib/dates";
 
 // ─── Local design tokens — map mockup palette onto Aithōs system ────────
 const D = {
@@ -150,7 +150,7 @@ const linReg = (data: number[]) => {
   const intercept = my - slope * mx;
   return data.map((_, i) => slope * i + intercept);
 };
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const todayISO = () => todayKey();
 const shiftISO = (iso: string, days: number) => {
   const d = new Date(iso + "T00:00:00");
   d.setDate(d.getDate() + days);

@@ -4,6 +4,7 @@
  * Background coach-alert scanner. Every 15 minutes, walks each coach's roster and emits alert rows for clients who breached configured thresholds.
  */
 
+import { dayKeyIn } from "./local-day";
 import { storage } from "./storage";
 import { log } from "./index";
 import type { InsertCoachAlert } from "@shared/schema";
@@ -192,11 +193,12 @@ async function ruleNutritionGap(clientUserId: string): Promise<RuleResult | null
   const profile = await storage.getUserProfile(clientUserId);
   const target = profile?.recommendedProteinG;
   if (!target || target < 50) return null;
-  const today = new Date().toISOString().slice(0, 10);
+  // Nutrition logs are keyed by the athlete's local day.
+  const tz = (profile as any)?.timeZone as string | null | undefined;
   let totalProtein = 0;
   let daysWithLogs = 0;
   for (let i = 0; i < 7; i++) {
-    const d = new Date(Date.now() - i * DAY_MS).toISOString().slice(0, 10);
+    const d = dayKeyIn(tz, new Date(Date.now() - i * DAY_MS));
     const logs = await storage.getNutritionLogsByDate(d, clientUserId);
     if (logs.length > 0) {
       daysWithLogs += 1;

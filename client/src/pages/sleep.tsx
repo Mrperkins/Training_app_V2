@@ -2,6 +2,7 @@
 // Last-night score, 7/30/90-day HRV/score trend, Tonight's Plan card,
 // hygiene checklist + manual log fallback, and a "How sleep affected today"
 // readiness-delta panel. Linked from Recovery hub + Home dashboard widget.
+import { todayKey } from "@/lib/dates";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
@@ -201,7 +202,7 @@ export default function Sleep() {
   const saveHygiene = (next: Record<string, boolean>) => {
     setHygieneState(next);
     saveMut.mutate({
-      date: latest?.date ?? new Date().toISOString().slice(0, 10),
+      date: latest?.date ?? todayKey(),
       hygiene: next,
     });
   };
@@ -212,7 +213,7 @@ export default function Sleep() {
       return;
     }
     saveMut.mutate({
-      date: new Date().toISOString().slice(0, 10),
+      date: todayKey(),
       bedtime,
       waketime,
       qualityRating: quality,
