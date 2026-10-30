@@ -400,7 +400,7 @@ function ClientBottomNav() {
   const shownTabs = tabs.filter(t => tabVisible(t.testId));
   return (
     <nav
-      className="aithos-dock fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
       style={{ background: "var(--ink)", borderTop: "1px solid var(--seam)" }}
       data-testid="nav-bottom"
     >
@@ -438,7 +438,7 @@ function CoachBottomNav() {
 
   return (
     <nav
-      className="aithos-dock fixed bottom-0 left-0 right-0 z-50 safe-area-bottom lg:hidden"
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom lg:hidden"
       style={{
         background: tint(C.ink, 92),
         backdropFilter: "blur(24px) saturate(180%)",
@@ -633,12 +633,12 @@ function CoachAppShell({
   const hideNav = isOnboarding;
 
   return (
-    <div className="aithos-root min-h-screen lg:flex" data-coach-shell style={{ background: C.ink, color: C.t1 }}>
+    <div className="min-h-screen lg:flex" data-coach-shell style={{ background: C.ink, color: C.t1 }}>
       {!hideNav && <CoachDesktopSidebar />}
       <div className="flex-1 min-w-0">
         {!hideHeader && (
           <header
-            className="aithos-chrome sticky top-0 z-50 safe-area-top"
+            className="sticky top-0 z-50 safe-area-top"
             style={{
               background: tint(C.ink, 92),
               backdropFilter: "blur(24px) saturate(180%)",
@@ -672,7 +672,7 @@ function AffiliateBottomNav() {
   ];
   return (
     <nav
-      className="aithos-dock fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
+      className="fixed bottom-0 left-0 right-0 z-50 safe-area-bottom"
       style={{
         background: tint(C.ink, 92),
         backdropFilter: "blur(24px) saturate(180%)",
@@ -783,10 +783,10 @@ function ClientAppShell({
 
   return (
     <BrandingProvider>
-      <div className="aithos-root min-h-screen" style={{ background: C.ink, color: C.t1 }}>
+      <div className="min-h-screen" style={{ background: C.ink, color: C.t1 }}>
         {!hideHeader && (
           <header
-            className="aithos-chrome sticky top-0 z-50 safe-area-top"
+            className="sticky top-0 z-50 safe-area-top"
             style={{
               background: tint(C.ink, 94),
               backdropFilter: "blur(24px) saturate(180%)",

@@ -35,11 +35,6 @@ const sigFont = {
   serif: '"Bodoni Moda", "Didot", Georgia, serif',
 };
 
-// Glass material (see index.css, "Signature glass"): panes blur, insets tint.
-const glassPane = { background: 'var(--glass-pane)', backdropFilter: 'var(--glass-blur)', WebkitBackdropFilter: 'var(--glass-blur)',
-  border: '1px solid var(--glass-edge)', boxShadow: 'var(--glass-shadow)' };
-const glassCircle = { ...glassPane, boxShadow: 'inset 0 1px 0 0 var(--glass-spec)' };
-
 // Inbox bell, same data as the secondary-page header so every screen has it.
 function SBell({ T }) {
   const { data } = useQuery({ queryKey: ["/api/inbox/unread-count"], refetchInterval: 30_000, staleTime: 15_000 });
@@ -47,8 +42,8 @@ function SBell({ T }) {
   return (
     <Link href="/inbox">
       <div data-testid="link-inbox-bell" aria-label={count ? `Inbox, ${count} unread` : "Inbox"}
-        style={{ position: 'relative', width: 42, height: 42, borderRadius: 21, ...glassCircle,
-        display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        style={{ position: 'relative', width: 40, height: 40, borderRadius: 20, border: `1px solid ${T.line}`,
+        background: T.surface, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="bell" size={16} color={T.t2}/>
         {count > 0 && <span data-testid="badge-inbox-unread" style={{ position: 'absolute', top: -2, right: -2, minWidth: 16, height: 16,
           padding: '0 4px', borderRadius: 8, background: T.accent, color: '#07070A', fontSize: 10, fontWeight: 800,
@@ -68,13 +63,13 @@ function SHeader({ T, title, sub, kicker }) {
         <button
           onClick={() => window.dispatchEvent(new Event("volt:open-menu"))}
           aria-label="Open menu"
-          style={{ width: 42, height: 42, borderRadius: 21, ...glassCircle, cursor: 'pointer',
-          color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          style={{ width: 40, height: 40, borderRadius: 20, border: `1px solid ${T.line}`, cursor: 'pointer',
+          background: T.surface, color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="user" size={16} color={T.t2}/>
         </button>
         </div>
       </div>
-      <div style={{ height: 18 }}/>
+      <div style={{ height: 1, background: T.line, margin: '10px 0 22px' }}/>
       {kicker && <div style={{ fontFamily: sigFont.mono, fontSize: 11, letterSpacing: '0.16em', color: T.t3, textTransform: 'uppercase' }}>{kicker}</div>}
       <h1 style={{ fontFamily: sigFont.body, fontSize: 40, fontWeight: 800,
         color: T.t1, margin: '10px 0 0', letterSpacing: '-0.025em', lineHeight: 0.95, textWrap: 'balance' }}>{title}</h1>
@@ -95,35 +90,29 @@ function STabs({ T, active='home' }) {
   ];
   const tabVisible = useTabVisible();
   const shown = items.filter(it => tabVisible(it.id));
-  // A floating glass dock; the active tab sits in its own lit lozenge.
   return (
-    <nav aria-label="Main" data-testid="sig-dock" style={{ position: 'absolute', left: 12, right: 12, bottom: 'calc(10px + env(safe-area-inset-bottom, 0px))',
-      maxWidth: 560, margin: '0 auto', display: 'flex', gap: 2, padding: 6, borderRadius: 28, zIndex: 20,
-      background: 'var(--glass-chrome)', backdropFilter: 'var(--glass-blur-chrome)', WebkitBackdropFilter: 'var(--glass-blur-chrome)',
-      border: '1px solid var(--glass-edge-strong)', boxShadow: 'var(--glass-shadow-chrome)' }}>
+    <div style={{ display: 'flex', borderTop: `1px solid ${T.line}`, background: T.bg, paddingBottom: "max(14px, env(safe-area-inset-bottom))", paddingLeft: "max(0px, calc((100% - 620px) / 2))", paddingRight: "max(0px, calc((100% - 620px) / 2))" }}>
       {shown.map(it => {
         const on = it.id === active;
         return (
           <button key={it.id} onClick={() => navigate(ROUTES[it.id])} aria-current={on ? 'page' : undefined} style={{ flex: 1, display: 'flex', flexDirection: 'column',
-            alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: 4, cursor: 'pointer', borderRadius: 22,
-            background: on ? 'linear-gradient(180deg, rgba(205,178,124,0.20), rgba(205,178,124,0.08))' : 'none',
-            border: on ? '1px solid rgba(205,178,124,0.35)' : '1px solid transparent',
-            boxShadow: on ? 'inset 0 1px 0 0 rgba(255,255,255,0.10)' : 'none', transition: 'background 200ms ease, border-color 200ms ease' }}>
-            <Icon name={it.n} size={20} color={on ? T.accent : T.t2} stroke={on ? 1.8 : 1.5}/>
-            <span style={{ fontFamily: sigFont.body, fontSize: 10.5, letterSpacing: '0.01em', color: on ? T.t1 : T.t3, fontWeight: on ? 600 : 500 }}>{it.l}</span>
+            alignItems: 'center', padding: '12px 0 4px', gap: 5, cursor: 'pointer', background: 'none', border: 'none' }}>
+            <Icon name={it.n} size={21} color={on ? T.accent : T.t3} stroke={on ? 1.8 : 1.5}/>
+            <span style={{ fontFamily: sigFont.body, fontSize: 11, color: on ? T.t1 : T.t3, fontWeight: on ? 600 : 500 }}>{it.l}</span>
+            <span style={{ width: 4, height: 4, borderRadius: 2, background: on ? T.accent : 'transparent' }}/>
           </button>
         );
       })}
-    </nav>
+    </div>
   );
 }
 
 function SScreen({ T, children, active }) {
   return (
-    <div style={{ position: 'relative', height: "100dvh", display: "flex", flexDirection: "column", background: 'transparent', overflow: "hidden" }}>
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', color: T.t1, fontFamily: sigFont.body }}>
+    <div style={{ height: "100dvh", display: "flex", flexDirection: "column", background: T.bg, overflow: "hidden" }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bg, color: T.t1, fontFamily: sigFont.body }}>
         <div style={{ height: "env(safe-area-inset-top, 12px)", flex: "0 0 auto" }}/>
-        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', overscrollBehavior: 'contain', paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))' }}>{children}</div>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', overscrollBehavior: 'contain', paddingBottom: 8 }}>{children}</div>
         <STabs T={T} active={active}/>
       </div>
     </div>
@@ -131,15 +120,7 @@ function SScreen({ T, children, active }) {
 }
 
 const kit = {
-  tokens: sigTokens, font: sigFont, radius: 22,
-  panel: glassPane,
-  // Look comes from the .sg-btn-* rules in index.css (gradient edge ring needs ::before).
-  btnPrimary: { className: 'sg-btn-primary' },
-  btnSecondary: { className: 'sg-btn-secondary' },
-  sheet: { background: 'var(--glass-sheet)', backdropFilter: 'var(--glass-blur-chrome)', WebkitBackdropFilter: 'var(--glass-blur-chrome)',
-    borderTop: '1px solid var(--glass-edge-strong)', boxShadow: 'var(--glass-shadow-chrome)' },
-  scrim: { background: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)' },
-  field: { background: 'var(--glass-inset)', border: '1px solid var(--glass-edge-strong)' },
+  tokens: sigTokens, font: sigFont, radius: 20,
   titleStyle: { fontSize: 28, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '-0.02em', lineHeight: 0.98, marginTop: 10 },
   labelFont: sigFont.mono, labelSize: 10.5, labelLS: '0.16em', numFont: sigFont.body,
   Screen: SScreen, Header: SHeader,
