@@ -756,6 +756,40 @@ html[data-mode="light"] {
   font-weight: 500;
   letter-spacing: -0.02em;
 }
+/* Signature: secondary page titles use the same display headline as the
+   tab screens (heavy grotesk, tight tracking), not a small medium-weight h1. */
+html[data-skin="signature"] .aithos-shell :is(h1, .page-title, [data-testid="text-page-title"], [data-testid="text-programs-title"], [style*="font-size: 26px"][style*="font-weight: 500"][style*="line-height: 1.15"]) {
+  font-family: "Hanken Grotesk", -apple-system, system-ui, sans-serif !important;
+  font-size: clamp(30px, 8.5vw, 38px) !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.025em !important;
+  line-height: 1 !important;
+  text-wrap: balance;
+}
+html[data-skin="signature"] .aithos-shell .onb-sub {
+  font-family: "Bodoni Moda", Didot, Georgia, serif;
+  font-style: italic;
+  font-size: 16px !important;
+  line-height: 1.45 !important;
+}
+html[data-skin="signature"] .aithos-shell h2 {
+  font-family: "Hanken Grotesk", -apple-system, system-ui, sans-serif;
+  letter-spacing: -0.015em;
+}
+
+/* Signature: older pages hard-code Tailwind blue/sky/cyan/teal/lime/indigo
+   as decorative accents. Under Signature those read as off-brand, so fold
+   them into the champagne accent. Status colours (red, amber, green) stay. */
+html[data-skin="signature"] .aithos-shell :is([class*="text-blue-"], [class*="text-sky-"], [class*="text-cyan-"], [class*="text-teal-"], [class*="text-lime-"], [class*="text-indigo-"]) {
+  color: var(--volt) !important;
+}
+html[data-skin="signature"] .aithos-shell :is([class*="border-blue-"], [class*="border-sky-"], [class*="border-cyan-"], [class*="border-teal-"], [class*="border-lime-"], [class*="border-indigo-"]) {
+  border-color: color-mix(in srgb, var(--volt) 28%, transparent) !important;
+}
+html[data-skin="signature"] .aithos-shell :is([class*="bg-blue-"], [class*="bg-sky-"], [class*="bg-cyan-"], [class*="bg-teal-"], [class*="bg-lime-"], [class*="bg-indigo-"]) {
+  background-color: color-mix(in srgb, var(--volt) 14%, transparent) !important;
+}
+
 /* Buttons on secondary pages: sentence case like the tab screens, not
    tracked all-caps. (Labels written in caps in the source stay as written.) */
 .aithos-shell button.uppercase,

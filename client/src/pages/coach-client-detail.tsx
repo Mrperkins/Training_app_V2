@@ -29,7 +29,7 @@ import { C, Dots, Label, Num, tint } from "@/lib/volt";
 import type { Program, BiomarkerPanel, BiomarkerTier } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, ADAPTED_SESSION_LABELS, type AdaptedSessionType } from "@shared/pathways";
 import { weeksPostpartum, monthsPostpartum, lactationAdjustment } from "@shared/postpartum";
-import { asDate } from "@/lib/dates";
+import { asDate, todayKey } from "@/lib/dates";
 
 // Task #266: shape returned by /api/coach/clients/:id/biomarker-triage. Mirrors
 // `BiomarkerTriageResult` in server/biomarker-triage.ts but lives here so the
@@ -1079,7 +1079,7 @@ export default function CoachClientDetail() {
   // them to numbers right before the mutation fires.
   const [bmOpen, setBmOpen] = useState(false);
   const [bmShowHistory, setBmShowHistory] = useState(false);
-  const [bmDate, setBmDate] = useState<string>(() => new Date().toISOString().split("T")[0]);
+  const [bmDate, setBmDate] = useState<string>(() => todayKey());
   const [bmSex, setBmSex] = useState<"" | "male" | "female">("");
   const [bmFreeT, setBmFreeT] = useState("");
   const [bmCort, setBmCort] = useState("");
@@ -1259,7 +1259,7 @@ export default function CoachClientDetail() {
   const trainerLogMealMutation = useMutation({
     mutationFn: async () => {
       if (!clientId) throw new Error("No client");
-      const today = new Date().toISOString().split("T")[0];
+      const today = todayKey();
       const res = await apiRequest("POST", `/api/coach/clients/${clientId}/nutrition-logs`, {
         logDate: today,
         foodName: tmName,
@@ -1663,7 +1663,7 @@ export default function CoachClientDetail() {
   };
 
   function openBiomarkerDialog() {
-    setBmDate(new Date().toISOString().split("T")[0]);
+    setBmDate(todayKey());
     // Carry forward last-known sex so coaches don't re-pick it every visit.
     const lastSex = biomarkerTriageQuery.data?.latest?.sex as ("male" | "female" | null | undefined);
     setBmSex(lastSex ?? "");
@@ -1715,7 +1715,7 @@ export default function CoachClientDetail() {
   const eaRiskLabel = eaTier === "low_clinical" ? "EA RISK" : eaTier === "reduced" ? "EA WATCH" : null;
 
   const totalCaloriesToday = recentNutrition
-    .filter(n => n.logDate === new Date().toISOString().split("T")[0])
+    .filter(n => n.logDate === todayKey())
     .reduce((s, n) => s + n.calories, 0);
 
   const activeAssignments = assignments?.filter(a => a.isActive) ?? [];

@@ -469,9 +469,13 @@ export async function evaluateClient(
       }
     }
 
-    // Idempotency: skip if open suggestion already exists for this client+exercise
-    const existing = await storage.findOpenSuggestion(coachUserId, clientUserId, programExerciseId, exerciseId);
-    if (existing) continue;
+    // One open suggestion per client+exercise. The scan groups sets by
+    // exercise, but the program-exercise row it picks changes between runs
+    // (every freeform or re-built workout gets new rows), so matching on
+    // programExerciseId let the same lift pile up in the coach's queue.
+    const existing = await storage.findOpenSuggestion(coachUserId, clientUserId, null, exerciseId);
+    // A coach who already edited the pending card owns it; leave it alone.
+    if (existing?.edited) continue;
     // Honor the 7-day cooldown after a coach dismissal.
     const recentDismiss = await storage.findRecentDismissed(coachUserId, clientUserId, programExerciseId, exerciseId, new Date());
     if (recentDismiss) continue;
@@ -514,6 +518,22 @@ export async function evaluateClient(
       edited: false,
       reEvaluateAfter: null,
     };
+    if (existing) {
+      // Same lift already queued: refresh it with the newest numbers instead
+      // of adding a second card. Skip the write when nothing changed.
+      const same = existing.programExerciseId === payload.programExerciseId
+        && existing.suggestionType === payload.suggestionType
+        && existing.currentWeight === payload.currentWeight
+        && existing.proposedWeight === payload.proposedWeight
+        && existing.proposedReps === payload.proposedReps
+        && existing.proposedSets === payload.proposedSets;
+      if (!same) {
+        const { status: _s, edited: _e, reEvaluateAfter: _r, coachUserId: _c, clientUserId: _u, ...fresh } = payload;
+        try { await storage.updateProgressionSuggestion(existing.id, coachUserId, fresh as any); }
+        catch (err: any) { if (!String(err?.code).startsWith("23")) throw err; }
+      }
+      continue;
+    }
     try {
       await storage.createProgressionSuggestion(payload);
       emitted += 1;

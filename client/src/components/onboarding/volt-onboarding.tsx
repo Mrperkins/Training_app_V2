@@ -3,6 +3,7 @@
 // Replaces the legacy 6-step OnboardingFlow inside profile.tsx. Built on top
 // of the Aithōs design tokens (see ../../lib/volt.tsx); inline styles are used
 // for the more bespoke pieces (display headers, neon buttons, generating arc).
+import { todayKey } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -319,7 +320,7 @@ function StepHeader({
         {title}
       </h1>
       {subtitle && (
-        <p style={{ color: D.soft, fontSize: 14, marginTop: 8, lineHeight: 1.4 }}>{subtitle}</p>
+        <p className="onb-sub" style={{ color: D.soft, fontSize: 14, marginTop: 8, lineHeight: 1.4 }}>{subtitle}</p>
       )}
     </div>
   );
@@ -2065,7 +2066,7 @@ function PathwayDetailStep({ form, update, accent }: { form: FormState; update: 
           value={form.weddingEventDate}
           onChange={e => update({ weddingEventDate: e.target.value })}
           data-testid="input-onboarding-wedding-date"
-          min={new Date().toISOString().slice(0, 10)}
+          min={todayKey()}
           style={{
             width: "100%",
             padding: "16px",
@@ -2093,7 +2094,7 @@ function PathwayDetailStep({ form, update, accent }: { form: FormState; update: 
               value={form.postpartumStartDate}
               onChange={e => update({ postpartumStartDate: e.target.value })}
               data-testid="input-onboarding-postpartum-date"
-              max={new Date().toISOString().slice(0, 10)}
+              max={todayKey()}
               style={{
                 width: "100%",
                 padding: "14px 16px",
@@ -2187,7 +2188,7 @@ function PathwayDetailStep({ form, update, accent }: { form: FormState; update: 
           value={form.dueDate}
           onChange={e => update({ dueDate: e.target.value })}
           data-testid="input-onboarding-due-date"
-          min={new Date().toISOString().slice(0, 10)}
+          min={todayKey()}
           style={{
             width: "100%",
             padding: "16px",

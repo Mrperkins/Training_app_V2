@@ -119,7 +119,7 @@ function FeedbackList() {
             }}
             data-testid="text-page-title"
           >
-            Coach <span style={{ color: C.sapphire }}>Feedback</span>
+            Coach <span style={{ color: C.volt }}>Feedback</span>
           </h1>
         </div>
 

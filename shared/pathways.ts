@@ -16,6 +16,7 @@ export type PathwayKey =
 export interface PathwayDefinition {
   key: PathwayKey;
   label: string;
+  /** Muted categorical tone; sits with every skin (no neon). */
   color: string;
   tagline: string;
   description: string;
@@ -29,7 +30,7 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   fatLoss: {
     key: "fatLoss",
     label: "Fat Loss",
-    color: "#3A8EFF",
+    color: "#8AA4C8",
     tagline: "Sustainable deficit. Lean for life.",
     description: "Moderate calorie deficit paired with strength preservation training.",
     idealFor: "Anyone targeting body fat reduction without sacrificing muscle.",
@@ -41,7 +42,7 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   hypertrophy: {
     key: "hypertrophy",
     label: "Hypertrophy",
-    color: "#C8FF00",
+    color: "#C9A86A",
     tagline: "Progressive overload. Maximum muscle.",
     description: "Volume and intensity progression engineered for muscle gain.",
     idealFor: "Athletes prioritizing size and strength over the next 8-16 weeks.",
@@ -53,7 +54,7 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   recomp: {
     key: "recomp",
     label: "Body Recomp",
-    color: "#9966FF",
+    color: "#A08CC4",
     tagline: "Burn fat. Build muscle. Simultaneously.",
     description: "Slight deficit, high protein, and lift-first programming.",
     idealFor: "Lifters with 2+ years of training experience holding bodyweight steady.",
@@ -65,7 +66,7 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   rehab: {
     key: "rehab",
     label: "Rehabilitation",
-    color: "#00C4B4",
+    color: "#7FB5A8",
     tagline: "Clinical recovery. Pain-free movement.",
     description: "Pain-gated progression with regression-first defaults.",
     idealFor: "Athletes returning from injury or working alongside a clinician.",
@@ -77,7 +78,7 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   wedding: {
     key: "wedding",
     label: "Wedding Prep",
-    color: "#FF5580",
+    color: "#D49AA4",
     tagline: "Look and feel extraordinary on your day.",
     description: "Date-anchored timeline with social-event nutrition buffers.",
     idealFor: "Athletes preparing for a wedding, photoshoot, or other anchor event.",
@@ -89,7 +90,7 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   intrapartum: {
     key: "intrapartum",
     label: "Intrapartum (Prenatal)",
-    color: "#FFB347",
+    color: "#D9B07A",
     tagline: "ACOG-aligned prenatal training, week-by-week.",
     description: "Trimester-aware programming with supine and balance lockouts after week 16, plus pelvic biomechanics work for delivery prep.",
     idealFor: "Pregnant athletes cleared by their care provider to continue training.",
@@ -107,7 +108,7 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   postpartum: {
     key: "postpartum",
     label: "Postpartum",
-    color: "#F5A623",
+    color: "#CF9F6A",
     tagline: "Safe, validated recovery for new mothers.",
     description: "Pelvic-floor-aware progression validated against postpartum guidelines.",
     idealFor: "Mothers returning to training, including in the first 12 months postpartum.",
@@ -129,7 +130,7 @@ export const PATHWAYS: Record<PathwayKey, PathwayDefinition> = {
   healthspan: {
     key: "healthspan",
     label: "Healthspan",
-    color: "#14B8A6",
+    color: "#86B7A6",
     tagline: "Train for the next 30 years.",
     description: "Longevity-first programming with Zone-2 base, weekly VO2 max intervals, and bone-loading lifts. Tracks biomarker trajectories over years.",
     idealFor: "Athletes optimizing for lifespan + healthspan — VO2 max, ApoB, hs-CRP, bone density.",

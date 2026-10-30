@@ -1,6 +1,7 @@
 /* eslint-disable */
 // @ts-nocheck
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { Icon } from "./runtime";
 import { useTabVisible } from "@/lib/tenant";
 import { Skinned, HomeScreen, RecoveryScreen, TrainScreen, ProgressScreen, NutritionScreen } from "./honest";
@@ -34,11 +35,31 @@ const sigFont = {
   serif: '"Bodoni Moda", "Didot", Georgia, serif',
 };
 
+// Inbox bell, same data as the secondary-page header so every screen has it.
+function SBell({ T }) {
+  const { data } = useQuery({ queryKey: ["/api/inbox/unread-count"], refetchInterval: 30_000, staleTime: 15_000 });
+  const count = data?.count ?? 0;
+  return (
+    <Link href="/inbox">
+      <div data-testid="link-inbox-bell" aria-label={count ? `Inbox, ${count} unread` : "Inbox"}
+        style={{ position: 'relative', width: 40, height: 40, borderRadius: 20, border: `1px solid ${T.line}`,
+        background: T.surface, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="bell" size={16} color={T.t2}/>
+        {count > 0 && <span data-testid="badge-inbox-unread" style={{ position: 'absolute', top: -2, right: -2, minWidth: 16, height: 16,
+          padding: '0 4px', borderRadius: 8, background: T.accent, color: '#07070A', fontSize: 10, fontWeight: 800,
+          display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1.5px solid ${T.bg}`, fontFamily: sigFont.body }}>{count > 9 ? '9+' : count}</span>}
+      </div>
+    </Link>
+  );
+}
+
 function SHeader({ T, title, sub, kicker }) {
   return (
     <div style={{ padding: '6px 22px 22px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
         <span style={{ fontFamily: sigFont.body, fontWeight: 700, fontSize: 15, letterSpacing: '0.22em', color: T.t1 }}>AITHŌS</span>
+        <div style={{ display: 'flex', gap: 10 }}>
+        <SBell T={T}/>
         <button
           onClick={() => window.dispatchEvent(new Event("volt:open-menu"))}
           aria-label="Open menu"
@@ -46,6 +67,7 @@ function SHeader({ T, title, sub, kicker }) {
           background: T.surface, color: T.t2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="user" size={16} color={T.t2}/>
         </button>
+        </div>
       </div>
       <div style={{ height: 1, background: T.line, margin: '10px 0 22px' }}/>
       {kicker && <div style={{ fontFamily: sigFont.mono, fontSize: 11, letterSpacing: '0.16em', color: T.t3, textTransform: 'uppercase' }}>{kicker}</div>}

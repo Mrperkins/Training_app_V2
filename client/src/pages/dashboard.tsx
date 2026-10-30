@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { todayKey } from "@/lib/dates";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
@@ -450,7 +451,7 @@ type WeddingPrepTimelineResp = {
   nextWeekChange: string;
 } | null;
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const todayISO = () => todayKey();
 
 // ── Helpers ─────────────────────────────────────────────────────────
 function parseRepsHigh(reps: string): number {

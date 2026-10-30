@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { todayKey } from "@/lib/dates";
 import { brandName } from "@/lib/tenant";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
@@ -174,7 +175,7 @@ function CreateGoalDialog({ onClose }: { onClose: () => void }) {
         direction,
         startValue: startNum,
         targetValue: targetNum,
-        startDate: new Date().toISOString().slice(0, 10),
+        startDate: todayKey(),
         targetDate,
       });
     },

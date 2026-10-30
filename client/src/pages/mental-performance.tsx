@@ -7,6 +7,7 @@
  * Route: /mental-performance
  */
 
+import { todayKey } from "@/lib/dates";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -42,7 +43,7 @@ interface LogFormState {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayKey();
 }
 
 function fmtDate(d: string): string {

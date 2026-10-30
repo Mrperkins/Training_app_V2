@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { todayKey } from "@/lib/dates";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -129,7 +130,7 @@ export default function Creatine() {
   const startProtocolMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/creatine/protocol", {
-        startDate: new Date().toISOString().slice(0, 10),
+        startDate: todayKey(),
         loadingDays: 7,
         loadingDoseG: 20,
         maintenanceDoseG: 5,
@@ -182,7 +183,7 @@ export default function Creatine() {
 
   const logMutation = useMutation({
     mutationFn: async (doseG: number) => {
-      const today = new Date().toISOString().split("T")[0];
+      const today = todayKey();
       await apiRequest("POST", "/api/creatine/log", { logDate: today, doseG });
     },
     onSuccess: () => {
@@ -247,7 +248,7 @@ export default function Creatine() {
     setCustomDose("");
   };
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = todayKey();
   const todayLog = logs?.find(l => l.logDate === todayStr);
 
   const statusColorMap: Record<string, string> = {

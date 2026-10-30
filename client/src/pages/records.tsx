@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { asDate } from "@/lib/dates";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,7 +47,7 @@ interface PersonalRecord {
 // (see `getMuscleGroupLabel`) so server and client agree on naming.
 
 function formatDate(d: string) {
-  const dt = new Date(d + "T00:00:00");
+  const dt = asDate(d);
   return dt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" });
 }
 
