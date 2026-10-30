@@ -4,7 +4,7 @@
  * Master Express route registry — every HTTP endpoint in the app is mounted here. Heavy use of inline Zod schemas + the `storage` interface to keep individual handlers thin.
  */
 
-import { dayKeyFor } from "./local-day";
+import { dayKeyFor, rememberTimeZone } from "./local-day";
 import type { Express, Request } from "express";
 import express from "express";
 import crypto from "crypto";
@@ -305,6 +305,7 @@ export async function registerRoutes(
   await setupAuth(app);
   applyAiQuota(app);
   applyAiMeter(app);
+  app.use("/api", rememberTimeZone);
   applyTenantFeatureGuard(app);
   registerAuthRoutes(app);
 

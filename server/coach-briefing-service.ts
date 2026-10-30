@@ -4,6 +4,7 @@
  * Generates the daily coach-facing client briefing (training, recovery, nutrition, risk highlights). Consumed by the coach dashboard.
  */
 
+import { userDayKey } from "./local-day";
 import { storage } from "./storage";
 import { openai } from "./replit_integrations/image/client";
 import type { CoachBriefing } from "@shared/schema";
@@ -63,7 +64,8 @@ async function generateBriefingText(roster: any[]): Promise<string> {
   }
 }
 export async function getOrGenerateBriefing(coachUserId: string, force = false): Promise<CoachBriefing> {
-  const date = todayKey();
+  // The coach's own day, so the morning briefing rolls over at their midnight.
+  const date = await userDayKey(coachUserId);
   if (!force) {
     const existing = await storage.getCoachBriefingForDate(coachUserId, date);
     // A cached briefing is only good while the roster it describes still

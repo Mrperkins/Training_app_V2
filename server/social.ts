@@ -4,6 +4,7 @@
  * Social graph + activity feed (challenges, friends, leaderboards).
  */
 
+import { dayKeyIn, isTimeZone } from "./local-day";
 import type { Express, Request, Response } from "express";
 import crypto from "crypto";
 import { z } from "zod";
@@ -158,7 +159,9 @@ async function isBlocked(viewerId: string, otherId: string): Promise<boolean> {
 
 async function userPublicCard(userId: string): Promise<{ id: string; name: string; username: string | null; avatar: string | null }> {
   const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-  const [p] = await db.execute(sql`SELECT social_username, name FROM user_profiles WHERE user_id = ${userId} LIMIT 1`) as any;
+  // db.execute returns { rows } on node-postgres, not an array.
+  const pr = await db.execute(sql`SELECT social_username, name FROM user_profiles WHERE user_id = ${userId} LIMIT 1`) as any;
+  const p = (Array.isArray(pr) ? pr : (pr?.rows ?? []))[0];
   const profile = (p as any) ?? null;
   const username = profile?.social_username ?? null;
   const name = profile?.name || [u?.firstName, u?.lastName].filter(Boolean).join(" ").trim() || username || "Athlete";
@@ -204,8 +207,12 @@ async function recoveryAvgForUser(userId: string, since: Date): Promise<number |
 }
 
 async function currentStreakDays(userId: string): Promise<number> {
+  // Days are counted in the athlete's own time zone, so a 9pm workout in
+  // Houston counts for that day and the streak does not break at UTC midnight.
+  const [prof] = await db.select({ tz: userProfiles.timeZone }).from(userProfiles).where(eq(userProfiles.userId, userId)).limit(1);
+  const tz = prof?.tz && isTimeZone(prof.tz) ? prof.tz : "UTC";
   const rows = await db.execute(sql`
-    SELECT DISTINCT to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS d
+    SELECT DISTINCT to_char((completed_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS d
     FROM workout_logs
     WHERE user_id = ${userId} AND is_finished = true
     ORDER BY d DESC
@@ -213,8 +220,8 @@ async function currentStreakDays(userId: string): Promise<number> {
   `) as any;
   const list = Array.isArray(rows) ? rows : (rows?.rows ?? []);
   if (list.length === 0) return 0;
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const today = dayKeyIn(tz);
+  const yesterday = dayKeyIn(tz, new Date(Date.now() - 86400000));
   if (list[0].d !== today && list[0].d !== yesterday) return 0;
   let streak = 1;
   for (let i = 1; i < list.length; i++) {
