@@ -98,14 +98,14 @@ function STabs({ T, active='home' }) {
   // A floating glass dock; the active tab sits in its own lit lozenge.
   return (
     <nav aria-label="Main" data-testid="sig-dock" style={{ position: 'absolute', left: 12, right: 12, bottom: 'calc(10px + env(safe-area-inset-bottom, 0px))',
-      maxWidth: 560, margin: '0 auto', display: 'flex', gap: 2, padding: 6, borderRadius: 28, zIndex: 20,
+      maxWidth: 560, margin: '0 auto', display: 'flex', gap: 2, padding: 6, borderRadius: 20, zIndex: 20,
       background: 'var(--glass-chrome)', backdropFilter: 'var(--glass-blur-chrome)', WebkitBackdropFilter: 'var(--glass-blur-chrome)',
       border: '1px solid var(--glass-edge-strong)', boxShadow: 'var(--glass-shadow-chrome)' }}>
       {shown.map(it => {
         const on = it.id === active;
         return (
           <button key={it.id} onClick={() => navigate(ROUTES[it.id])} aria-current={on ? 'page' : undefined} style={{ flex: 1, display: 'flex', flexDirection: 'column',
-            alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: 4, cursor: 'pointer', borderRadius: 22,
+            alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: 4, cursor: 'pointer', borderRadius: 14,
             background: on ? 'linear-gradient(180deg, rgba(205,178,124,0.20), rgba(205,178,124,0.08))' : 'none',
             border: on ? '1px solid rgba(205,178,124,0.35)' : '1px solid transparent',
             boxShadow: on ? 'inset 0 1px 0 0 rgba(255,255,255,0.10)' : 'none', transition: 'background 200ms ease, border-color 200ms ease' }}>
@@ -131,7 +131,7 @@ function SScreen({ T, children, active }) {
 }
 
 const kit = {
-  tokens: sigTokens, font: sigFont, radius: 22,
+  tokens: sigTokens, font: sigFont, radius: 14,
   panel: glassPane,
   btnPrimary: { background: 'var(--gold-sheen)', color: 'var(--gold-ink)', fontWeight: 600,
     boxShadow: 'inset 0 1px 0 0 rgba(255,255,255,0.45), 0 10px 24px -12px rgba(205,178,124,0.55)' },
