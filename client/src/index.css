@@ -843,6 +843,17 @@ html[data-skin="signature"] {
   --glass-shadow-chrome: inset 0 1px 0 0 rgba(255, 255, 255, 0.09), 0 18px 40px -18px rgba(0, 0, 0, 0.75);
   --gold-sheen: linear-gradient(180deg, #E8D6AC 0%, #CDB27C 52%, #B8975A 100%);
   --gold-ink: #0B0A08;
+  /* Stained-glass buttons: clean tint lit from within, a refractive hairline edge. */
+  --sg-primary: radial-gradient(120% 130% at 28% -10%, rgba(255, 244, 214, 0.55), rgba(255, 244, 214, 0) 58%), linear-gradient(180deg, rgba(226, 196, 136, 0.86) 0%, rgba(200, 166, 104, 0.74) 100%);
+  --sg-primary-ink: #14110A;
+  --sg-primary-edge: linear-gradient(150deg, rgba(255, 250, 232, 0.95) 0%, rgba(255, 240, 200, 0.25) 38%, rgba(120, 90, 40, 0.15) 62%, rgba(255, 232, 180, 0.6) 100%);
+  --sg-primary-shadow: inset 0 -1px 0 0 rgba(90, 64, 24, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.7), 0 1px 2px rgba(0, 0, 0, 0.45), 0 6px 16px -10px rgba(214, 178, 108, 0.32);
+  --sg-secondary: radial-gradient(120% 130% at 28% -10%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 60%), linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
+  --sg-secondary-ink: #F3F1EC;
+  --sg-secondary-edge: linear-gradient(150deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.08) 38%, rgba(255, 255, 255, 0.03) 62%, rgba(255, 255, 255, 0.22) 100%);
+  --sg-secondary-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --sg-blur: blur(12px) saturate(180%) brightness(1.1);
+  --sg-radius: 12px;
 }
 html[data-skin="signature"][data-mode="light"] {
   --field-base: #EEEBE4;
@@ -860,6 +871,14 @@ html[data-skin="signature"][data-mode="light"] {
   --glass-shadow-chrome: inset 0 1px 0 0 rgba(255, 255, 255, 0.95), 0 16px 36px -18px rgba(60, 48, 24, 0.3);
   --gold-sheen: linear-gradient(180deg, #B8975A 0%, #9C7C43 100%);
   --gold-ink: #FFFDF8;
+  --sg-primary: radial-gradient(120% 130% at 28% -10%, rgba(255, 250, 236, 0.7), rgba(255, 250, 236, 0) 58%), linear-gradient(180deg, rgba(222, 196, 140, 0.82) 0%, rgba(196, 162, 100, 0.72) 100%);
+  --sg-primary-ink: #1A140A;
+  --sg-primary-edge: linear-gradient(150deg, rgba(255, 255, 255, 1) 0%, rgba(255, 248, 228, 0.4) 38%, rgba(140, 104, 48, 0.25) 62%, rgba(255, 240, 210, 0.8) 100%);
+  --sg-primary-shadow: inset 0 -1px 0 0 rgba(110, 80, 30, 0.2), 0 0 0 0.5px rgba(90, 66, 28, 0.35), 0 1px 2px rgba(60, 44, 16, 0.18), 0 8px 18px -10px rgba(150, 112, 50, 0.45);
+  --sg-secondary: radial-gradient(120% 130% at 28% -10%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 60%), linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.3));
+  --sg-secondary-ink: #17161A;
+  --sg-secondary-edge: linear-gradient(150deg, rgba(255, 255, 255, 1) 0%, rgba(7, 7, 10, 0.06) 45%, rgba(7, 7, 10, 0.1) 70%, rgba(255, 255, 255, 0.9) 100%);
+  --sg-secondary-shadow: 0 0 0 0.5px rgba(7, 7, 10, 0.12), 0 1px 2px rgba(40, 32, 16, 0.08);
 }
 
 /* The light field: two soft pools and a faint grain, fixed behind everything. */
@@ -946,14 +965,131 @@ html[data-skin="signature"] [data-radix-popper-content-wrapper] > * {
   box-shadow: var(--glass-shadow-chrome) !important;
 }
 
-/* Primary actions: champagne with a lit top edge. */
+/* Stained-glass buttons. The fill is tinted glass lit from above; the edge is a
+   1px gradient ring (bright where light enters, dim on the far side) drawn in ::before. */
+html[data-skin="signature"] .sg-btn-primary,
 html[data-skin="signature"] .aithos-shell button[style*="background: var(--volt)"],
 html[data-skin="signature"] .aithos-shell a[style*="background: var(--volt)"],
-html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"] {
-  background: var(--gold-sheen) !important;
-  color: var(--gold-ink) !important;
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.45), 0 10px 24px -12px rgba(205, 178, 124, 0.55);
-  border-color: transparent !important;
+html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"],
+html[data-skin="signature"] .aithos-shell button.bg-primary,
+html[data-skin="signature"] [data-coach-shell] button.bg-primary {
+  background: var(--sg-primary) !important;
+  color: var(--sg-primary-ink) !important;
+  border: 0 !important;
+  box-shadow: var(--sg-primary-shadow) !important;
+  border-radius: var(--sg-radius) !important;
+  backdrop-filter: var(--sg-blur);
+  -webkit-backdrop-filter: var(--sg-blur);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+html[data-skin="signature"] .sg-btn-secondary,
+html[data-skin="signature"] .aithos-shell button.bg-secondary,
+html[data-skin="signature"] .aithos-shell button[class*="border-color:var(--button-outline)"],
+html[data-skin="signature"] [data-coach-shell] button.bg-secondary,
+html[data-skin="signature"] [data-coach-shell] button[class*="border-color:var(--button-outline)"] {
+  background: var(--sg-secondary) !important;
+  color: var(--sg-secondary-ink) !important;
+  border: 0 !important;
+  box-shadow: var(--sg-secondary-shadow) !important;
+  border-radius: var(--sg-radius) !important;
+  backdrop-filter: var(--sg-blur);
+  -webkit-backdrop-filter: var(--sg-blur);
+}
+html[data-skin="signature"] .sg-btn-primary:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] .aithos-shell button[style*="background: var(--volt)"]:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] .aithos-shell a[style*="background: var(--volt)"]:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"]:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] .aithos-shell button.bg-primary:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] [data-coach-shell] button.bg-primary:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] .sg-btn-secondary:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] .aithos-shell button.bg-secondary:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] .aithos-shell button[class*="border-color:var(--button-outline)"]:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] [data-coach-shell] button.bg-secondary:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky),
+html[data-skin="signature"] [data-coach-shell] button[class*="border-color:var(--button-outline)"]:not([style*="position"]):not(.absolute):not(.fixed):not(.sticky) {
+  position: relative;
+}
+html[data-skin="signature"] .sg-btn-primary::before,
+html[data-skin="signature"] .aithos-shell button[style*="background: var(--volt)"]::before,
+html[data-skin="signature"] .aithos-shell a[style*="background: var(--volt)"]::before,
+html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"]::before,
+html[data-skin="signature"] .aithos-shell button.bg-primary::before,
+html[data-skin="signature"] [data-coach-shell] button.bg-primary::before,
+html[data-skin="signature"] .sg-btn-secondary::before,
+html[data-skin="signature"] .aithos-shell button.bg-secondary::before,
+html[data-skin="signature"] .aithos-shell button[class*="border-color:var(--button-outline)"]::before,
+html[data-skin="signature"] [data-coach-shell] button.bg-secondary::before,
+html[data-skin="signature"] [data-coach-shell] button[class*="border-color:var(--button-outline)"]::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+html[data-skin="signature"] .sg-btn-primary::before,
+html[data-skin="signature"] .aithos-shell button[style*="background: var(--volt)"]::before,
+html[data-skin="signature"] .aithos-shell a[style*="background: var(--volt)"]::before,
+html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"]::before,
+html[data-skin="signature"] .aithos-shell button.bg-primary::before,
+html[data-skin="signature"] [data-coach-shell] button.bg-primary::before { background: var(--sg-primary-edge); }
+html[data-skin="signature"] .sg-btn-secondary::before,
+html[data-skin="signature"] .aithos-shell button.bg-secondary::before,
+html[data-skin="signature"] .aithos-shell button[class*="border-color:var(--button-outline)"]::before,
+html[data-skin="signature"] [data-coach-shell] button.bg-secondary::before,
+html[data-skin="signature"] [data-coach-shell] button[class*="border-color:var(--button-outline)"]::before { background: var(--sg-secondary-edge); }
+html[data-skin="signature"] .sg-btn-primary,
+html[data-skin="signature"] .aithos-shell button[style*="background: var(--volt)"],
+html[data-skin="signature"] .aithos-shell a[style*="background: var(--volt)"],
+html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"],
+html[data-skin="signature"] .aithos-shell button.bg-primary,
+html[data-skin="signature"] [data-coach-shell] button.bg-primary,
+html[data-skin="signature"] .sg-btn-secondary,
+html[data-skin="signature"] .aithos-shell button.bg-secondary,
+html[data-skin="signature"] .aithos-shell button[class*="border-color:var(--button-outline)"],
+html[data-skin="signature"] [data-coach-shell] button.bg-secondary,
+html[data-skin="signature"] [data-coach-shell] button[class*="border-color:var(--button-outline)"] {
+  transition: transform 120ms ease, filter 120ms ease;
+}
+html[data-skin="signature"] .sg-btn-primary:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell button[style*="background: var(--volt)"]:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell a[style*="background: var(--volt)"]:active:not(:disabled),
+html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"]:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell button.bg-primary:active:not(:disabled),
+html[data-skin="signature"] [data-coach-shell] button.bg-primary:active:not(:disabled),
+html[data-skin="signature"] .sg-btn-secondary:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell button.bg-secondary:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell button[class*="border-color:var(--button-outline)"]:active:not(:disabled),
+html[data-skin="signature"] [data-coach-shell] button.bg-secondary:active:not(:disabled),
+html[data-skin="signature"] [data-coach-shell] button[class*="border-color:var(--button-outline)"]:active:not(:disabled) {
+  transform: scale(0.98); filter: brightness(0.94);
+}
+html[data-skin="signature"] .sg-btn-primary:focus-visible,
+html[data-skin="signature"] .aithos-shell button[style*="background: var(--volt)"]:focus-visible,
+html[data-skin="signature"] .aithos-shell a[style*="background: var(--volt)"]:focus-visible,
+html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"]:focus-visible,
+html[data-skin="signature"] .aithos-shell button.bg-primary:focus-visible,
+html[data-skin="signature"] [data-coach-shell] button.bg-primary:focus-visible,
+html[data-skin="signature"] .sg-btn-secondary:focus-visible,
+html[data-skin="signature"] .aithos-shell button.bg-secondary:focus-visible,
+html[data-skin="signature"] .aithos-shell button[class*="border-color:var(--button-outline)"]:focus-visible,
+html[data-skin="signature"] [data-coach-shell] button.bg-secondary:focus-visible,
+html[data-skin="signature"] [data-coach-shell] button[class*="border-color:var(--button-outline)"]:focus-visible {
+  outline: 2px solid rgba(226, 196, 136, 0.9) !important; outline-offset: 2px;
+}
+@media (prefers-reduced-transparency: reduce) {
+  html[data-skin="signature"] { --sg-primary: #D2B479; --sg-secondary: #1C1C22; }
+  html[data-skin="signature"][data-mode="light"] { --sg-primary: #D9C49A; --sg-secondary: #F7F5F0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-skin="signature"] .sg-btn-primary:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell button[style*="background: var(--volt)"]:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell a[style*="background: var(--volt)"]:active:not(:disabled),
+html[data-skin="signature"] [data-coach-shell] button[style*="background: var(--volt)"]:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell button.bg-primary:active:not(:disabled),
+html[data-skin="signature"] [data-coach-shell] button.bg-primary:active:not(:disabled),
+html[data-skin="signature"] .sg-btn-secondary:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell button.bg-secondary:active:not(:disabled),
+html[data-skin="signature"] .aithos-shell button[class*="border-color:var(--button-outline)"]:active:not(:disabled),
+html[data-skin="signature"] [data-coach-shell] button.bg-secondary:active:not(:disabled),
+html[data-skin="signature"] [data-coach-shell] button[class*="border-color:var(--button-outline)"]:active:not(:disabled) { transform: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

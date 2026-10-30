@@ -72,12 +72,12 @@ function Metric({ label, value, unit, note }) {
 function Btn({ children, onClick, primary, disabled, style, testId }) {
   const { K, T } = useKit();
   return (
-    <button onClick={onClick} disabled={disabled} data-testid={testId} style={{
+    <button onClick={onClick} disabled={disabled} data-testid={testId} className={(primary ? K.btnPrimary : K.btnSecondary)?.className} style={{
       padding: "12px 16px", borderRadius: Math.min(K.radius, 12), cursor: disabled ? "default" : "pointer",
       fontFamily: K.font.body, fontSize: 13, fontWeight: 500, opacity: disabled ? 0.5 : 1,
       background: primary ? T.t1 : "transparent", color: primary ? T.bg : T.t1,
       border: primary ? "none" : `1px solid ${T.line}`,
-      ...((primary ? K.btnPrimary : K.btnSecondary) || null), ...style,
+      ...(((({ className, ...rest }) => rest)((primary ? K.btnPrimary : K.btnSecondary) || {}))), ...style,
     }}>{children}</button>
   );
 }

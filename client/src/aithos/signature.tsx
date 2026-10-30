@@ -133,9 +133,9 @@ function SScreen({ T, children, active }) {
 const kit = {
   tokens: sigTokens, font: sigFont, radius: 22,
   panel: glassPane,
-  btnPrimary: { background: 'var(--gold-sheen)', color: 'var(--gold-ink)', fontWeight: 600,
-    boxShadow: 'inset 0 1px 0 0 rgba(255,255,255,0.45), 0 10px 24px -12px rgba(205,178,124,0.55)' },
-  btnSecondary: { background: 'var(--glass-inset)', border: '1px solid var(--glass-edge-strong)', boxShadow: 'inset 0 1px 0 0 var(--glass-spec)' },
+  // Look comes from the .sg-btn-* rules in index.css (gradient edge ring needs ::before).
+  btnPrimary: { className: 'sg-btn-primary' },
+  btnSecondary: { className: 'sg-btn-secondary' },
   sheet: { background: 'var(--glass-sheet)', backdropFilter: 'var(--glass-blur-chrome)', WebkitBackdropFilter: 'var(--glass-blur-chrome)',
     borderTop: '1px solid var(--glass-edge-strong)', boxShadow: 'var(--glass-shadow-chrome)' },
   scrim: { background: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)' },
