@@ -22,6 +22,8 @@ import { buildMemoryContext, refreshCoachingMemory } from "./coaching-memory-ser
 import { buildUserContext } from "./user-context";
 import { buildToneModifier } from "@shared/coach-agent";
 import type { DailySynthesis } from "@shared/daily-synthesis";
+import { consecutiveLowEaDays, describeSafety, safetyConstraints, type SafetyConstraint } from "@shared/coach-safety";
+import { labelForLocation } from "./pain-triage";
 
 import { TEAM_ROLES, teamPreamble, routeSpecialist, type TeamRole } from "@shared/team";
 export { TEAM_ROLES, teamPreamble, routeSpecialist, type TeamRole };
@@ -132,6 +134,62 @@ async function describeLiveSignals(userId: string): Promise<string> {
   }
 }
 
+/**
+ * Deterministic safety constraints for this athlete (see shared/coach-safety).
+ * Computed from logged data, never by the model.
+ */
+export async function getSafetyConstraints(userId: string): Promise<SafetyConstraint[]> {
+  try {
+    const [profile, snaps, pains, bios] = await Promise.all([
+      storage.getUserProfile(userId).catch(() => undefined),
+      storage.getEnergyAvailabilitySnapshots(userId, 14).catch(() => []),
+      storage.getPainReports(userId).catch(() => [] as any[]),
+      storage.getBiometricsForUser(userId, new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10)).catch(() => [] as any[]),
+    ]);
+    const p: any = profile ?? {};
+    const now = Date.now();
+    let weeksPostpartum: number | null = null;
+    if (p.postpartumStartDate) {
+      const t = Date.parse(`${p.postpartumStartDate}T00:00:00`);
+      if (Number.isFinite(t) && t <= now) weeksPostpartum = Math.floor((now - t) / (7 * 86_400_000));
+    }
+    let isPregnant = false;
+    if (p.dueDate && p.pathway === "intrapartum") {
+      const t = Date.parse(`${p.dueDate}T00:00:00`);
+      isPregnant = Number.isFinite(t) && t > now - 14 * 86_400_000;
+    }
+    const since = now - 14 * 86_400_000;
+    const flagged = (pains as any[])
+      .filter((r) => r.outcome === "see_professional" && !r.resolvedAt && new Date(r.createdAt).getTime() >= since)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+    const latestBio = (bios as any[])
+      .filter((b) => b.restingHrBpm != null)
+      .sort((a, b) => String(b.recordedDate).localeCompare(String(a.recordedDate)))[0];
+    const recentBio = latestBio && Date.parse(`${latestBio.recordedDate}T00:00:00`) >= now - 3 * 86_400_000 ? latestBio : null;
+    const constraints = safetyConstraints({
+      lowEaConsecutiveDays: consecutiveLowEaDays(snaps as any[]),
+      latestEaTier: (snaps as any[])[0]?.tier ?? null,
+      latestEa: (snaps as any[])[0]?.ea ?? null,
+      weeksPostpartum,
+      isPregnant,
+      restingHrBpm: recentBio?.restingHrBpm ?? null,
+      painRedFlag: flagged ? { locationLabel: labelForLocation(flagged.location), flags: flagged.modificationsApplied?.redFlags ?? [] } : null,
+    });
+    // Audit: a stop-level safety hold applied to the coaches.
+    for (const c of constraints.filter((x) => x.severity === "stop")) {
+      void import("./plan-change-log").then(({ logPlanChange }) => logPlanChange({
+        userId, domain: "safety", rule: c.id, dedupeHours: 24,
+        change: c.id === "pain_red_flag" ? "Coaches told not to load the flagged area; in-person assessment advised" : "Coaches told: no calorie deficit; weight loss paused",
+        trigger: { rule: c.rule },
+      }));
+    }
+    return constraints;
+  } catch (e) {
+    console.error("[team] safety constraints failed:", (e as Error).message);
+    return [];
+  }
+}
+
 const SOURCE_FOR_CHANNEL: Partial<Record<TeamChannel, string | null>> = {
   team: null, nutrition: "dietitian", recovery: "recovery",
 };
@@ -207,13 +265,14 @@ export interface TeamBriefOptions {
 /** The shared athlete brief: memory + live signals + today's plan + team log. */
 export async function buildTeamBrief(userId: string, opts: TeamBriefOptions = {}): Promise<string> {
   await ensureFreshMemory(userId);
-  const [memory, live, plan, log] = await Promise.all([
+  const [safety, memory, live, plan, log] = await Promise.all([
+    getSafetyConstraints(userId).then(describeSafety),
     buildMemoryContext(userId).catch(() => ""),
     describeLiveSignals(userId),
     getTodaysPlan(userId).then(describePlan),
     opts.includeTeamLog === false ? Promise.resolve("") : describeTeamLog(userId, opts.channel ?? "none"),
   ]);
-  return [memory, live, plan, log].filter(Boolean).join("\n\n");
+  return [safety, memory, live, plan, log].filter(Boolean).join("\n\n");
 }
 
 /** Convenience: preamble + persona tone + brief, ready to prepend to a surface's own instructions. */

@@ -410,13 +410,14 @@ function proteinDosing(kg: number, input: DosingInput, warnings: string[]): Dosi
   };
 }
 
-// Omega-3: 2–3 g/day combined EPA+DHA supports recovery and resolves
-// exercise-induced inflammation (ISSN 2024 nutrition + recovery review).
+// Omega-3: about 1–3 g/day combined EPA+DHA (ISSN position stand on
+// long-chain omega-3 PUFAs, JISSN 2025). ~1.4 g/day extra raises the omega-3
+// index toward 8%; 2 g is the default, food first.
 function omega3Dosing(kg: number, input: DosingInput, warnings: string[]): DosingResult {
-  // Omega-3 dose is fixed-range (not weight-scaled) per ISSN 2024 — kg
+  // Omega-3 dose is fixed-range (not weight-scaled) per ISSN 2025 — kg
   // accepted only so the call signature stays uniform across the catalog.
   void kg;
-  const computedDailyG = 2.5;
+  const computedDailyG = 2;
   const overridden = isOverride(input.overrideDailyDoseG);
   const dailyDoseG = overridden ? Number(input.overrideDailyDoseG) : computedDailyG;
 
@@ -427,12 +428,12 @@ function omega3Dosing(kg: number, input: DosingInput, warnings: string[]): Dosin
     phase: "single",
     loadingDaysTotal: 0,
     loadingDaysRemaining: 0,
-    formula: "2–3 g combined EPA+DHA daily (fixed dose, not weight-scaled)",
+    formula: "1–3 g combined EPA+DHA daily, 2 g default (fixed dose, not weight-scaled)",
     schedule: [
       { label: "Daily dose", amount: `${round1(dailyDoseG)} g`, note: "With largest meal of the day" },
     ],
     evidenceNote:
-      "ISSN 2024 recovery review + meta-analyses: 2–3 g/day EPA+DHA reduces delayed-onset muscle soreness, modulates inflammation, and supports cardiovascular and joint health.",
+      "ISSN 2025 omega-3 position stand: EPA+DHA supports cardiovascular health and may modestly reduce muscle soreness. Food first (fatty fish twice a week); check with your doctor if you take blood thinners.",
     overridden,
     warnings,
   };

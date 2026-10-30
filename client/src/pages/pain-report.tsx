@@ -48,6 +48,14 @@ const AGGRAVATORS = [
   "At night", "Weakness", "After sleep",
 ];
 
+// Warning signs: stored with the aggravators; the server triage routes any of
+// these to "see a professional".
+const WARNING_SIGNS = [
+  "Spreads below the knee", "Numbness or weakness", "Swelled up fast",
+  "Can't put weight on it", "Dizzy or faint", "Hot and red, or fever",
+  "Bladder or bowel changes",
+];
+
 const OUTCOME_VISUALS: Record<PainOutcome, { color: string; icon: LucideIcon; title: string }> = {
   train_around:    { color: C.emerald, icon: Activity,    title: "Train around it" },
   reduce_load:     { color: C.amber,   icon: Activity,    title: "Reduce load" },
@@ -284,6 +292,16 @@ export default function PainReportPage() {
               s.includes(id) ? s.filter(x => x !== id) : [...s, id]
             )}
             testidPrefix="chip-agg"
+          />
+
+          <div style={{ ...labelStyle, marginTop: 16 }}>Any of these?</div>
+          <ChipRow
+            options={WARNING_SIGNS.map(a => ({ id: a, label: a }))}
+            selected={aggravators}
+            onToggle={(id) => setAggravators(s =>
+              s.includes(id) ? s.filter(x => x !== id) : [...s, id]
+            )}
+            testidPrefix="chip-warn"
           />
 
           <div style={{ ...labelStyle, marginTop: 16 }}>Notes (optional)</div>

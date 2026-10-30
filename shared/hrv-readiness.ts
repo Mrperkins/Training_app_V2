@@ -1,29 +1,29 @@
 // Task #270 — Daily Autonomic Load-Readiness.
 //
-// Two signals combined into one Green/Caution/Stop verdict:
+// Two signals combined into one Green/Caution/Stop verdict.
 //
-//   1. lnRMSSD vs 7-day rolling baseline (autonomic recovery)
-//      lnRMSSD = ln(hrvMs). Compute mean (μ) and SD (σ) of lnRMSSD over the
-//      last 7 days excluding today. Today's z-score = (today - μ) / σ.
-//      • z ≤ -1.0  → autonomic flag (parasympathetic suppression, suggesting
-//                    incomplete recovery)
-//      • z ≤ -2.0  → severe autonomic flag
+//   1. HRV: 7-day rolling average of lnRMSSD against the athlete's own
+//      baseline, judged with the Smallest Worthwhile Change (Plews et al.
+//      2012/2013; Buchheit 2014). Baseline = mean and SD of daily lnRMSSD over
+//      days 1-28 before today (needs >= 10 readings). SWC band = mean +/- 0.5 SD.
+//      • 7-day average inside the band  → normal day-to-day noise, no flag
+//      • below mean - 0.5 SD            → "low"      (caution)
+//      • below mean - 1.0 SD            → "very_low" (stop / deload)
+//      Single-day dips no longer trigger a deload once a baseline exists.
+//      While the baseline is still being built (< 10 readings) we fall back to
+//      today's z-score against the previous 7 days (z <= -1 low, <= -2 very low).
 //
-//   2. ACWR (Acute:Chronic Workload Ratio)
-//      Acute = sum(sets * reps) over the last 7 days.
-//      Chronic = average of the last 4 weekly acute totals (weeks -1..-4).
-//      ratio = acute / chronic.
-//      • ratio > 1.5 → spike flag (overshoot, injury risk per Gabbett 2016)
-//      • ratio > 1.8 → severe spike flag
-//      • ratio < 0.8 → undertraining flag (informational, not blocking)
+//   2. Workload spikes: uncoupled exponentially weighted moving averages
+//      (Williams et al. 2017), answering the coupling critique of the classic
+//      rolling acute:chronic ratio (Impellizzeri et al. 2020). Acute EWMA
+//      (lambda = 2/(7+1)) runs to today; chronic EWMA (lambda = 2/(28+1)) runs
+//      only to 7 days ago, so the acute week isn't inside its own denominator.
+//      Needs 14+ days of history. The ratio is kept in the `acwr` field for
+//      compatibility.
+//      • ratio > 1.5 → spike, > 1.8 → severe spike, < 0.8 → under-loading (info)
 //
-// Verdict matrix (worst signal wins):
-//   • Stop     — severe autonomic OR severe spike (z ≤ -2 OR ratio > 1.8)
-//   • Caution  — autonomic OR spike (z ≤ -1 OR ratio > 1.5)
-//   • Green    — both within bounds
-//   • Unknown  — fewer than 4 lnRMSSD samples in the trailing window
-//
-// "Stop" is what triggers the recommend-deload pathway on the dashboard.
+// Verdict (worst signal wins): stop = very low HRV or severe spike; caution =
+// low HRV or spike; green otherwise; unknown when neither signal is available.
 
 export interface HrvSample {
   /** YYYY-MM-DD */
@@ -45,10 +45,22 @@ export interface ReadinessResult {
   lnRmssdBaseline: number | null;     // 7-day rolling mean excluding today
   lnRmssdStdDev: number | null;       // 7-day rolling SD excluding today
   lnRmssdZ: number | null;            // (today - baseline) / sd
-  // ── ACWR branch ──
-  acuteLoad: number;                   // last 7 days
-  chronicLoadWeeklyAvg: number;        // avg of last 4 weekly totals
-  acwr: number | null;                 // acute / chronic
+  /** 7-day rolling mean of lnRMSSD (today and the 6 days before; >= 4 readings). */
+  lnRmssd7dAvg: number | null;
+  /** Smallest Worthwhile Change band around the 28-day baseline (null until established). */
+  swcLower: number | null;
+  swcUpper: number | null;
+  /** Readings in the 28-day baseline window. */
+  baselineDays: number;
+  /** How the HRV signal was judged. */
+  hrvMethod: "swc_7d" | "provisional_z" | "none";
+  /** HRV flag that fed the verdict. */
+  autonomic: "ok" | "low" | "very_low";
+  // ── Workload branch ──
+  acuteLoad: number;                   // last 7 days (sum)
+  chronicLoadWeeklyAvg: number;        // chronic EWMA expressed per week
+  acwr: number | null;                 // uncoupled EWMA ratio (acute / chronic)
+  loadMethod: "ewma_uncoupled";
   // ── Reasons that contributed to the verdict (for UI tooltips). ──
   reasons: string[];
   /** Coach-neutral one-liner suitable for client-detail card. */
@@ -77,6 +89,42 @@ function sampleStdDev(xs: number[]): number {
   const v = xs.reduce((s, x) => s + (x - m) * (x - m), 0) / (xs.length - 1);
   return Math.sqrt(v);
 }
+/** Readings needed in the 28-day window before the SWC method is used. */
+export const MIN_BASELINE_READINGS = 10;
+/** SWC = 0.5 x SD of the baseline (Buchheit 2014). */
+export const SWC_FACTOR = 0.5;
+/** 7-day average this many SDs below baseline counts as very low. */
+export const VERY_LOW_FACTOR = 1.0;
+/** Days of training history needed before a load ratio is reported. */
+export const MIN_LOAD_HISTORY_DAYS = 14;
+
+/**
+ * Uncoupled EWMA of daily load. Days without a session count as zero.
+ * Returns null until there are MIN_LOAD_HISTORY_DAYS of history.
+ */
+export function uncoupledEwma(loadByDate: Map<string, number>, today: Date): { acute: number; chronic: number } | null {
+  const todayMs = today.getTime();
+  let earliest: number | null = null;
+  for (const d of loadByDate.keys()) {
+    const t = toUtcDay(d)?.getTime();
+    if (t == null || t > todayMs) continue;
+    if (earliest === null || t < earliest) earliest = t;
+  }
+  if (earliest === null) return null;
+  const span = Math.round((todayMs - earliest) / DAY_MS);
+  if (span < MIN_LOAD_HISTORY_DAYS) return null;
+  const la = 2 / (7 + 1);
+  const lc = 2 / (28 + 1);
+  let acute: number | null = null;
+  let chronic: number | null = null;
+  for (let off = span; off >= 0; off--) {
+    const load = loadByDate.get(isoDay(new Date(todayMs - off * DAY_MS))) ?? 0;
+    acute = acute === null ? load : la * load + (1 - la) * acute;
+    if (off >= 7) chronic = chronic === null ? load : lc * load + (1 - lc) * chronic;
+  }
+  return { acute: acute ?? 0, chronic: chronic ?? 0 };
+}
+
 export interface ReadinessInput {
   /** All HRV samples we have for the athlete (we filter to a 30-day window). */
   hrvSamples: HrvSample[];
@@ -120,6 +168,22 @@ export function computeReadiness(input: ReadinessInput): ReadinessResult {
     ? (lnToday - lnBaseline) / lnSd
     : null;
 
+  // SWC: 7-day rolling average against a 28-day baseline.
+  const lnAt = (offset: number): number | null => {
+    const v = hrvByDate.get(isoDay(new Date(today.getTime() - offset * DAY_MS)));
+    return v ? Math.log(v) : null;
+  };
+  const recent: number[] = [];
+  for (let i = 0; i < 7; i++) { const v = lnAt(i); if (v !== null) recent.push(v); }
+  const longBase: number[] = [];
+  for (let i = 1; i <= 28; i++) { const v = lnAt(i); if (v !== null) longBase.push(v); }
+  const lnRmssd7dAvg = recent.length >= 4 ? mean(recent) : null;
+  const longMean = longBase.length ? mean(longBase) : null;
+  const longSd = longBase.length >= 2 ? sampleStdDev(longBase) : null;
+  const established = longBase.length >= MIN_BASELINE_READINGS && longSd !== null && longSd > 0;
+  const swcLower = established ? longMean! - SWC_FACTOR * longSd! : null;
+  const swcUpper = established ? longMean! + SWC_FACTOR * longSd! : null;
+
   // ── Workload / ACWR branch ───────────────────────────────────────────────
   const loadByDate = new Map<string, number>();
   for (const w of input.workloadSamples) {
@@ -130,39 +194,42 @@ export function computeReadiness(input: ReadinessInput): ReadinessResult {
   for (let i = 0; i < 7; i++) {
     acute += loadByDate.get(isoDay(new Date(today.getTime() - i * DAY_MS))) ?? 0;
   }
-  // Chronic = average of weeks -1..-4 (each week 7 days). We average weekly
-  // sums (not the 28-day total / 4) so a partial earliest week doesn't bias.
-  const weeklyTotals: number[] = [];
-  for (let w = 1; w <= 4; w++) {
-    let weekSum = 0;
-    for (let d = 0; d < 7; d++) {
-      const offset = w * 7 + d;
-      weekSum += loadByDate.get(isoDay(new Date(today.getTime() - offset * DAY_MS))) ?? 0;
-    }
-    weeklyTotals.push(weekSum);
-  }
-  const chronic = weeklyTotals.length ? mean(weeklyTotals) : 0;
-  const acwr = chronic > 0 ? acute / chronic : null;
+  const ewma = uncoupledEwma(loadByDate, today);
+  const chronic = ewma ? ewma.chronic * 7 : 0;
+  const acwr = ewma && ewma.chronic > 0 ? ewma.acute / ewma.chronic : null;
 
   // ── Verdict ──────────────────────────────────────────────────────────────
   const reasons: string[] = [];
   let autonomic: "ok" | "low" | "very_low" = "ok";
-  if (lnZ !== null) {
-    if (lnZ <= -2) { autonomic = "very_low"; reasons.push(`HRV is ${lnZ.toFixed(1)}σ below your 7-day baseline (severe).`); }
-    else if (lnZ <= -1) { autonomic = "low"; reasons.push(`HRV is ${lnZ.toFixed(1)}σ below your 7-day baseline.`); }
+  let hrvMethod: ReadinessResult["hrvMethod"] = "none";
+  if (established && lnRmssd7dAvg !== null) {
+    hrvMethod = "swc_7d";
+    if (lnRmssd7dAvg < longMean! - VERY_LOW_FACTOR * longSd!) {
+      autonomic = "very_low";
+      reasons.push("Your 7-day HRV average is well below your normal range (sustained, not a one-off).");
+    } else if (lnRmssd7dAvg < swcLower!) {
+      autonomic = "low";
+      reasons.push("Your 7-day HRV average has dropped below your normal range.");
+    } else if (lnZ !== null && lnZ <= -2) {
+      reasons.push("Today's HRV is low, but your 7-day average is still in your normal range, so it's treated as a one-off.");
+    }
+  } else if (lnZ !== null) {
+    hrvMethod = "provisional_z";
+    if (lnZ <= -2) { autonomic = "very_low"; reasons.push(`HRV is ${lnZ.toFixed(1)}σ below your 7-day baseline (severe; baseline still building).`); }
+    else if (lnZ <= -1) { autonomic = "low"; reasons.push(`HRV is ${lnZ.toFixed(1)}σ below your 7-day baseline (baseline still building).`); }
   }
 
   let workload: "ok" | "spike" | "severe_spike" | "low" = "ok";
   if (acwr !== null) {
-    if (acwr > 1.8) { workload = "severe_spike"; reasons.push(`Workload spike: ACWR ${acwr.toFixed(2)} (severe).`); }
-    else if (acwr > 1.5) { workload = "spike"; reasons.push(`Workload spike: ACWR ${acwr.toFixed(2)}.`); }
-    else if (acwr < 0.8) { workload = "low"; reasons.push(`Acute workload below chronic: ACWR ${acwr.toFixed(2)} (under-loading).`); }
+    if (acwr > 1.8) { workload = "severe_spike"; reasons.push(`This week's training load is ${acwr.toFixed(1)}x your recent average (severe spike).`); }
+    else if (acwr > 1.5) { workload = "spike"; reasons.push(`This week's training load is ${acwr.toFixed(1)}x your recent average.`); }
+    else if (acwr < 0.8) { workload = "low"; reasons.push(`This week's training load is below your recent average (${acwr.toFixed(2)}x).`); }
   }
 
   let verdict: ReadinessVerdict;
   // We need both at least minimal HRV data and at least one weekly load
   // total to commit to a verdict. Otherwise: unknown.
-  if (lnZ === null && acwr === null) {
+  if (hrvMethod === "none" && acwr === null) {
     verdict = "unknown";
     reasons.push("Not enough recent HRV samples or training history to compute readiness.");
   } else if (autonomic === "very_low" || workload === "severe_spike") {
@@ -186,9 +253,16 @@ export function computeReadiness(input: ReadinessInput): ReadinessResult {
     lnRmssdBaseline: lnBaseline,
     lnRmssdStdDev: lnSd,
     lnRmssdZ: lnZ,
+    lnRmssd7dAvg,
+    swcLower,
+    swcUpper,
+    baselineDays: longBase.length,
+    hrvMethod,
+    autonomic,
     acuteLoad: acute,
     chronicLoadWeeklyAvg: chronic,
     acwr,
+    loadMethod: "ewma_uncoupled",
     reasons,
     coachSummary,
   };

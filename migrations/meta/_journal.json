@@ -92,6 +92,20 @@
       "when": 1793335803812,
       "tag": "0012_user_time_zone",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793346120313,
+      "tag": "0013_sleep_plan_screen",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1793347184296,
+      "tag": "0014_plan_change_log",
+      "breakpoints": true
     }
   ]
 }

@@ -632,6 +632,8 @@ export const userProfiles = pgTable("user_profiles", {
   // IANA zone last reported by the athlete's device; background jobs use it
   // for "today" when there is no request to read it from.
   timeZone: text("time_zone"),  // signature | atlas | ember | clinic (volt = legacy alias)
+  // Answers to the sleep-window plan safety screen (see shared/sleep-efficiency).
+  sleepPlanScreen: jsonb("sleep_plan_screen").$type<import("./sleep-efficiency").SleepPlanScreen>(),
   notifTraining: boolean("notif_training").default(true),
   notifRecovery: boolean("notif_recovery").default(true),
   notifNutrition: boolean("notif_nutrition").default(true),
@@ -1553,6 +1555,27 @@ export const energyAvailabilitySnapshots = pgTable("energy_availability_snapshot
 }, (t) => [
   unique("energy_availability_unique_per_day").on(t.userId, t.snapshotDate),
 ]);
+// Audit trail of every automatic change the engines make to an athlete's
+// plan (calories, training load, rehab progression, deloads, safety holds):
+// what changed, the rule that fired, and the data that triggered it.
+export const PLAN_CHANGE_DOMAINS = ["nutrition", "training", "rehab", "recovery", "safety"] as const;
+export type PlanChangeDomain = typeof PLAN_CHANGE_DOMAINS[number];
+export const planChangeLog = pgTable("plan_change_log", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  domain: text("domain").$type<PlanChangeDomain>().notNull(),
+  /** Short machine key for the rule, e.g. "apre-6", "silbernagel", "sustained_low_ea". */
+  rule: text("rule").notNull(),
+  /** Plain-language description of the change. */
+  change: text("change").notNull(),
+  /** Inputs that triggered it and the formula/thresholds used. */
+  trigger: jsonb("trigger").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [
+  index("plan_change_log_user_idx").on(t.userId, t.createdAt),
+]);
+export type PlanChange = typeof planChangeLog.$inferSelect;
+
 export const insertEnergyAvailabilitySnapshotSchema = createInsertSchema(energyAvailabilitySnapshots).omit({
   id: true,
   computedAt: true,

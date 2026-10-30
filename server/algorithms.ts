@@ -14,6 +14,8 @@ import { lactationAdjustment } from "@shared/postpartum";
 
 export interface OneRMResult {
   estimated1RM: number;
+  /** False for sets over 10 reps: the formulas diverge and over-estimate strength. */
+  reliable: boolean;
   trainingMax: number;
   zones: {
     percent: number;
@@ -53,8 +55,10 @@ export function ensemble1RM(weightLb: number, reps: number): OneRMResult | null 
     label: ZONE_LABELS[i],
   }));
 
-  return { estimated1RM, trainingMax, zones };
+  return { estimated1RM, reliable: reps <= MAX_RELIABLE_1RM_REPS, trainingMax, zones };
 }
+/** Sets above this many reps give an unreliable 1RM estimate. */
+export const MAX_RELIABLE_1RM_REPS = 10;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 2. RPE → LOAD PERCENT CALCULATOR
@@ -414,11 +418,15 @@ export interface FatLossTargetParams {
    *  Mifflin-St Jeor so the deficit is computed against the athlete's
    *  true metabolic rate. */
   measuredRmrKcal?: number | null;
+  /** Expenditure inferred from intake and the weight trend (shared/adaptive-tdee).
+   *  When set it replaces the formula TDEE. */
+  adaptiveTdeeKcal?: number | null;
 }
 export interface FatLossTargetResult {
   bmr: number;
   tdee: number;
   bmrSource: "measured" | "mifflin_st_jeor";
+  tdeeSource: "adaptive" | "formula";
   /** Daily deficit actually applied (clamped at the calorie floor when the
    *  raw deficit would have driven calories below 1200/day). May be smaller
    *  than the user-requested deficit for very light athletes. */
@@ -438,10 +446,12 @@ export interface FatLossTargetResult {
 const FAT_LOSS_CALORIE_FLOOR = 1200;
 const KCAL_PER_LB_FAT = 3500;
 export function computeFatLossTarget(params: FatLossTargetParams): FatLossTargetResult {
-  const { weightLb, heightInches, age, sex, activityLevel, deficitKcal, measuredRmrKcal } = params;
+  const { weightLb, heightInches, age, sex, activityLevel, deficitKcal, measuredRmrKcal, adaptiveTdeeKcal } = params;
   const weightKg = weightLb * 0.453592;
   const heightCm = heightInches * 2.54;
-  const tdeeResult = calculateTDEE({ weightKg, heightCm, age, sex, activityLevel, measuredRmrKcal });
+  const formula = calculateTDEE({ weightKg, heightCm, age, sex, activityLevel, measuredRmrKcal });
+  const useAdaptive = adaptiveTdeeKcal != null && Number.isFinite(adaptiveTdeeKcal) && adaptiveTdeeKcal > 0;
+  const tdeeResult = useAdaptive ? { ...formula, tdee: Math.round(adaptiveTdeeKcal!) } : formula;
 
   // Task #274 — enforce the 500–1000 kcal/day band at the engine source so
   // every caller (calculate-macros, /api/nutrition/targets, the every-2-weeks
@@ -475,6 +485,7 @@ export function computeFatLossTarget(params: FatLossTargetParams): FatLossTarget
     bmr: tdeeResult.bmr,
     tdee: tdeeResult.tdee,
     bmrSource: tdeeResult.bmrSource,
+    tdeeSource: useAdaptive ? "adaptive" : "formula",
     appliedDeficitKcal,
     requestedDeficitKcal,
     calories,
@@ -2118,30 +2129,34 @@ export interface ApreAdjustmentRow {
 
 // Adjustment matrices, ascending by minReps. The bucket below `minReps` of
 // the first row never fires (we enforce reps >= 0 → row 0 always matches).
+// Bryan Mann's published APRE adjustment chart (Training & Conditioning,
+// "Understanding APRE, Part 1", 2017). Each band gives a pound range; the
+// upper-body increment uses the low end, lower-body the high end. Where the
+// chart says "0 to 5 lb" the upper-body step is 2.5 lb so it's a real change.
+// Reps below the chart's lowest band fall into its first (largest decrease) row.
 const APRE_MATRIX: Record<ApreProtocol, ApreAdjustmentRow[]> = {
-  // 10RM (hypertrophy). Target reps on the AMRAP = 8–12.
+  // 10RM (hypertrophy). Hold at 9-11 reps.
   "apre-10": [
-    { minReps: 0,  bucket: "decrease_lg", upperLb: -10, lowerLb: -15 },
-    { minReps: 5,  bucket: "decrease_sm", upperLb:  -5, lowerLb: -10 },
-    { minReps: 8,  bucket: "same",        upperLb:   0, lowerLb:   0 },
-    { minReps: 13, bucket: "increase_sm", upperLb:   5, lowerLb:  10 },
-    { minReps: 18, bucket: "increase_lg", upperLb:  10, lowerLb:  15 },
+    { minReps: 0,  bucket: "decrease_lg", upperLb: -5,   lowerLb: -10 }, // 4-6 (and below)
+    { minReps: 7,  bucket: "decrease_sm", upperLb: -2.5, lowerLb:  -5 }, // 7-8
+    { minReps: 9,  bucket: "same",        upperLb: 0,    lowerLb:   0 }, // 9-11
+    { minReps: 12, bucket: "increase_sm", upperLb: 5,    lowerLb:  10 }, // 12-16
+    { minReps: 17, bucket: "increase_lg", upperLb: 10,   lowerLb:  15 }, // 17+
   ],
-  // 6RM (strength/hypertrophy hybrid). Target = 5–7.
+  // 6RM (strength/hypertrophy). Hold at 5-7 reps.
   "apre-6": [
-    { minReps: 0, bucket: "decrease_lg", upperLb: -10, lowerLb: -15 },
-    { minReps: 3, bucket: "decrease_sm", upperLb:  -5, lowerLb: -10 },
-    { minReps: 5, bucket: "same",        upperLb:   0, lowerLb:   0 },
-    { minReps: 8, bucket: "increase_sm", upperLb:   5, lowerLb:  10 },
-    { minReps: 11, bucket: "increase_lg", upperLb: 10, lowerLb:  15 },
+    { minReps: 0,  bucket: "decrease_lg", upperLb: -5,   lowerLb: -10 }, // 0-2
+    { minReps: 3,  bucket: "decrease_sm", upperLb: -2.5, lowerLb:  -5 }, // 3-4
+    { minReps: 5,  bucket: "same",        upperLb: 0,    lowerLb:   0 }, // 5-7
+    { minReps: 8,  bucket: "increase_sm", upperLb: 5,    lowerLb:  10 }, // 8-12
+    { minReps: 13, bucket: "increase_lg", upperLb: 10,   lowerLb:  15 }, // 13+
   ],
-  // 3RM (max strength). Target = 2–4.
+  // 3RM (max strength). Hold at 3-4 reps.
   "apre-3": [
-    { minReps: 0, bucket: "decrease_lg", upperLb: -10, lowerLb: -15 },
-    { minReps: 2, bucket: "decrease_sm", upperLb:  -5, lowerLb: -10 },
-    { minReps: 3, bucket: "same",        upperLb:   0, lowerLb:   0 },
-    { minReps: 5, bucket: "increase_sm", upperLb:   5, lowerLb:  10 },
-    { minReps: 7, bucket: "increase_lg", upperLb: 10, lowerLb:  15 },
+    { minReps: 0, bucket: "decrease_lg", upperLb: -5, lowerLb: -10 }, // 1-2 (and 0)
+    { minReps: 3, bucket: "same",        upperLb: 0,  lowerLb:   0 }, // 3-4
+    { minReps: 5, bucket: "increase_sm", upperLb: 5,  lowerLb:  10 }, // 5-6
+    { minReps: 7, bucket: "increase_lg", upperLb: 10, lowerLb:  15 }, // 7+
   ],
 };
 

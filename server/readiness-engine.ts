@@ -111,7 +111,7 @@ export async function computeReadinessForUser(
   }
 
   // Trailing 35 days of completed workout logs → daily sum(sets * reps).
-  const workloadSince = today.getTime() - 35 * DAY_MS;
+  const workloadSince = today.getTime() - 56 * DAY_MS;
   const allLogs = await storage.getAllWorkoutLogs(userId);
   const recentLogs = allLogs.filter(l => l.completedAt && l.completedAt.getTime() >= workloadSince);
   const dayLoads = new Map<string, number>();
@@ -289,13 +289,9 @@ export async function emitReadinessDeload(opts: {
 // one in the last 7 days, so the scheduler is safe to re-run hourly/daily.
 
 const AUTO_DELOAD_ACWR_THRESHOLD = 1.5;
-// Co-occurrence requirement: low HRV is the *autonomic* half of the
-// trigger. lnRmssdZ ≤ -1 matches the `autonomic === "low"` cutoff in
-// computeReadiness, i.e. ≥1σ below the athlete's 7-day baseline. This
-// MUST be checked alongside the ACWR threshold — otherwise an athlete
-// with a one-off severe ACWR spike but normal HRV would be force-
-// deloaded, which is not what the spec mandates.
-const AUTO_DELOAD_LN_RMSSD_Z_THRESHOLD = -1;
+// Co-occurrence requirement: low HRV (readiness.autonomic !== "ok") is the
+// autonomic half of the trigger and MUST be checked alongside the load
+// threshold, so a one-off load spike with normal HRV never force-deloads.
 const AUTO_DELOAD_COOLDOWN_DAYS = 7;
 const AUTO_DELOAD_NOTIFICATION_TYPE = "hrv_auto_deload";
 
@@ -374,7 +370,9 @@ export async function scanAllAthletesForAutoDeload(today: Date = new Date()): Pr
       // (≥2σ drop) — neither of which is the co-occurrence the auto-
       // deload trigger is meant to catch. Both signals must be present
       // for this scheduler to take an action against the athlete's plan.
-      if (readiness.lnRmssdZ == null || readiness.lnRmssdZ > AUTO_DELOAD_LN_RMSSD_Z_THRESHOLD) continue;
+      // Autonomic half: the HRV flag from computeReadiness (SWC on the
+      // 7-day average once a baseline exists; provisional z-score before).
+      if (readiness.autonomic === "ok") continue;
       if (readiness.acwr == null || readiness.acwr <= AUTO_DELOAD_ACWR_THRESHOLD) continue;
 
       // Idempotency gates — both must clear.
@@ -405,6 +403,15 @@ export async function scanAllAthletesForAutoDeload(today: Date = new Date()): Pr
         // truthful.
         continue;
       }
+      void import("./plan-change-log").then(({ logPlanChange }) => logPlanChange({
+        userId: profile.userId!, domain: "recovery", rule: "hrv_load_auto_deload",
+        change: `Forced deload until ${deloadUntil.toISOString().slice(0, 10)} (volume -30%)`,
+        trigger: {
+          autonomic: readiness.autonomic, hrvMethod: readiness.hrvMethod, lnRmssd7dAvg: readiness.lnRmssd7dAvg,
+          swcLower: readiness.swcLower, loadRatio: readiness.acwr, loadMethod: readiness.loadMethod,
+          rule: "low HRV (below SWC band) AND load ratio > 1.5",
+        },
+      }));
 
       // Coach side-effects only when the athlete actually has a coach.
       // Coachless athletes still get the client notification + the forced

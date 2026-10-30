@@ -121,6 +121,10 @@ interface FatLossPlan {
   recommendedDeficitMaxKcal: number;
   recalibrationIntervalDays: number;
   weeklyTrainingMix: { resistanceSessions: number; cardioSessions: number; rationale: string };
+  deficitPaused?: { lowEaDays: number; reason: string };
+  tdeeSource?: "adaptive" | "formula";
+  adaptive?: { tdee: number; trendWeightLb: number; weeklyTrendLb: number; avgIntakeKcal: number; windowDays: number } | null;
+  adaptiveNote?: string | null;
 }
 
 interface NutritionTargets {
@@ -495,7 +499,7 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
   const lastUpdatedLabel = data.lastRecalibrationAt
     ? new Date(data.lastRecalibrationAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
     : null;
-  const wasClamped = data.appliedDeficitKcal < data.deficitKcal;
+  const wasClamped = !data.deficitPaused && data.appliedDeficitKcal < data.deficitKcal;
   return (
     <div className="rounded-xl border border-[hsl(28,90%,55%)]/40 bg-[hsl(28,90%,55%)]/5 p-4" data-testid="card-fat-loss">
       <div className="mb-2 flex items-center justify-between">
@@ -511,6 +515,19 @@ function FatLossPathwayCard({ data }: { data: FatLossPlan }) {
           −{data.deficitKcal} kcal/day chosen
         </Badge>
       </div>
+      <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground" data-testid="text-tdee-source">
+        {data.tdeeSource === "adaptive" && data.adaptive
+          ? <>Expenditure <span className="font-semibold text-foreground">{data.adaptive.tdee.toLocaleString()} kcal/day</span>, measured from your food log and weight trend over {data.adaptive.windowDays} days (trend {data.adaptive.weeklyTrendLb > 0 ? "+" : ""}{weightUnit === "kg" ? `${(data.adaptive.weeklyTrendLb * 0.4536).toFixed(2)} kg` : `${data.adaptive.weeklyTrendLb} lb`}/week). Single weigh-ins don't move it.</>
+          : <>Expenditure is a formula estimate for now.{data.adaptiveNote ? ` ${data.adaptiveNote}` : ""}</>}
+      </p>
+      {data.deficitPaused && (
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-[hsl(0,84%,60%)]/40 bg-[hsl(0,84%,60%)]/5 p-2" data-testid="banner-fat-loss-paused">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(0,84%,60%)]" />
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            <span className="font-semibold text-foreground">Deficit paused.</span> {data.deficitPaused.reason}
+          </p>
+        </div>
+      )}
       {wasClamped && (
         <div className="mb-2 flex items-start gap-2 rounded-lg border border-[hsl(0,84%,60%)]/40 bg-[hsl(0,84%,60%)]/5 p-2" data-testid="banner-fat-loss-floor">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(0,84%,60%)]" />

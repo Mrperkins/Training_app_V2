@@ -22,6 +22,15 @@ export const LM = {
 } as const;
 
 export const VIS = 0.55;
+/**
+ * Share of judgeable frames needed before the coach gives specific angle or
+ * depth corrections. Single-camera pose estimation is accurate to a few
+ * degrees for hip and knee from the side when tracking is good, and degrades
+ * fast with occlusion or an oblique camera.
+ */
+export const MIN_TRACKING_FOR_CORRECTIONS = 0.7;
+const REFILM_HOW = "Re-film with the camera side-on at hip height, about 2-3 m away, with your whole body and the bar in frame.";
+const REFILM_HOW_FRONT = "Re-film facing the camera at hip height, about 2-3 m away, with your whole body in frame.";
 
 export type Joint = "knee" | "hip" | "elbow" | "shoulder" | "ankle";
 export type Orientation = "front" | "side" | "unknown";
@@ -290,6 +299,35 @@ export interface SetSummary {
   score: number | null;             // deterministic 1–10, null when not judgeable
   scoreNote: string;
   repDetails: RepMetrics[];
+  /** Set when the video can't support specific corrections: what to do instead. */
+  refilm?: string | null;
+}
+
+/**
+ * Whether the clip can support specific angle/depth corrections; when not,
+ * the instruction for a better video. Re-derived server-side, never trusted
+ * from the client.
+ */
+export function refilmAdvice(s: Pick<SetSummary, "reps" | "trackingQuality" | "repDetails" | "profile">): string | null {
+  if (!s.reps) return null;
+  if (s.trackingQuality < MIN_TRACKING_FOR_CORRECTIONS) {
+    return `Tracking only covered ${Math.round(s.trackingQuality * 100)}% of the set, which is too patchy for specific angle corrections. ${REFILM_HOW}`;
+  }
+  const p = PROFILES.find((x) => x.key === s.profile) ?? GENERIC_PROFILE;
+  const views = s.repDetails.map((r) => r.orientation);
+  if (views.length) {
+    const share = (o: Orientation) => views.filter((v) => v === o).length / views.length;
+    if (p.orientation === "side" && share("side") < 0.5) {
+      return `The camera wasn't side-on for most reps, so depth and back angle can't be judged reliably. ${REFILM_HOW}`;
+    }
+    if (p.orientation === "front" && share("front") < 0.5) {
+      return `The camera wasn't facing you for most reps, so this lift can't be judged reliably. ${REFILM_HOW_FRONT}`;
+    }
+    if (share("unknown") > 0.5) {
+      return "The camera was at an angle for most reps, so joint angles can't be measured reliably. Re-film either side-on (for depth and back angle) or facing the camera (for knee tracking), at hip height, about 2-3 m away, whole body in frame.";
+    }
+  }
+  return null;
 }
 
 export interface FrameResult {
@@ -531,7 +569,7 @@ export function summarize(exercise: string, p: ExerciseProfile, reps: RepMetrics
   let score: number | null = null;
   let scoreNote = "";
   if (!reps.length) scoreNote = "No full reps were tracked, so there's nothing to score.";
-  else if (trackingQuality < 0.6) scoreNote = "You were out of frame too often to score this set reliably.";
+  else if (trackingQuality < MIN_TRACKING_FOR_CORRECTIONS) scoreNote = "Tracking was too patchy to score this set reliably.";
   else if (fps != null && fps < MIN_RELIABLE_FPS) scoreNote = "Tracking ran too slowly on this device to score the set reliably — rep depth may be under-read.";
   else {
     let s = 10;
@@ -555,6 +593,7 @@ export function summarize(exercise: string, p: ExerciseProfile, reps: RepMetrics
     trackingQuality: Math.round(trackingQuality * 100) / 100,
     fps,
     faults, score, scoreNote, repDetails: reps,
+    refilm: refilmAdvice({ reps: reps.length, trackingQuality, repDetails: reps, profile: p.key }),
   };
 }
 
@@ -565,6 +604,11 @@ export function describeSummary(s: SetSummary): { goodPoints: string[]; tips: st
   if (s.avgEccentricMs != null && s.avgConcentricMs != null) lines.push(`Average tempo: ${(s.avgEccentricMs / 1000).toFixed(1)} s lowering, ${(s.avgConcentricMs / 1000).toFixed(1)} s lifting.`);
   if (s.romConsistencyPct != null && s.reps >= 3) lines.push(`Range of motion varied by ${s.romConsistencyPct}% from rep to rep.`);
   if (s.concentricSlowdownPct != null && s.concentricSlowdownPct >= 40) lines.push(`Your last rep was ${s.concentricSlowdownPct}% slower than your first — you were close to failure.`);
+  const refilm = s.refilm ?? refilmAdvice(s);
+  if (refilm) {
+    lines.push(refilm);
+    return { goodPoints: [], tips: [refilm], lines };
+  }
   const tips = s.faults.slice(0, 3).map((f) => `${f.cue} (reps ${f.reps.join(", ")}).`);
   if (s.partialReps) tips.push("Finish every rep through the full range — partial reps weren't counted.");
   const goodPoints: string[] = [];
@@ -650,9 +694,10 @@ export function sanitizeSummary(x: unknown): SetSummary | null {
     trackingQuality: num(o.trackingQuality, 0, 1) ?? 0,
     fps: num(o.fps, 0, 240),
     faults,
-    score: reps > 0 ? score : null,
+    score: reps > 0 && (num(o.trackingQuality, 0, 1) ?? 0) >= MIN_TRACKING_FOR_CORRECTIONS ? score : null,
     scoreNote: typeof o.scoreNote === "string" ? o.scoreNote.slice(0, 200) : "",
     repDetails,
+    refilm: refilmAdvice({ reps, trackingQuality: num(o.trackingQuality, 0, 1) ?? 0, repDetails, profile }),
   };
 }
 
