@@ -17,6 +17,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import { lbToKg } from "@/lib/units";
+import { BodyMap, bodyMapSex, type MuscleGroup } from "@/components/muscle-map/BodyMap";
 import {
   Camera, Sparkles, Trophy, Flame, Zap, Shield, Swords,
   TrendingUp, Star, ChevronDown, ChevronUp, Upload,
@@ -115,87 +116,51 @@ function getRegionGlow(xp: number): number {
   return 0.05;
 }
 
+const REGION_TO_GROUPS: Record<keyof MuscleXP, MuscleGroup[]> = {
+  shoulders: ["SHOULDERS_FRONT", "SHOULDERS_SIDE", "SHOULDERS_REAR"],
+  chest: ["CHEST"],
+  arms: ["BICEPS", "TRICEPS", "FOREARMS"],
+  back: ["TRAPEZIUS", "RHOMBOIDS", "LATS", "BACK_LOWER"],
+  core: ["CORE", "OBLIQUES"],
+  legs: ["QUADS", "HAMSTRINGS", "GLUTES", "CALVES", "ADDUCTORS", "ABDUCTORS"],
+};
+const GROUP_TO_REGION: Partial<Record<MuscleGroup, keyof MuscleXP>> = Object.fromEntries(
+  (Object.entries(REGION_TO_GROUPS) as Array<[keyof MuscleXP, MuscleGroup[]]>).flatMap(([r, gs]) => gs.map((g) => [g, r])),
+);
+
+// Muscle Power Map: the shared MuscleMap body, each region tinted by its XP.
 function BodySilhouette({ muscleXP, selectedRegion, onSelectRegion }: {
   muscleXP: MuscleXP;
   selectedRegion: keyof MuscleXP | null;
   onSelectRegion: (region: keyof MuscleXP) => void;
 }) {
-  const regions: Record<keyof MuscleXP, { path: string; cx: number; cy: number }> = {
-    shoulders: {
-      path: "M 82 98 Q 78 92 68 90 Q 58 89 52 95 Q 50 99 52 104 L 58 106 Q 62 100 70 97 Q 76 95 82 98 Z M 118 98 Q 122 92 132 90 Q 142 89 148 95 Q 150 99 148 104 L 142 106 Q 138 100 130 97 Q 124 95 118 98 Z",
-      cx: 100, cy: 96,
-    },
-    chest: {
-      path: "M 82 102 Q 78 107 77 114 Q 78 120 84 123 Q 90 125 96 122 L 100 120 L 104 122 Q 110 125 116 123 Q 122 120 123 114 Q 122 107 118 102 L 100 100 Z",
-      cx: 100, cy: 112,
-    },
-    arms: {
-      path: "M 52 104 Q 46 112 42 124 Q 38 136 36 148 Q 35 155 37 160 L 44 162 Q 44 156 45 148 Q 47 136 50 124 Q 53 114 58 106 Z M 148 104 Q 154 112 158 124 Q 162 136 164 148 Q 165 155 163 160 L 156 162 Q 156 156 155 148 Q 153 136 150 124 Q 147 114 142 106 Z",
-      cx: 100, cy: 133,
-    },
-    core: {
-      path: "M 84 123 Q 82 130 81 140 Q 80 150 81 160 Q 83 166 88 170 Q 94 173 100 173 Q 106 173 112 170 Q 117 166 119 160 Q 120 150 119 140 Q 118 130 116 123 Z",
-      cx: 100, cy: 148,
-    },
-    back: {
-      path: "M 82 102 Q 78 107 77 114 L 78 120 L 82 118 Q 83 112 84 107 L 85 102 Z M 118 102 Q 122 107 123 114 L 122 120 L 118 118 Q 117 112 116 107 L 115 102 Z",
-      cx: 100, cy: 111,
-    },
-    legs: {
-      path: "M 88 173 Q 85 182 83 195 Q 80 210 78 228 Q 77 240 78 250 Q 80 256 84 258 L 90 258 Q 91 250 92 240 Q 93 225 95 210 Q 96 198 98 188 L 100 180 L 102 188 Q 104 198 105 210 Q 107 225 108 240 Q 109 250 110 258 L 116 258 Q 120 256 122 250 Q 123 240 122 228 Q 120 210 117 195 Q 115 182 112 173 Z",
-      cx: 100, cy: 218,
-    },
-  };
-
+  const { data: profile } = useQuery<{ sex?: string | null } | null>({ queryKey: ["/api/profile"], staleTime: 60_000 });
+  const values: Partial<Record<MuscleGroup, number>> = {};
+  const labels: Partial<Record<MuscleGroup, string>> = {};
+  for (const { id, label } of MUSCLE_REGIONS) {
+    for (const g of REGION_TO_GROUPS[id]) {
+      const xp = muscleXP[id] || 0;
+      // Untrained regions stay as bare photo; trained ones tint by tier.
+      values[g] = xp >= 100 ? getRegionGlow(xp) : 0;
+      labels[g] = label;
+    }
+  }
+  const highlight = selectedRegion ? REGION_TO_GROUPS[selectedRegion].map((group) => ({ group })) : [];
   return (
-    <svg viewBox="25 55 150 220" className="w-full h-full max-h-[400px]" data-testid="svg-body-silhouette">
-      <defs>
-        {Object.entries(muscleXP).map(([region, xp]) => (
-          <filter key={`glow-${region}`} id={`glow-${region}`}>
-            <feGaussianBlur stdDeviation={3 + getRegionGlow(xp) * 4} result="blur" />
-            <feComposite in="SourceGraphic" in2="blur" operator="over" />
-          </filter>
-        ))}
-      </defs>
-
-      <ellipse cx="100" cy="72" rx="14" ry="16" fill="#334155" stroke="#475569" strokeWidth="0.5" />
-      <line x1="100" y1="88" x2="100" y2="100" stroke="#475569" strokeWidth="3" strokeLinecap="round" />
-
-      {Object.entries(regions).map(([regionId, { path }]) => {
-        const xp = muscleXP[regionId as keyof MuscleXP] || 0;
-        const color = getRegionColor(xp);
-        const isSelected = selectedRegion === regionId;
-        const glow = getRegionGlow(xp);
-
-        return (
-          <g key={regionId}>
-            <path
-              d={path}
-              fill={color}
-              fillOpacity={0.15 + glow * 0.4}
-              stroke={color}
-              strokeWidth={isSelected ? 2 : 1}
-              strokeOpacity={0.6 + glow * 0.4}
-              filter={xp > 100 ? `url(#glow-${regionId})` : undefined}
-              className="cursor-pointer transition-all duration-300"
-              onClick={() => onSelectRegion(regionId as keyof MuscleXP)}
-              data-testid={`region-${regionId}`}
-            />
-            {isSelected && (
-              <path
-                d={path}
-                fill="none"
-                stroke="white"
-                strokeWidth="1.5"
-                strokeOpacity="0.8"
-                strokeDasharray="4 2"
-                className="animate-pulse"
-              />
-            )}
-          </g>
-        );
-      })}
-    </svg>
+    <div data-testid="svg-body-silhouette">
+      <BodyMap
+        view="both"
+        sex={bodyMapSex(profile?.sex)}
+        variant="photo"
+        height={300}
+        values={values}
+        highlight={highlight}
+        groupLabels={labels}
+        onSelect={(g) => { const r = GROUP_TO_REGION[g]; if (r) onSelectRegion(r); }}
+        ariaLabel="Muscle power map"
+        testIdPrefix="region"
+      />
+    </div>
   );
 }
 
@@ -275,8 +240,8 @@ function MuscleXPCard({ muscleXP, selectedRegion, onSelectRegion }: {
           </div>
         </div>
 
-        <div className="flex">
-          <div className="w-2/5 flex items-center justify-center p-2">
+        <div className="flex flex-col">
+          <div className="flex items-center justify-center px-2 pb-2">
             <BodySilhouette
               muscleXP={muscleXP}
               selectedRegion={selectedRegion}
@@ -284,7 +249,7 @@ function MuscleXPCard({ muscleXP, selectedRegion, onSelectRegion }: {
             />
           </div>
 
-          <div className="w-3/5 p-4 space-y-2">
+          <div className="p-4 pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
             {MUSCLE_REGIONS.map(({ id, label, icon: Icon }) => {
               const xp = muscleXP[id] || 0;
               const level = getXPLevel(xp);

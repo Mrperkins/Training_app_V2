@@ -45,6 +45,7 @@ import {
 import { CelebrateBurst } from "@/components/celebrate-burst";
 import { SessionBanner } from "@/components/session-banner";
 import { C, Ic, tint, Label, Dots } from "@/lib/volt";
+import { BodyMap, bodyMapSex, type MuscleGroup } from "@/components/muscle-map/BodyMap";
 
 interface TodayCheckInResponse {
   id: number;
@@ -4696,8 +4697,46 @@ interface WorkoutSummaryData {
   setsCompleted: number;
   setsTotal: number;
   volumeByMuscleGroup: MuscleVolumeEntry[];
+  /** Sets per muscle-map region (primary 1, secondary 0.5), largest first. */
+  musclesWorked?: Array<{ group: MuscleGroup; sets: number }>;
   prExercises: string[];
   previousSession: { totalVolume: number; setsCompleted: number; duration: number | null; completedAt: string } | null;
+}
+
+const MAP_GROUP_LABEL: Record<string, string> = {
+  CHEST: "Chest", BACK_LOWER: "Lower back", TRAPEZIUS: "Traps", RHOMBOIDS: "Upper back", LATS: "Lats",
+  SHOULDERS_FRONT: "Front delts", SHOULDERS_SIDE: "Side delts", SHOULDERS_REAR: "Rear delts",
+  BICEPS: "Biceps", TRICEPS: "Triceps", FOREARMS: "Forearms", CORE: "Abs", OBLIQUES: "Obliques",
+  GLUTES: "Glutes", QUADS: "Quads", HAMSTRINGS: "Hamstrings", CALVES: "Calves", ADDUCTORS: "Adductors", ABDUCTORS: "Abductors",
+};
+
+// Post-workout body map: every region this session worked, shaded by how many
+// sets it got relative to the most-worked region (primary sets count 1,
+// secondary 0.5). The lightest worked region still reads clearly.
+function MusclesWorkedCard({ worked }: { worked: Array<{ group: MuscleGroup; sets: number }> }) {
+  const { data: profile } = useQuery<{ sex?: string | null } | null>({ queryKey: ["/api/profile"], staleTime: 60_000 });
+  const max = Math.max(...worked.map((w) => w.sets), 1);
+  const values: Partial<Record<MuscleGroup, number>> = {};
+  for (const w of worked) values[w.group] = 0.15 + 0.85 * (w.sets / max);
+  const top = worked.slice(0, 6);
+  return (
+    <div data-testid="section-muscles-worked" style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 16, padding: "16px 12px 14px" }}>
+      <p style={{ fontFamily: "var(--font-display)", fontSize: 14, letterSpacing: 2, textTransform: "uppercase", color: C.t3, fontWeight: 700, margin: "0 4px 10px" }}>Muscles Worked</p>
+      <BodyMap view="both" sex={bodyMapSex(profile?.sex)} variant="photo" height={280} values={values} ariaLabel="Muscles worked this session" />
+      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "12px 4px 10px", fontSize: 11, color: C.t3 }}>
+        <span>Fewer sets</span>
+        <span style={{ flex: 1, height: 6, borderRadius: 3, background: `linear-gradient(90deg, ${tint(C.volt, 25)}, ${C.volt})` }} />
+        <span>More sets</span>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "0 4px" }}>
+        {top.map((w) => (
+          <span key={w.group} data-testid={`chip-worked-${w.group.toLowerCase()}`} style={{ fontSize: 12, padding: "5px 10px", borderRadius: 14, border: `1px solid ${C.seam}`, color: C.t1, background: tint(C.volt, Math.round(6 + 18 * (w.sets / max))) }}>
+            {MAP_GROUP_LABEL[w.group] ?? w.group} · {w.sets % 1 ? w.sets.toFixed(1) : w.sets} sets
+          </span>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 // Expandable per-exercise summary card with PR badge + vs-last delta.
@@ -5019,6 +5058,11 @@ function ComprehensiveWorkoutSummary(props: {
               ))}
             </div>
           </div>
+        )}
+
+        {/* Muscles worked: body map shaded by sets per region (darker gold = more sets). */}
+        {!summaryLoading && summary?.musclesWorked && summary.musclesWorked.length > 0 && (
+          <MusclesWorkedCard worked={summary.musclesWorked} />
         )}
 
         {/* Muscle volume breakdown with % bars (array sorted by volumeLbs desc) */}

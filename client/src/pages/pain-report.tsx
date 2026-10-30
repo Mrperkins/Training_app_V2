@@ -14,6 +14,7 @@ import { ArrowLeft, Printer, Check, AlertTriangle, Activity, Pause, Stethoscope,
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, tint } from "@/lib/volt";
+import { BodyMap, bodyMapSex, type BodyMapHighlight, type MuscleGroup, type PersonSide } from "@/components/muscle-map/BodyMap";
 import {
   PAIN_BODY_LOCATIONS, PAIN_TYPES, PAIN_ONSETS,
   type PainReport, type PainBodyLocation, type PainType, type PainOnset, type PainOutcome,
@@ -188,12 +189,12 @@ export default function PainReportPage() {
       {step === "location" && (
         <div style={card} data-testid="card-step-location">
           <div style={labelStyle}>Where is the pain?</div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "center" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <BodyMapSelector value={loc} onChange={(l) => { setLoc(l); setStep("severity"); }} />
-            <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 6 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.t3, letterSpacing: 1.1, textTransform: "uppercase", marginBottom: 4 }}>
-                Or pick from list
-              </div>
+            <div style={{ fontSize: 11, fontWeight: 700, color: C.t3, letterSpacing: 1.1, textTransform: "uppercase" }}>
+              Or pick from list
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {PAIN_BODY_LOCATIONS.map(l => (
                 <button
                   key={l}
@@ -201,7 +202,7 @@ export default function PainReportPage() {
                   data-testid={`button-loc-${l}`}
                   onClick={() => { setLoc(l); setStep("severity"); }}
                   style={{
-                    padding: "8px 10px", borderRadius: 8,
+                    minHeight: 40, padding: "0 14px", borderRadius: 20,
                     background: loc === l ? tint(C.volt, 14) : tint(C.t4, 4),
                     color: loc === l ? C.volt : C.t1,
                     border: `1px solid ${loc === l ? C.volt : C.seam}`,
@@ -578,108 +579,86 @@ function btnGhost() {
 }
 
 // ── Body-map selector (Task #402) ────────────────────────────────────────
-// Compact front-view SVG silhouette with a hit zone for every
-// PainBodyLocation. Tapping a region calls onChange with the enum value;
-// the selected region renders highlighted. Back-only locations
-// (upper_back, lower_back) are reachable via the dorsal toggle so the
-// map covers the full enum without bloating the UI.
+// The shared MuscleMap body (photo look). Muscle regions cover chest,
+// abdomen, shoulders and upper/lower back; joint markers cover neck, elbows,
+// wrists, hips, knees and ankles. Tapping either calls onChange with the
+// PainBodyLocation; the selection is outlined in the accent colour.
+const JOINTS: PainBodyLocation[] = [
+  "neck", "elbow_left", "elbow_right", "wrist_hand_left", "wrist_hand_right",
+  "hip_left", "hip_right", "knee_left", "knee_right", "ankle_foot_left", "ankle_foot_right",
+];
+const REGION_GROUPS: Partial<Record<PainBodyLocation, BodyMapHighlight[]>> = {
+  chest: [{ group: "CHEST" }],
+  abdomen: [{ group: "CORE" }, { group: "OBLIQUES" }],
+  upper_back: [{ group: "TRAPEZIUS" }, { group: "RHOMBOIDS" }, { group: "LATS" }],
+  lower_back: [{ group: "BACK_LOWER" }],
+  shoulder_left: [{ group: "SHOULDERS_FRONT", side: "left" }, { group: "SHOULDERS_SIDE", side: "left" }, { group: "SHOULDERS_REAR", side: "left" }],
+  shoulder_right: [{ group: "SHOULDERS_FRONT", side: "right" }, { group: "SHOULDERS_SIDE", side: "right" }, { group: "SHOULDERS_REAR", side: "right" }],
+};
+function locationForGroup(group: MuscleGroup, side: PersonSide, view: "front" | "back"): PainBodyLocation | null {
+  if (group === "CHEST") return "chest";
+  if (group === "CORE" || (group === "OBLIQUES" && view === "front")) return "abdomen";
+  if (group === "TRAPEZIUS" || group === "RHOMBOIDS" || group === "LATS") return view === "front" ? "neck" : "upper_back";
+  if (group === "BACK_LOWER" || (group === "OBLIQUES" && view === "back")) return "lower_back";
+  if (group.startsWith("SHOULDERS_")) return side === "left" ? "shoulder_left" : "shoulder_right";
+  return null;
+}
+const SELECTABLE_GROUPS: Partial<Record<MuscleGroup, string>> = {
+  CHEST: "Chest", CORE: "Abdomen", OBLIQUES: "Abdomen", TRAPEZIUS: "Upper back", RHOMBOIDS: "Upper back",
+  LATS: "Upper back", BACK_LOWER: "Lower back", SHOULDERS_FRONT: "Shoulder", SHOULDERS_SIDE: "Shoulder", SHOULDERS_REAR: "Shoulder",
+};
+
 function BodyMapSelector({ value, onChange }: {
   value: PainBodyLocation | null;
   onChange: (loc: PainBodyLocation) => void;
 }) {
   const [view, setView] = useState<"front" | "back">("front");
-  const fill = (loc: PainBodyLocation) =>
-    value === loc ? C.volt : tint(C.t4, 18);
-  const stroke = (loc: PainBodyLocation) =>
-    value === loc ? C.volt : tint(C.t4, 38);
-  const tap = (loc: PainBodyLocation) => () => onChange(loc);
+  const { data: profile } = useQuery<{ sex?: string | null } | null>({ queryKey: ["/api/profile"], staleTime: 60_000 });
+  const sex = bodyMapSex(profile?.sex);
+  const highlight = value ? REGION_GROUPS[value] ?? [] : [];
+  const hotspots = JOINTS.map((loc) => ({
+    id: loc, label: LOCATION_LABELS[loc], active: value === loc,
+    testId: view === "back" && loc === "neck" ? "bodymap-back-neck" : `bodymap-${loc}`,
+  }));
 
   return (
     <div data-testid="bodymap-selector" style={{ width: "100%" }}>
-      <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+      <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
         {(["front", "back"] as const).map(v => (
           <button
             key={v}
             type="button"
             data-testid={`button-bodymap-${v}`}
             onClick={() => setView(v)}
+            aria-pressed={view === v}
             style={{
-              flex: 1, padding: "6px 0", borderRadius: 8,
+              flex: 1, minHeight: 40, borderRadius: 10,
               background: view === v ? tint(C.volt, 14) : "transparent",
               color: view === v ? C.volt : C.t3,
               border: `1px solid ${view === v ? C.volt : C.seam}`,
-              fontSize: 11, fontWeight: 700, letterSpacing: 1,
+              fontSize: 12, fontWeight: 700, letterSpacing: 1,
               textTransform: "uppercase", cursor: "pointer",
             }}
           >{v}</button>
         ))}
       </div>
-      <svg viewBox="0 0 200 380" style={{ width: "100%", maxWidth: 180, display: "block", margin: "0 auto" }}
-        aria-label={view === "front" ? "Front body map" : "Back body map"}>
-        {/* Outline silhouette */}
-        <ellipse cx="100" cy="34" rx="22" ry="26" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="68" y="58" width="64" height="14" rx="4" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="58" y="72" width="84" height="100" rx="10" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="44" y="78" width="20" height="80" rx="8" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="136" y="78" width="20" height="80" rx="8" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="40" y="158" width="22" height="50" rx="6" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="138" y="158" width="22" height="50" rx="6" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="64" y="172" width="32" height="110" rx="10" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="104" y="172" width="32" height="110" rx="10" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="64" y="282" width="32" height="80" rx="8" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-        <rect x="104" y="282" width="32" height="80" rx="8" fill={tint(C.t4, 8)} stroke={tint(C.t4, 30)} strokeWidth="1" />
-
-        {view === "front" && (
-          <>
-            <circle cx="100" cy="60" r="9" fill={fill("neck")} stroke={stroke("neck")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("neck")} data-testid="bodymap-neck" />
-            <circle cx="64" cy="80" r="10" fill={fill("shoulder_left")} stroke={stroke("shoulder_left")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("shoulder_left")} data-testid="bodymap-shoulder_left" />
-            <circle cx="136" cy="80" r="10" fill={fill("shoulder_right")} stroke={stroke("shoulder_right")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("shoulder_right")} data-testid="bodymap-shoulder_right" />
-            <rect x="82" y="92" width="36" height="28" rx="4" fill={fill("chest")} stroke={stroke("chest")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("chest")} data-testid="bodymap-chest" />
-            <rect x="82" y="128" width="36" height="32" rx="4" fill={fill("abdomen")} stroke={stroke("abdomen")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("abdomen")} data-testid="bodymap-abdomen" />
-            <circle cx="50" cy="130" r="8" fill={fill("elbow_left")} stroke={stroke("elbow_left")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("elbow_left")} data-testid="bodymap-elbow_left" />
-            <circle cx="150" cy="130" r="8" fill={fill("elbow_right")} stroke={stroke("elbow_right")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("elbow_right")} data-testid="bodymap-elbow_right" />
-            <circle cx="48" cy="180" r="9" fill={fill("wrist_hand_left")} stroke={stroke("wrist_hand_left")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("wrist_hand_left")} data-testid="bodymap-wrist_hand_left" />
-            <circle cx="152" cy="180" r="9" fill={fill("wrist_hand_right")} stroke={stroke("wrist_hand_right")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("wrist_hand_right")} data-testid="bodymap-wrist_hand_right" />
-            <circle cx="78" cy="178" r="9" fill={fill("hip_left")} stroke={stroke("hip_left")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("hip_left")} data-testid="bodymap-hip_left" />
-            <circle cx="122" cy="178" r="9" fill={fill("hip_right")} stroke={stroke("hip_right")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("hip_right")} data-testid="bodymap-hip_right" />
-            <circle cx="80" cy="240" r="10" fill={fill("knee_left")} stroke={stroke("knee_left")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("knee_left")} data-testid="bodymap-knee_left" />
-            <circle cx="120" cy="240" r="10" fill={fill("knee_right")} stroke={stroke("knee_right")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("knee_right")} data-testid="bodymap-knee_right" />
-            <circle cx="80" cy="350" r="10" fill={fill("ankle_foot_left")} stroke={stroke("ankle_foot_left")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("ankle_foot_left")} data-testid="bodymap-ankle_foot_left" />
-            <circle cx="120" cy="350" r="10" fill={fill("ankle_foot_right")} stroke={stroke("ankle_foot_right")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("ankle_foot_right")} data-testid="bodymap-ankle_foot_right" />
-          </>
-        )}
-        {view === "back" && (
-          <>
-            <circle cx="100" cy="60" r="9" fill={fill("neck")} stroke={stroke("neck")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("neck")} data-testid="bodymap-back-neck" />
-            <rect x="78" y="80" width="44" height="44" rx="4" fill={fill("upper_back")} stroke={stroke("upper_back")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("upper_back")} data-testid="bodymap-upper_back" />
-            <rect x="78" y="128" width="44" height="40" rx="4" fill={fill("lower_back")} stroke={stroke("lower_back")} strokeWidth="1.5"
-              style={{ cursor: "pointer" }} onClick={tap("lower_back")} data-testid="bodymap-lower_back" />
-          </>
-        )}
-      </svg>
-      {value && (
-        <div style={{ textAlign: "center", marginTop: 6, fontSize: 12, color: C.volt, fontWeight: 600 }}
-          data-testid="text-bodymap-selected">
-          Selected: {LOCATION_LABELS[value]}
-        </div>
-      )}
+      <BodyMap
+        view={view}
+        sex={sex}
+        variant="photo"
+        height={380}
+        highlight={highlight}
+        groupLabels={SELECTABLE_GROUPS}
+        onSelect={(g, side) => { const loc = locationForGroup(g, side, view); if (loc) onChange(loc); }}
+        hotspots={hotspots}
+        onHotspot={(id) => onChange(id as PainBodyLocation)}
+        ariaLabel={view === "front" ? "Front body map" : "Back body map"}
+        testIdPrefix="bodymap-region"
+      />
+      <div style={{ textAlign: "center", marginTop: 10, fontSize: 12, color: value ? C.volt : C.t3, fontWeight: 600 }}
+        data-testid="text-bodymap-selected">
+        {value ? `Selected: ${LOCATION_LABELS[value]}` : "Tap a muscle or a joint marker"}
+      </div>
     </div>
   );
 }
