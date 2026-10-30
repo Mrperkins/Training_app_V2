@@ -38,7 +38,7 @@ function Panel({ children, pad = 18, style, onClick, testId }) {
   return (
     <div onClick={onClick} data-testid={testId} style={{
       background: T.surface, borderRadius: K.radius, border: `1px solid ${T.line}`,
-      padding: pad, ...(onClick ? { cursor: "pointer" } : null), ...style,
+      padding: pad, ...(K.panel || null), ...(onClick ? { cursor: "pointer" } : null), ...style,
     }}>{children}</div>
   );
 }
@@ -76,7 +76,8 @@ function Btn({ children, onClick, primary, disabled, style, testId }) {
       padding: "12px 16px", borderRadius: Math.min(K.radius, 12), cursor: disabled ? "default" : "pointer",
       fontFamily: K.font.body, fontSize: 13, fontWeight: 500, opacity: disabled ? 0.5 : 1,
       background: primary ? T.t1 : "transparent", color: primary ? T.bg : T.t1,
-      border: primary ? "none" : `1px solid ${T.line}`, ...style,
+      border: primary ? "none" : `1px solid ${T.line}`,
+      ...((primary ? K.btnPrimary : K.btnSecondary) || null), ...style,
     }}>{children}</button>
   );
 }
@@ -220,10 +221,10 @@ function Sheet({ open, onClose, title, children }) {
   if (!open) return null;
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 80 }} data-testid="aithos-sheet">
-      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)" }} />
-      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "88dvh", overflow: "auto",
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.5)", ...(K.scrim || null) }} />
+      <div role="dialog" aria-label={title} style={{ position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "88dvh", overflow: "auto",
         background: T.bg, borderTop: `1px solid ${T.line}`, borderRadius: `${K.radius + 6}px ${K.radius + 6}px 0 0`,
-        padding: "18px 20px max(24px, env(safe-area-inset-bottom))", color: T.t1, fontFamily: K.font.body }}>
+        padding: "18px 20px max(24px, env(safe-area-inset-bottom))", color: T.t1, fontFamily: K.font.body, ...(K.sheet || null) }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
           <div style={{ fontSize: 17, fontWeight: 500 }}>{title}</div>
           <button onClick={onClose} aria-label="Close" style={{ background: "transparent", border: "none", color: T.t2, fontSize: 22, cursor: "pointer", lineHeight: 1 }}>×</button>
@@ -241,7 +242,7 @@ function Field({ label, value, onChange, type = "text", placeholder, testId, inp
       <input value={value} onChange={e => onChange(e.target.value)} type={type} inputMode={inputMode}
         placeholder={placeholder} data-testid={testId}
         style={{ width: "100%", boxSizing: "border-box", padding: "11px 12px", borderRadius: 10, fontSize: 15,
-          background: T.surface, color: T.t1, border: `1px solid ${T.line}`, fontFamily: K.font.body, outline: "none" }} />
+          background: T.surface, color: T.t1, border: `1px solid ${T.line}`, fontFamily: K.font.body, outline: "none", ...(K.field || null) }} />
     </label>
   );
 }
