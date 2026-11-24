@@ -1,0 +1,49 @@
+name: Aithos release baseline
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'launch/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      DATABASE_URL: postgresql://aithos:aithos@127.0.0.1:5432/aithos_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aithos
+          POSTGRES_PASSWORD: aithos
+          POSTGRES_DB: aithos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aithos -d aithos_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - name: Check committed schema migrations
+        run: |
+          npx --no-install drizzle-kit generate --name ci_drift_check
+          if [ -n "$(git status --porcelain -- migrations)" ]; then
+            git status --short -- migrations
+            echo "::error::Schema migration drift detected"
+            exit 1
+          fi
+      - run: npm run db:migrate
+      - run: npm test
+      - run: npm run build
