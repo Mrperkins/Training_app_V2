@@ -37,6 +37,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - name: Check committed schema migrations
+        id: drift
         run: |
           npx --no-install drizzle-kit generate --name ci_drift_check
           if [ -n "$(git status --porcelain -- migrations)" ]; then
@@ -44,6 +45,21 @@ jobs:
             echo "::error::Schema migration drift detected"
             exit 1
           fi
+      - name: Preserve generated migration for review
+        if: failure() && steps.drift.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: schema-drift-review
+          path: migrations/
+          retention-days: 7
+      - name: Restore committed migrations before independent tests
+        if: failure() && steps.drift.outcome == 'failure'
+        run: |
+          git restore -- migrations
+          git clean -fd -- migrations
       - run: npm run db:migrate
+        if: ${{ !cancelled() && (success() || steps.drift.outcome == 'failure') }}
       - run: npm test
+        if: ${{ !cancelled() && (success() || steps.drift.outcome == 'failure') }}
       - run: npm run build
+        if: ${{ !cancelled() && (success() || steps.drift.outcome == 'failure') }}
