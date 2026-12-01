@@ -18,6 +18,8 @@ import type { Program, ProgramWorkout, ProgramExercise, Exercise } from "@shared
 import { ArrowLeft, Dumbbell, Clock, Target, Info, Repeat, Calendar, BarChart3, ChevronLeft, ChevronRight } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useState } from "react";
+import { programMetaFor } from "@shared/catalog/programs";
+import { EQUIPMENT_INFO } from "@shared/equipment";
 
 import programPowerbuilding from "../assets/images/program-powerbuilding.webp";
 import programFullbody from "../assets/images/program-fullbody.webp";
@@ -151,19 +153,30 @@ export default function ProgramDetail() {
   }
 
   const heroImage = PROGRAM_IMAGES[program.type];
-  const meta = PROGRAM_META[program.type] || { level: "All Levels", duration: "45-60 min" };
-  const phases = PHASE_INFO[program.type]?.phases || [];
+  const catalogMeta = programMetaFor(program.type);
+  const meta = PROGRAM_META[program.type]
+    || (catalogMeta ? { level: catalogMeta.level, duration: `${catalogMeta.duration} workouts` } : { level: "All Levels", duration: "45-60 min" });
+  const phases = PHASE_INFO[program.type]?.phases || catalogMeta?.phases || [];
+  const kit = (catalogMeta?.needs ?? []).filter(t => t !== "bodyweight");
   const isActive = activeProgram?.programId === program.id;
   const totalWeeks = program.totalWeeks || 1;
 
   return (
     <div className="pb-24 max-w-lg mx-auto relative">
       <div className="relative aspect-[4/3]">
-        {heroImage && (
+        {heroImage ? (
           <img
             src={heroImage}
             alt={program.name}
             className="absolute inset-0 w-full h-full object-cover"
+          />
+        ) : (
+          <div
+            aria-hidden
+            className="absolute inset-0"
+            style={{
+              background: "radial-gradient(120% 110% at 100% 0%, color-mix(in srgb, var(--volt) 30%, transparent) 0%, transparent 55%), repeating-linear-gradient(135deg, color-mix(in srgb, var(--volt) 7%, transparent) 0 1px, transparent 1px 14px), var(--ink-3)",
+            }}
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-black/20" />
@@ -181,9 +194,23 @@ export default function ProgramDetail() {
         </div>
 
         <div className="absolute bottom-0 left-0 right-0 p-5">
+          {catalogMeta && (
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] mb-1" style={{ color: "var(--volt)" }}>
+              {catalogMeta.goal}
+            </p>
+          )}
           <h1 className="text-3xl font-bold text-white leading-tight" data-testid="text-program-name">
             {program.name}
           </h1>
+          {kit.length > 0 || catalogMeta ? (
+            <div className="flex flex-wrap gap-1.5 mt-3" data-testid="row-program-equipment">
+              {(kit.length ? kit.map(t => EQUIPMENT_INFO[t].label) : ["No equipment needed"]).map(label => (
+                <span key={label} className="text-[10px] font-semibold uppercase tracking-wider text-white/80 border border-white/20 bg-black/30 rounded px-2 py-0.5">
+                  {label}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
 

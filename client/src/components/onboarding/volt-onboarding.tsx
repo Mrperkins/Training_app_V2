@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import type { PathwayKey } from "@shared/pathways";
 import { SKINS, type SkinId } from "@/lib/skins";
+import { EquipmentScanner } from "@/components/equipment-scanner";
+import { ONBOARDING_EQUIPMENT_LABELS, labelsFromTokens, tokensFromLabels } from "@shared/equipment";
 import { applySkin } from "@/lib/theme";
 
 // ── Types ─────────────────────────────────────────────────────────────
@@ -111,11 +113,7 @@ const EXPERIENCE = [
   { id: "advanced", label: "Advanced", desc: "3+ years; programming knowledge" },
 ];
 
-const EQUIPMENT = [
-  "Full Gym", "Home Gym", "Dumbbells", "Barbell", "Squat Rack",
-  "Bench", "Pull-up Bar", "Resistance Bands", "Kettlebells",
-  "Cable Machine", "Cardio Machines", "Just Bodyweight",
-];
+const EQUIPMENT = ONBOARDING_EQUIPMENT_LABELS;
 
 const INJURIES = [
   "Lower Back", "Knees", "Shoulders", "Hips", "Wrists",
@@ -1481,23 +1479,7 @@ function renderCore({
     case "schedule":
       return <ScheduleStep form={form} update={update} accent={accent} />;
     case "equipment":
-      return (
-        <>
-          <StepHeader eyebrow="Your gym" title="What do you have access to?" subtitle="Pick everything that applies." />
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {EQUIPMENT.map(eq => (
-              <Chip
-                key={eq}
-                active={form.equipment.includes(eq)}
-                onClick={() => update({ equipment: toggleArrayValue(form.equipment, eq) })}
-                label={eq}
-                accent={accent}
-                testId={`chip-onboarding-equipment-${slug(eq)}`}
-              />
-            ))}
-          </div>
-        </>
-      );
+      return <EquipmentStep form={form} update={update} accent={accent} />;
     case "injuries":
       return (
         <>
@@ -2208,6 +2190,64 @@ function PathwayDetailStep({ form, update, accent }: { form: FormState; update: 
 }
 
 // ── Schedule step (days/week + session length) ────────────────────────
+// Equipment step: tick a checklist, or photograph the space and let the
+// coach fill it in (the scanner lands on the same editable checklist).
+function EquipmentStep({ form, update, accent }: { form: FormState; update: (p: Partial<FormState>) => void; accent: string }) {
+  const [scanner, setScanner] = useState(false);
+  const [scanned, setScanned] = useState<string | null>(null);
+  return (
+    <>
+      <StepHeader eyebrow="Your gym" title="What do you have access to?" subtitle="Scan your space or pick everything that applies." />
+      <button
+        type="button"
+        onClick={() => setScanner(true)}
+        data-testid="button-onboarding-scan-space"
+        style={{
+          width: "100%", display: "flex", alignItems: "center", gap: 14, textAlign: "left", cursor: "pointer",
+          padding: "14px 16px", marginBottom: 16, borderRadius: 14,
+          background: tint(accent, 10), border: `1px solid ${tint(accent, 40)}`, color: C.t1,
+        }}
+      >
+        <span style={{ width: 40, height: 40, borderRadius: 12, background: tint(accent, 18), display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={accent} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2zM12 17a4 4 0 100-8 4 4 0 000 8z" />
+          </svg>
+        </span>
+        <span style={{ flex: 1 }}>
+          <span style={{ display: "block", fontSize: 15, fontWeight: 600 }}>{scanned ? `Scanned: ${scanned}` : "Scan your space"}</span>
+          <span style={{ display: "block", fontSize: 12, color: C.t3, marginTop: 2 }}>
+            {scanned ? "Tap to rescan — or adjust the list below." : "Snap your gym, garage or room — we'll find the equipment."}
+          </span>
+        </span>
+      </button>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {EQUIPMENT.map(eq => (
+          <Chip
+            key={eq}
+            active={form.equipment.includes(eq)}
+            onClick={() => update({ equipment: toggleArrayValue(form.equipment, eq) })}
+            label={eq}
+            accent={accent}
+            testId={`chip-onboarding-equipment-${slug(eq)}`}
+          />
+        ))}
+      </div>
+      <EquipmentScanner
+        open={scanner}
+        persist={false}
+        title="Scan your training space"
+        initialTokens={tokensFromLabels(form.equipment)}
+        onClose={() => setScanner(false)}
+        onComplete={(r) => {
+          setScanner(false);
+          setScanned(r.name);
+          update({ equipment: labelsFromTokens(r.tokens) });
+        }}
+      />
+    </>
+  );
+}
+
 function ScheduleStep({ form, update, accent }: { form: FormState; update: (p: Partial<FormState>) => void; accent: string }) {
   return (
     <>

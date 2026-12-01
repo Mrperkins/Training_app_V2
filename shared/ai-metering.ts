@@ -18,7 +18,7 @@ export type AiFeature =
   | "voice_transcribe" | "voice_live"
   | "meal_photo" | "progress_photo" | "lab_read" | "form_audit"
   | "program_build" | "rehab_build" | "cardio_plan" | "micro_session"
-  | "program_import" | "supplement_check";
+  | "program_import" | "supplement_check" | "equipment_scan";
 
 export const AI_FEATURES: Record<AiFeature, { label: string; credits: number }> = {
   team_chat: { label: "Team chat message", credits: 1 },
@@ -37,9 +37,10 @@ export const AI_FEATURES: Record<AiFeature, { label: string; credits: number }> 
   program_build: { label: "AI program build", credits: 8 },
   rehab_build: { label: "Rehab program build", credits: 6 },
   cardio_plan: { label: "Cardio plan", credits: 4 },
-  micro_session: { label: "Micro session", credits: 2 },
+  micro_session: { label: "AI quick workout", credits: 2 },
   program_import: { label: "Program import (document)", credits: 4 },
   supplement_check: { label: "Supplement risk check", credits: 1 },
+  equipment_scan: { label: "Space / equipment scan", credits: 2 },
 };
 
 export interface Allowance { daily: number; weekly: number }

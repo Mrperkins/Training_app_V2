@@ -246,6 +246,7 @@ function Router() {
       <Route path="/proposed-updates" component={ProposedUpdatesPage} />
       <Route path="/share/nsv/:id" component={ShareCard} />
       <Route path="/share/:id" component={ShareCard} />
+      <Route path="/quick-workout" component={MicroSession} />
       <Route path="/micro" component={MicroSession} />
       <Route path="/micro-session" component={MicroSession} />
       <Route path="/video-coach" component={VideoCoach} />
@@ -392,7 +393,7 @@ function ClientBottomNav() {
   const tabs: Array<{ href: string; icon: Parameters<typeof AIcon>[0]["name"]; label: string; match: string[]; testId: string }> = [
     { href: "/", icon: "home", label: "Today", match: ["/", "/dashboard-classic", "/customize-plan"], testId: "nav-today" },
     { href: "/recovery-hub", icon: "pulse", label: "Recovery", match: ["/recovery-hub", "/recovery-score", "/recovery", "/recovery/tools", "/sleep"], testId: "nav-recovery" },
-    { href: "/train", icon: "dumbbell", label: "Train", match: ["/train", "/programs", "/workout", "/program-builder", "/ai-program", "/import-program", "/exercises", "/video-coach", "/ai-spotter"], testId: "nav-train" },
+    { href: "/train", icon: "dumbbell", label: "Train", match: ["/train", "/programs", "/workout", "/quick-workout", "/micro", "/program-builder", "/ai-program", "/import-program", "/exercises", "/video-coach", "/ai-spotter"], testId: "nav-train" },
     { href: "/progress", icon: "chart", label: "Progress", match: ["/progress", "/analytics", "/records", "/body-composition", "/volume"], testId: "nav-progress" },
     { href: "/nutrition", icon: "plate", label: "Nutrition", match: ["/nutrition", "/nutrition/tools", "/supplements"], testId: "nav-nutrition" },
   ];

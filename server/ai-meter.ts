@@ -23,7 +23,7 @@ import {
 } from "@shared/ai-metering";
 
 /** Route → metered feature. Body-dependent costs are resolved per request. */
-const METERED: Array<{ method: string; path: RegExp; feature: (req: Request) => AiFeature }> = [
+const METERED: Array<{ method: string; path: RegExp; feature: (req: Request) => AiFeature | null }> = [
   { method: "POST", path: /^\/api\/coach-agent\/message$/, feature: () => "team_chat" },
   { method: "POST", path: /^\/api\/coach-agent\/transcribe$/, feature: () => "voice_transcribe" },
   { method: "POST", path: /^\/api\/coach-agent\/realtime\/session$/, feature: () => "voice_live" },
@@ -41,7 +41,9 @@ const METERED: Array<{ method: string; path: RegExp; feature: (req: Request) => 
   { method: "POST", path: /^\/api\/ai-program\/generate$/, feature: () => "program_build" },
   { method: "POST", path: /^\/api\/rehab-program\/generate$/, feature: () => "rehab_build" },
   { method: "POST", path: /^\/api\/cardio\/generate-plan$/, feature: () => "cardio_plan" },
-  { method: "POST", path: /^\/api\/workouts\/micro-session$/, feature: () => "micro_session" },
+  // Instant (catalog) quick workouts use no AI and are never charged.
+  { method: "POST", path: /^\/api\/workouts\/micro-session$/, feature: (req) => (req.body?.mode === "instant" ? null : "micro_session") },
+  { method: "POST", path: /^\/api\/equipment\/scan$/, feature: () => "equipment_scan" },
   { method: "POST", path: /^\/api\/programs\/import-document$/, feature: () => "program_import" },
   { method: "POST", path: /^\/api\/supplements\/wada-checks$/, feature: () => "supplement_check" },
 ];

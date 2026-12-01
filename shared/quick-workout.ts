@@ -1,0 +1,328 @@
+/**
+ * shared/quick-workout.ts
+ *
+ * Deterministic quick-workout generator. Works with no network and no AI:
+ * given a time budget, a focus, the athlete's goal and the equipment they
+ * actually have, it fills movement slots from the shared exercise catalog,
+ * sizes sets/reps/rest for the goal and trims to the time budget.
+ *
+ * Used by:
+ *   - POST /api/workouts/micro-session (mode "instant", and as the fallback
+ *     when the AI coach is slow or unavailable)
+ *   - the static preview (runs entirely in the browser)
+ */
+import { EXERCISE_CATALOG, type CatalogExercise, type MovementPattern } from "./catalog/exercises";
+import { hasEquipment } from "./equipment";
+
+export const QUICK_DURATIONS = [10, 15, 20, 30, 45, 60] as const;
+export type QuickDuration = (typeof QUICK_DURATIONS)[number];
+
+export const QUICK_FOCUSES = ["full", "upper", "lower", "push", "pull", "core", "conditioning", "mobility"] as const;
+export type QuickFocus = (typeof QUICK_FOCUSES)[number];
+
+export const QUICK_GOALS = ["strength", "hypertrophy", "fatLoss", "general"] as const;
+export type QuickGoal = (typeof QUICK_GOALS)[number];
+
+export const FOCUS_LABELS: Record<QuickFocus, string> = {
+  full: "Full body", upper: "Upper body", lower: "Lower body", push: "Push",
+  pull: "Pull", core: "Core", conditioning: "Conditioning", mobility: "Mobility",
+};
+
+export const GOAL_LABELS: Record<QuickGoal, string> = {
+  strength: "Strength", hypertrophy: "Muscle", fatLoss: "Fat loss", general: "General fitness",
+};
+
+export interface QuickWorkoutInput {
+  minutes: number;
+  focus: QuickFocus;
+  goal: QuickGoal;
+  /** Canonical equipment tokens available right now. Bodyweight is implied. */
+  equipment: readonly string[];
+  experience?: "beginner" | "intermediate" | "advanced" | null;
+  /** Onboarding injury labels ("Knees", "Lower Back", …). */
+  injuries?: readonly string[] | null;
+  /** Exercise names to leave out (e.g. the one being swapped). */
+  exclude?: readonly string[];
+  /** Variety seed — same seed + same input = same workout. */
+  seed?: number;
+}
+
+export interface QuickExercise {
+  name: string;
+  sets: number;
+  reps: string;
+  restSeconds: number;
+  notes: string;
+  muscleGroup?: string;
+  pattern?: MovementPattern;
+}
+
+export interface QuickPlan {
+  name: string;
+  summary: string;
+  exercises: QuickExercise[];
+  estimatedMinutes: number;
+  format: "straight" | "circuit";
+  source: "instant" | "ai";
+}
+
+// ─── Slots ─────────────────────────────────────────────────────────────
+type Slot = MovementPattern[];
+const SLOTS: Record<QuickFocus, Slot[]> = {
+  full: [["squat", "lunge"], ["h_push", "v_push"], ["hinge", "glute"], ["h_pull", "v_pull"], ["lunge", "squat"], ["core", "carry"], ["v_push", "delts"], ["v_pull", "h_pull"], ["conditioning"], ["curl", "triceps"]],
+  upper: [["h_push"], ["h_pull", "v_pull"], ["v_push"], ["v_pull", "h_pull"], ["delts"], ["curl"], ["triceps"], ["chest_iso", "h_push"], ["core"]],
+  lower: [["squat"], ["hinge"], ["lunge"], ["glute"], ["leg_iso", "lunge"], ["calves"], ["core"], ["plyo", "conditioning"]],
+  push: [["h_push"], ["v_push"], ["h_push", "chest_iso"], ["delts"], ["triceps"], ["triceps", "chest_iso"], ["core"]],
+  pull: [["v_pull"], ["h_pull"], ["h_pull", "v_pull"], ["delts"], ["curl"], ["curl", "traps"], ["carry", "core"]],
+  core: [["core"], ["core"], ["carry", "core"], ["core"], ["core"], ["core"], ["conditioning"]],
+  conditioning: [["conditioning"], ["plyo", "conditioning"], ["squat", "lunge"], ["conditioning"], ["h_push"], ["conditioning", "carry"], ["core"], ["conditioning"]],
+  mobility: [["mobility"], ["mobility"], ["mobility"], ["mobility"], ["mobility"], ["mobility"], ["mobility"], ["mobility"]],
+};
+
+// Specialist variations that make sense inside a periodised program but not
+// in a one-off quick session.
+const QUICK_EXCLUDE = /pause|deficit|snatch-grip|block pull|eccentric|behind-the-neck|neck flexion|low-bar|flat-back|sumo box|lean-away|\(both arms\)|weighted (pull|dip)|power clean|kettlebell snatch|dumbbell snatch/i;
+
+const INJURY_RULES: Record<string, (e: CatalogExercise) => boolean> = {
+  "Knees": e => e.pattern === "plyo" || /jump|pistol|sissy|skater|box jump|walking lunge|burpee/i.test(e.name),
+  "Lower Back": e => (e.pattern === "hinge" && e.equipment === "barbell") || /good morning|pendlay|barbell row|superman|v sit-up|sit-up/i.test(e.name),
+  "Shoulders": e => /behind-the-neck|upright row|dip|military|overhead press|push press|snatch|pullover|kipping/i.test(e.name),
+  "Wrists": e => /push-up|burpee|bear crawl|plank shoulder|renegade|front squat|clean/i.test(e.name),
+  "Elbows": e => /skull|dip|close-grip|diamond/i.test(e.name),
+  "Hips": e => e.pattern === "plyo" || /pistol|deep squat|lateral lunge|skater/i.test(e.name),
+  "Ankles": e => e.pattern === "plyo" || /jump|skater|high knees|burpee/i.test(e.name),
+  "Neck": e => /neck|shrug|behind-the-neck/i.test(e.name),
+  "Hamstrings": e => /nordic|glute ham|snatch-grip|good morning/i.test(e.name),
+};
+
+// ─── Dosing ────────────────────────────────────────────────────────────
+interface Dose { sets: number; reps: string; rest: number }
+function doseFor(ex: CatalogExercise, goal: QuickGoal, focus: QuickFocus, isPrimary: boolean): Dose {
+  const side = ex.name.match(/single|split|lunge|step-up|bulgarian|pistol|one-arm|single-arm|kettlebell (press|row)|renegade|suitcase|side plank|lateral lunge|bird dog|dead bug|pallof|woodchop|russian twist|skater/i) ? "/side" : "";
+  const timed = /plank|hold|wall sit|dead hang|hollow|carry|bear crawl|mountain climber|high knees|jumping jack|jump rope|battle rope|stretch|squat hold|halo|floss|rocks|cat-cow|open book|90\/90|foam roll|pass-through/i.test(ex.name);
+  if (ex.pattern === "mobility") return { sets: 1, reps: timed ? "60s" : `8${side}`, rest: 10 };
+  if (ex.pattern === "conditioning") {
+    if (/rower|bike|ski erg|treadmill/i.test(ex.name)) {
+      if (/treadmill/i.test(ex.name)) return { sets: 1, reps: "8 min", rest: 0 };
+      return goal === "fatLoss" || focus === "conditioning"
+        ? { sets: 6, reps: "20s hard / 40s easy", rest: 0 }
+        : { sets: 4, reps: "30s hard / 30s easy", rest: 0 };
+    }
+    if (/sled/i.test(ex.name)) return { sets: 4, reps: "20m", rest: 60 };
+    return { sets: focus === "conditioning" ? 4 : 3, reps: timed ? "40s" : "12", rest: focus === "conditioning" ? 20 : 30 };
+  }
+  if (ex.pattern === "plyo") return { sets: 3, reps: `5${side}`, rest: 60 };
+  if (ex.pattern === "carry") return { sets: 3, reps: side ? "40m/side" : "40m", rest: 45 };
+  if (timed) return { sets: 3, reps: side ? "30s/side" : "40s", rest: 30 };
+  const iso = ["curl", "triceps", "delts", "chest_iso", "leg_iso", "calves", "traps", "core", "glute"].includes(ex.pattern);
+  const bw = ex.needs.every(n => n === "bodyweight");
+  switch (goal) {
+    case "strength":
+      if (iso) return { sets: 2, reps: `10-12${side}`, rest: 60 };
+      if (bw) return /push-up|pull-up|chin-up|dip|inverted row|suspension/i.test(ex.name)
+        ? { sets: 4, reps: `AMRAP-2${side}`, rest: 75 }
+        : { sets: 4, reps: `12-15${side}`, rest: 60 };
+      return isPrimary ? { sets: 4, reps: `5${side}`, rest: 150 } : { sets: 3, reps: `6-8${side}`, rest: 120 };
+    case "hypertrophy":
+      if (iso) return { sets: 3, reps: `12-15${side}`, rest: 60 };
+      if (bw) return { sets: 3, reps: `12-20${side}`, rest: 60 };
+      return { sets: 3, reps: `8-12${side}`, rest: 90 };
+    case "fatLoss":
+      if (iso) return { sets: 2, reps: `15${side}`, rest: 30 };
+      return { sets: 3, reps: bw ? `15${side}` : `10-12${side}`, rest: 40 };
+    default:
+      if (iso) return { sets: 2, reps: `12${side}`, rest: 45 };
+      return { sets: 3, reps: bw ? `12${side}` : `8-10${side}`, rest: 75 };
+  }
+}
+
+function secondsFor(d: Dose, reps: string): number {
+  // Interval reps already include their own rest.
+  const m = reps.match(/(\d+)s hard \/ (\d+)s easy/);
+  if (m) return d.sets * (Number(m[1]) + Number(m[2]));
+  const minutes = reps.match(/^(\d+) min$/);
+  if (minutes) return Number(minutes[1]) * 60;
+  const timed = reps.match(/^(\d+)s$/);
+  const work = timed ? Number(timed[1]) : /\/side/.test(reps) ? 60 : 40;
+  return d.sets * (work + d.rest);
+}
+
+// ─── RNG ───────────────────────────────────────────────────────────────
+function rng(seed: number) {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0;
+    return s / 4294967296;
+  };
+}
+
+function eligible(input: QuickWorkoutInput): CatalogExercise[] {
+  const available = new Set(["bodyweight", ...input.equipment]);
+  const maxSkill = input.experience === "beginner" ? 2 : 3;
+  const injuryRules = (input.injuries ?? []).map(i => INJURY_RULES[i]).filter(Boolean);
+  const exclude = new Set((input.exclude ?? []).map(n => n.toLowerCase()));
+  return EXERCISE_CATALOG.filter(e =>
+    !QUICK_EXCLUDE.test(e.name)
+    && !exclude.has(e.name.toLowerCase())
+    && e.skill <= maxSkill
+    && hasEquipment(available, e.needs)
+    && !injuryRules.some(rule => rule(e)));
+}
+
+// Staple lifts every coach would reach for first — keeps instant workouts
+// recognisable instead of random-but-valid.
+const STAPLES = new Set([
+  "Back Squat", "Front Squat", "Goblet Squat", "Kettlebell Goblet Squat", "Air Squat", "Leg Press",
+  "Deadlift", "Romanian Deadlift", "Trap Bar Deadlift", "Dumbbell Romanian Deadlift", "Kettlebell Swing", "Hip Thrust", "Barbell Hip Thrust", "Glute Bridge",
+  "Barbell Bench Press", "Dumbbell Bench Press", "Incline Dumbbell Bench Press", "Push-Up", "Machine Chest Press",
+  "Overhead Press", "Standing Dumbbell Shoulder Press", "Kettlebell Press", "Pike Push-Up", "Landmine Press",
+  "Pull-Up", "Chin-Up", "Lat Pulldown", "Band-Assisted Pull-Up", "Band Lat Pulldown",
+  "Barbell Row", "Dumbbell Row", "Dumbbell Bent-Over Row", "Seated Cable Row", "Inverted Row", "Kettlebell Row", "Band Row", "Chest-Supported Dumbbell Row",
+  "Bulgarian Split Squat", "Dumbbell Walking Lunge", "Dumbbell Reverse Lunge", "Bodyweight Reverse Lunge", "Walking Lunge", "Dumbbell Split Squat",
+  "Plank", "Dead Bug", "Pallof Press", "Side Plank", "Hanging Knee Raise", "Dumbbell Farmer Carry", "Suitcase Carry",
+  "Face Pull", "Dumbbell Lateral Raise", "Cable Lateral Raise", "Hammer Curl", "Barbell Curl", "Rope Tricep Pressdown", "Overhead Dumbbell Tricep Extension",
+  "Leg Extension", "Lying Leg Curl", "Seated Leg Curl", "Standing Calf Raise", "Calf Raise",
+  "Burpee", "Kettlebell Swing", "Dumbbell Thruster", "Rower Intervals", "Air Bike Sprint", "Mountain Climber",
+]);
+
+const LOAD_TIER: Partial<Record<string, number>> = {
+  barbell: 3, trap_bar: 3, dumbbells: 2.6, cable_machine: 2.2, machine: 2, leg_press: 2, smith_machine: 1.6,
+  kettlebell: 1.8, landmine: 1.8, trx: 1, pullup_bar: 2, dip_station: 1.5, bands: 0.6,
+};
+
+function score(e: CatalogExercise, input: QuickWorkoutInput, primary: boolean): number {
+  let s = STAPLES.has(e.name) ? 2 : 0;
+  const tier = Math.max(0, ...e.needs.map(n => LOAD_TIER[n] ?? 0));
+  if (input.goal === "strength" || input.goal === "hypertrophy") {
+    s += tier;
+    if (primary && input.goal === "strength" && input.experience !== "beginner" && (e.equipment === "barbell" || e.needs.includes("trap_bar"))) s += 1;
+  } else if (input.goal === "fatLoss") {
+    if (e.needs.includes("kettlebell") || e.needs.includes("dumbbells")) s += 1;
+  } else {
+    s += tier * 0.5;
+  }
+  if (input.experience === "beginner") s += e.skill === 1 ? 1 : -1;
+  return s;
+}
+
+/** Ordered candidates for a slot, best first, with seeded variety among near-equals. */
+function rankSlot(pool: CatalogExercise[], slot: Slot, input: QuickWorkoutInput, primary: boolean, rand: () => number): CatalogExercise[] {
+  return pool
+    .filter(e => slot.includes(e.pattern))
+    .map(e => ({ e, s: score(e, input, primary) + (slot.indexOf(e.pattern) === 0 ? 0.6 : 0) + rand() * 1.3 }))
+    .sort((a, b) => b.s - a.s)
+    .map(x => x.e);
+}
+
+export function generateQuickWorkout(input: QuickWorkoutInput): QuickPlan {
+  const minutes = Math.max(5, Math.min(90, Math.round(input.minutes)));
+  const rand = rng(input.seed ?? Date.now());
+  const pool = eligible(input);
+  const slots = SLOTS[input.focus] ?? SLOTS.full;
+  const warmup = input.focus === "mobility" ? 0 : minutes >= 20 ? 180 : 60;
+  const budget = minutes * 60 - warmup;
+  const circuit = input.focus === "conditioning" || (input.goal === "fatLoss" && input.focus !== "mobility");
+
+  // Pass 1 — pick movements. Each slot is costed at a minimal dose (2 sets)
+  // so short sessions still get a balanced spread instead of two exercises.
+  const perExercise = input.focus === "core" || input.focus === "conditioning" ? 4 : input.goal === "strength" ? 10 : input.goal === "hypertrophy" ? 8 : 7;
+  const maxCount = input.focus === "mobility"
+    ? Math.max(4, Math.min(10, Math.round(minutes / 1.2)))
+    : Math.max(2, Math.min(slots.length, Math.floor(minutes / perExercise) + 1));
+  const chosen: Array<{ ex: CatalogExercise; dose: Dose }> = [];
+  const used = new Set<string>();
+  const minCost = (d: Dose) => secondsFor({ ...d, sets: Math.min(d.sets, /hard \/|min$/.test(d.reps) ? d.sets : 2) }, d.reps);
+  let floor = 0;
+  for (let i = 0; i < slots.length && chosen.length < maxCount; i++) {
+    const primary = i < 2;
+    const ranked = rankSlot(pool, slots[i], input, primary, rand).filter(e => !used.has(e.name));
+    // Avoid back-to-back hits on the same muscle where possible.
+    const prev = chosen[chosen.length - 1]?.ex.muscleGroup;
+    const pick = ranked.find(e => e.muscleGroup !== prev) ?? ranked[0];
+    if (!pick) continue;
+    const dose = doseFor(pick, input.goal, input.focus, primary);
+    const cost = minCost(dose);
+    if (chosen.length >= 2 && floor + cost > budget) continue;
+    chosen.push({ ex: pick, dose }); used.add(pick.name); floor += cost;
+  }
+
+  // Pass 2 — start everything at the minimal dose, then add sets back
+  // (primaries first) while the session still fits the time budget.
+  const full = chosen.map(c => c.dose);
+  chosen.forEach(c => { if (!/hard \/|min$/.test(c.dose.reps)) c.dose = { ...c.dose, sets: Math.min(c.dose.sets, 2) }; });
+  let total = chosen.reduce((s, c) => s + secondsFor(c.dose, c.dose.reps), 0);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (let i = 0; i < chosen.length; i++) {
+      const c = chosen[i];
+      if (c.dose.sets >= full[i].sets) continue;
+      const next = { ...c.dose, sets: c.dose.sets + 1 };
+      const delta = secondsFor(next, next.reps) - secondsFor(c.dose, c.dose.reps);
+      if (total + delta > budget * 1.04) continue;
+      c.dose = next; total += delta; grew = true;
+    }
+  }
+  // Tiny windows: shave sets until it fits.
+  while (total > budget * 1.1) {
+    const biggest = chosen.filter(c => c.dose.sets > 1 && !/hard \/|min$/.test(c.dose.reps)).sort((a, b) => b.dose.sets - a.dose.sets)[0];
+    if (!biggest) break;
+    biggest.dose = { ...biggest.dose, sets: biggest.dose.sets - 1 };
+    total = chosen.reduce((s, c) => s + secondsFor(c.dose, c.dose.reps), 0);
+  }
+  // Mobility flows loop the list to fill the time.
+  if (input.focus === "mobility" && chosen.length) {
+    const rounds = Math.max(1, Math.min(4, Math.floor(budget / Math.max(1, total))));
+    chosen.forEach(c => { c.dose = { ...c.dose, sets: rounds }; });
+    total *= rounds;
+  }
+
+  const exercises: QuickExercise[] = chosen.map(({ ex, dose }) => ({
+    name: ex.name,
+    sets: dose.sets,
+    reps: dose.reps,
+    restSeconds: circuit && dose.rest > 0 ? Math.min(dose.rest, 30) : dose.rest,
+    notes: cueFor(ex),
+    muscleGroup: ex.muscleGroup,
+    pattern: ex.pattern,
+  }));
+
+  const usedKit = new Set(chosen.flatMap(c => c.ex.needs).filter(n => n !== "bodyweight"));
+  const kitText = usedKit.size ? `Uses ${[...usedKit].map(k => k.replace(/_/g, " ")).join(", ")}.` : "No equipment needed.";
+  const formatText = input.focus === "mobility"
+    ? "Move slowly and breathe — loop the list."
+    : circuit
+      ? "Circuit: move straight between exercises, rest at the end of each round."
+      : "Straight sets: finish every set of one exercise before moving on.";
+  return {
+    name: `${minutes}-min ${FOCUS_LABELS[input.focus]}${input.focus === "mobility" || input.focus === "conditioning" ? "" : ` · ${GOAL_LABELS[input.goal]}`}`,
+    summary: `${formatText} ${kitText}${warmup ? ` Includes ${Math.round(warmup / 60)} min to warm up.` : ""}`,
+    exercises,
+    estimatedMinutes: Math.max(1, Math.round((total + warmup) / 60)),
+    format: circuit ? "circuit" : "straight",
+    source: "instant",
+  };
+}
+
+/** Same-slot alternatives for swapping one exercise in a generated plan. */
+export function quickAlternatives(name: string, input: QuickWorkoutInput, limit = 6): string[] {
+  const target = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === name.toLowerCase());
+  if (!target) return [];
+  const pool = eligible({ ...input, exclude: [...(input.exclude ?? []), name] });
+  const rand = rng(input.seed ?? 1);
+  return rankSlot(pool, [target.pattern], input, false, rand).slice(0, limit).map(e => e.name);
+}
+
+/** Re-dose a swapped-in exercise for the same goal/focus. */
+export function quickExerciseFor(name: string, input: QuickWorkoutInput): QuickExercise | null {
+  const ex = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === name.toLowerCase());
+  if (!ex) return null;
+  const dose = doseFor(ex, input.goal, input.focus, false);
+  return { name: ex.name, sets: dose.sets, reps: dose.reps, restSeconds: dose.rest, notes: cueFor(ex), muscleGroup: ex.muscleGroup, pattern: ex.pattern };
+}
+
+function cueFor(ex: CatalogExercise): string {
+  // First instruction step makes a decent one-line setup cue.
+  const first = ex.instructions?.split("\n")[0]?.replace(/^\d+\.\s*/, "") ?? "";
+  return first.length > 110 ? first.slice(0, 107) + "…" : first;
+}
