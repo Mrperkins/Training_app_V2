@@ -52,10 +52,10 @@ Visual critique cycles against `DESIGN_SYSTEM.md` acceptance criteria; productio
 ## Founder priority order (2026-12-01, supersedes wave order where they differ)
 | P | Work | Status |
 |---|---|---|
-| P0 | Consolidate PRs onto main (#32 → #33; preserve #30's drift gate) | #30's drift gate folded into #33 and drift fixed; **merges blocked by session permission — founder merge needed** |
+| P0 | Consolidate PRs onto main (#32 → #33; preserve #30's drift gate) | #32 merged. #33 merged into #32's branch, not main, so everything was re-opened as **#34** (includes #33 + later work). #30's drift gate is in #34's CI; #30 can close once #34 lands |
 | P1 | Integrity, safety, auth: explainable session adjustment; pre-auth rate limits | ☑ 2026-12-01 (`shared/session-adjust.ts`, `server/hardening.ts`); account recovery missing (founder: email provider) |
-| P2 | Flagship Today + Active Workout, before/after screenshots | ☐ |
-| P3 | Distinct goal pathways + primary/secondary goals, migration, coach view | ☐ |
+| P2 | Flagship Today + Active Workout, before/after screenshots | ◐ Today plan-first card, check-in prompt, adjustment + why, rest-day path; workout banner overflow fixed (docs/evidence/2026-12-01-today). Next: logger ergonomics, warm-up collapse, rest timer polish |
+| P3 | Distinct goal pathways + primary/secondary goals, migration, coach view | ◐ Identity, profiles, migration + backfill, onboarding, coach view, AI context done (`shared/training-goals.ts`). Next: drive program generation, quick workout, synthesis, nutrition and Progress from the goal profile; goal-change cascade + stale-recommendation invalidation; secondary-goal picker in Profile |
 | P4 | Personalised wellness baselines, cold start, anti-oscillation | ☐ |
 | P5 | Typed AI action system per `AI_AUTONOMY_POLICY.md` + scenario tests | ☐ (policy written) |
 | P6 | Scenario D (low EA) and E-extended, F | ☐ |
