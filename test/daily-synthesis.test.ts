@@ -107,3 +107,5 @@ test("prescribeRecoverySession: orders clinician-first, dedupes, maps known keys
   assert.equal(out.filter((x) => x.modality === "mobility").length, 1); // deduped
   assert.ok(!out.some((x) => x.modality === "bogus")); // unknown dropped
 });
+
+

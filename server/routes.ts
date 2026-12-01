@@ -31,7 +31,7 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
   const block = message.content.find(b => b.type === "text");
   return block?.text ?? "";
 }
-import { applyAiQuota } from "./hardening";
+import { applyAiQuota, applyApiRateLimit } from "./hardening";
 import { applyAiMeter, tryConsume } from "./ai-meter";
 import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
@@ -60,6 +60,8 @@ import {
   type QuickFocus, type QuickGoal, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
+import { recommendProgram } from "@shared/catalog/recommend";
+import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -305,11 +307,22 @@ async function tryAttributeFromCookie(req: any, userId: string): Promise<void> {
     // Intentionally swallow — affiliate attribution must never break checkout.
   }
 }
+/** Recompute today's Daily Synthesis after a signal changes. Never throws. */
+async function refreshDailySynthesis(userId: string, why: string): Promise<void> {
+  try {
+    const { computeDailySynthesisForUser } = await import("./daily-synthesis-service");
+    await computeDailySynthesisForUser(userId);
+  } catch (err) {
+    console.warn(`[synthesis] refresh after ${why} failed:`, (err as Error).message);
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
   await setupAuth(app);
+  applyApiRateLimit(app);
   applyAiQuota(app);
   applyAiMeter(app);
   app.use("/api", rememberTimeZone);
@@ -2740,22 +2753,32 @@ export async function registerRoutes(
       ? exercises.map((e) => ({ ...e, sets: applyLowEaCapToSets(e.sets ?? 0, cap) }))
       : exercises;
 
-    // Interconnection: the Daily Synthesis "reduce" directive — caution-band
-    // readiness, a reduce_load pain report, or severe circadian load — trims
-    // today's working sets ~15%. This is the enforcement for caution-level
-    // signals that previously produced advice but no actual change. Reads the
-    // warm persisted synthesis row (cheap), and is skipped when a Low-EA cap
-    // already applied so the two don't stack. "deload"/"rest" directives are
-    // already enforced upstream (forced-deload weight cap, pain forced-rest).
+    // Interconnection: today's Daily Synthesis directive reshapes the
+    // session (shared/session-adjust.ts). "reduce" lowers intensity (load
+    // cap + RPE −1) and trims a few accessory sets while main lifts keep
+    // every set; "deload" goes to ~70% load and ~⅓ fewer sets. Every row
+    // carries what changed (`adjustment`) and the session summary so the
+    // athlete can see what changed and why. Skipped when the Low-EA cap
+    // already applied so the two never stack; "rest" is enforced by the
+    // forced-rest gate above. Always computed from the base prescription,
+    // so a normal day returns to normal.
     if (!cap) {
       try {
         const todayKey = new Date().toLocaleDateString("en-CA");
         const synthRow = await storage.getDailySynthesis(userId, todayKey);
-        if (synthRow?.payload?.training?.directive === "reduce") {
-          working = working.map((e) => ({ ...e, sets: Math.max(1, Math.round((e.sets ?? 0) * 0.85)) }));
+        const training = synthRow?.payload?.training;
+        const directive = training?.directive as SessionDirective | undefined;
+        if (directive === "reduce" || directive === "deload") {
+          const ordered = [...working].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+          const defs = await Promise.all(ordered.map(r => storage.getExercise(r.exerciseId)));
+          const roleById = new Map(ordered.map((r, i) => [r.id, roleForExercise(defs[i], i)]));
+          const adjusted = adjustSession(working.map(r => ({ ...r, role: roleById.get(r.id) })), directive, training?.note ?? "");
+          if (adjusted.summary) {
+            working = adjusted.rows.map(r => ({ ...r, sessionAdjustment: adjusted.summary }));
+          }
         }
       } catch (err) {
-        console.warn("[synthesis] set-trim skipped:", (err as Error).message);
+        console.warn("[synthesis] session adjustment skipped:", (err as Error).message);
       }
     }
 
@@ -5322,6 +5345,21 @@ export async function registerRoutes(
     const exercise = await storage.getExercise(exerciseId);
     if (!exercise) return res.status(404).json({ message: "Exercise not found" });
 
+    // Today's Daily Synthesis intensity cap (reduce ≈ 85%, deload ≈ 70%).
+    // Without this the "train at ~85%" advice never reached the weight the
+    // athlete is told to load.
+    let readinessCapBlock: { active: boolean; capPct: number; directive: string; reason: string } | null = null;
+    try {
+      const synthRow = await storage.getDailySynthesis(userId, new Date().toLocaleDateString("en-CA"));
+      const directive = synthRow?.payload?.training?.directive;
+      const capPct = synthesisLoadCap(directive as SessionDirective | undefined);
+      if (capPct < 1) {
+        readinessCapBlock = { active: true, capPct, directive: directive!, reason: synthRow?.payload?.training?.note ?? "Today's plan calls for a lighter load." };
+      }
+    } catch (synthErr) {
+      console.warn("[progression/readiness-cap] lookup failed:", (synthErr as Error).message);
+    }
+
     const allSets = await storage.getExerciseSetHistory(exerciseId, userId);
     if (allSets.length === 0) {
       return res.json({
@@ -5329,7 +5367,10 @@ export async function registerRoutes(
         suggestedAction: "new" as const,
         plateauWeeks: 0,
         lastSessionSummary: null,
-        progressionReason: "No previous data. Start with a comfortable weight.",
+        progressionReason: readinessCapBlock
+          ? "No previous data. Start lighter than you normally would today — leave plenty in the tank."
+          : "No previous data. Start with a comfortable weight.",
+        readinessCap: readinessCapBlock,
       });
     }
 
@@ -5651,11 +5692,12 @@ export async function registerRoutes(
       console.warn("[progression/rehab-cap] lookup failed:", (rehabErr as Error).message);
     }
 
-    // Apply the single most-restrictive cap (forced-deload ∧ rehab phase) once,
-    // so the two never silently multiply.
+    // Apply the single most-restrictive cap (forced-deload ∧ rehab phase ∧
+    // today's readiness) once, so they never silently multiply.
     const caps: number[] = [];
     if (forcedDeloadActiveUntil) caps.push(0.7);
     if (rehabCapBlock) caps.push(rehabCapBlock.capPct);
+    if (readinessCapBlock) caps.push(readinessCapBlock.capPct);
     if (caps.length > 0) {
       const cap = Math.min(...caps);
       if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
@@ -5664,7 +5706,11 @@ export async function registerRoutes(
       if (rpeBasedSuggestedWeight != null) {
         rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
       }
-      suggestedAction = "deload";
+      // A one-day "reduce" is a lighter day, not a deload — don't relabel
+      // the progression as a deload for it.
+      const onlyReduce = !forcedDeloadActiveUntil && !rehabCapBlock && readinessCapBlock?.directive === "reduce";
+      if (!onlyReduce) suggestedAction = "deload";
+      else if (suggestedAction === "increase") suggestedAction = "hold";
       if (forcedDeloadActiveUntil) {
         forcedDeloadBlock = {
           active: true,
@@ -5690,6 +5736,7 @@ export async function registerRoutes(
       vbt: vbtBlock,
       forcedDeload: forcedDeloadBlock,
       rehabCap: rehabCapBlock,
+      readinessCap: readinessCapBlock,
       cycleLoadAdjustment,
       weddingPrepBlock: weddingPrepBlockOut,
     });
@@ -5807,6 +5854,10 @@ export async function registerRoutes(
     import("./coaching-memory-service").then(({ refreshCoachingMemory }) =>
       refreshCoachingMemory(userId)
     ).catch(err => console.error("[memRefresh] daily-check-in:", err));
+    // The workout prescription reads the persisted synthesis row, so refresh
+    // it now — otherwise a rough check-in wouldn't reach today's sets until
+    // the athlete happened to open Today.
+    await refreshDailySynthesis(userId, "check-in");
     res.json(created);
   });
 
@@ -7034,48 +7085,57 @@ export async function registerRoutes(
     let program = null;
     let recentWorkouts: any[] = [];
     let todayExercises: any[] = [];
+    let sessionAdjustment: import("@shared/session-adjust").SessionAdjustmentSummary | null = null;
     // Weekday-frequency summary across the user's full history so the home
     // week strip can derive real training cadence, not the 5-item recent slice.
     const weekdayCountsAllTime = [0, 0, 0, 0, 0, 0, 0];
     const completedThisWeek: number[] = [];
-    if (activeProgram) {
-      const logs = await storage.getWorkoutLogs(activeProgram.id);
-      totalWorkouts = logs.length;
-      program = await storage.getProgram(activeProgram.programId);
-
+    // History and the week strip cover everything the athlete trained —
+    // program sessions, coach sessions and quick workouts — not just the
+    // active program, and never unfinished logs (NULL completedAt sorts
+    // first under DESC, so the old slice could surface an in-progress log).
+    const completedLogs = (await storage.getAllWorkoutLogs(userId))
+      .filter(l => l.completedAt)
+      .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
+    {
       const sunday = new Date();
       sunday.setHours(0, 0, 0, 0);
       sunday.setDate(sunday.getDate() - sunday.getDay());
       const sundayMs = sunday.getTime();
       const weekEndMs = sundayMs + 7 * 24 * 3600 * 1000;
       const seenThisWeek = new Set<number>();
-      for (const l of logs) {
-        if (!l.completedAt) continue;
-        const d = new Date(l.completedAt);
+      for (const l of completedLogs) {
+        const d = new Date(l.completedAt!);
         weekdayCountsAllTime[d.getDay()]++;
         const t = d.getTime();
-        if (t >= sundayMs && t < weekEndMs) {
-          seenThisWeek.add(d.getDay());
-        }
+        if (t >= sundayMs && t < weekEndMs) seenThisWeek.add(d.getDay());
       }
       seenThisWeek.forEach(i => completedThisWeek.push(i));
 
-      const recent = logs.slice(0, 5);
-      for (const log of recent) {
+      for (const log of completedLogs.slice(0, 5)) {
         const sets = await storage.getSetLogs(log.id);
-        const workout = log.programWorkoutId != null ? await storage.getProgramWorkout(log.programWorkoutId) : null;
+        const workout = log.sessionType !== "micro" && log.programWorkoutId != null ? await storage.getProgramWorkout(log.programWorkoutId) : null;
         const volume = sets.reduce((sum, s) => sum + ((s.weight || 0) * (s.reps || 0)), 0);
         const totalReps = sets.reduce((sum, s) => sum + (s.reps || 0), 0);
+        const quickName = log.sessionType === "micro"
+          ? (log.notes ?? "").split("\n")[0].replace(/^(Quick workout|Micro):\s*/i, "").trim() || "Quick workout"
+          : null;
         recentWorkouts.push({
           id: log.id,
           completedAt: log.completedAt,
           duration: log.duration,
-          dayLabel: workout?.dayLabel || "Workout",
+          dayLabel: quickName ?? workout?.dayLabel ?? "Workout",
+          sessionType: log.sessionType ?? null,
           volume,
           totalReps,
           totalSets: sets.length,
         });
       }
+    }
+    if (activeProgram) {
+      const logs = await storage.getWorkoutLogs(activeProgram.id);
+      totalWorkouts = logs.filter(l => l.completedAt).length;
+      program = await storage.getProgram(activeProgram.programId);
 
       if (program) {
         const workouts = await storage.getProgramWorkouts(program.id);
@@ -7120,8 +7180,28 @@ export async function registerRoutes(
               muscleGroup: ex?.muscleGroup || "",
               sets: applyLowEaCapToSets(pe.sets ?? 0, lowEaCap),
               reps: pe.reps,
+              rpe: pe.rpe ?? null,
+              orderIndex: pe.orderIndex,
+              // Role from the programme's prescribed exercise, matching the
+              // workout endpoint, so preview and session trim identically.
+              role: roleForExercise(exMap.get(pe.exerciseId), sorted.indexOf(pe)),
             };
           });
+          // Same Daily Synthesis volume cut the workout screen applies, so
+          // the Today/Train preview never promises more sets than the session.
+          if (!lowEaCap) {
+            try {
+              const synthRow = await storage.getDailySynthesis(userId, new Date().toLocaleDateString("en-CA"));
+              const training = synthRow?.payload?.training;
+              const adjusted = adjustSession(todayExercises, training?.directive as SessionDirective | undefined, training?.note ?? "");
+              if (adjusted.summary) {
+                todayExercises = adjusted.rows;
+                sessionAdjustment = adjusted.summary;
+              }
+            } catch (err) {
+              console.warn("[synthesis] dashboard set-trim skipped:", (err as Error).message);
+            }
+          }
         }
       }
     }
@@ -7185,6 +7265,7 @@ export async function registerRoutes(
       totalWorkouts,
       recentWorkouts,
       todayExercises,
+      sessionAdjustment,
       weekdayCountsAllTime,
       completedThisWeek,
       latestBody: bodyEntries[0] || null,
@@ -7923,6 +8004,10 @@ export async function registerRoutes(
         );
       }
 
+      // Today's synthesis is read warm by the workout prescription and the
+      // coach view — regenerate it so neither keeps the old pathway's plan.
+      await refreshDailySynthesis(userId, "pathway change");
+
       const updated = await storage.getUserProfile(userId);
       res.json({
         profile: updated,
@@ -7946,6 +8031,11 @@ export async function registerRoutes(
       goalType: z.enum(["lose_fat", "gain_muscle", "recomp", "maintain"]),
       targetWeightLb: z.number().min(50).max(500).optional(),
       aggressiveness: z.number().int().min(1).max(5).optional(),
+      // Program recommendation inputs (optional for older clients).
+      equipment: z.array(z.string().max(40)).max(40).optional(),
+      daysPerWeek: z.number().int().min(1).max(7).optional(),
+      trainingExperience: z.string().max(20).optional(),
+      pathway: z.string().max(40).nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
@@ -8042,53 +8132,16 @@ export async function registerRoutes(
     const programs = await storage.getPrograms();
     let recommendedProgramId: number | null = null;
 
-    if (programs.length > 0) {
-      if (goalType === "gain_muscle") {
-        const pb = programs.find(p => p.type === "powerbuilding" || p.name.toLowerCase().includes("powerbuilding"));
-        recommendedProgramId = pb?.id || programs[0].id;
-      } else if (goalType === "lose_fat") {
-        // Task #274 — bias the Fat Loss weekly template toward resistance vs
-        // cardio. Lean-mass retention in a calorie deficit is driven almost
-        // entirely by resistance-training stimulus, so prefer programs with
-        // an explicit resistance type (powerbuilding / upper-lower / PPL)
-        // over generic high-frequency programs that may be cardio-heavy.
-        const isResistanceProgram = (p: typeof programs[number]) => {
-          const name = p.name.toLowerCase();
-          const type = (p.type ?? "").toLowerCase();
-          return (
-            type === "powerbuilding" ||
-            type === "hypertrophy" ||
-            type === "strength" ||
-            name.includes("powerbuilding") ||
-            name.includes("upper/lower") ||
-            name.includes("upper / lower") ||
-            name.includes("push pull legs") ||
-            name.includes("ppl")
-          );
-        };
-        const isCardioHeavy = (p: typeof programs[number]) => {
-          const name = p.name.toLowerCase();
-          const type = (p.type ?? "").toLowerCase();
-          return (
-            type === "cardio" ||
-            type === "conditioning" ||
-            type === "hiit" ||
-            type === "endurance" ||
-            name.includes("cardio") ||
-            name.includes("hiit") ||
-            name.includes("conditioning")
-          );
-        };
-        const resistance = programs.find(p => isResistanceProgram(p) && p.daysPerWeek >= 4)
-          ?? programs.find(p => isResistanceProgram(p));
-        const fallback = programs.find(p => p.daysPerWeek >= 4 && !isCardioHeavy(p))
-          ?? programs.find(p => !isCardioHeavy(p));
-        recommendedProgramId = resistance?.id ?? fallback?.id ?? programs[0].id;
-      } else {
-        const ul = programs.find(p => p.name.toLowerCase().includes("upper/lower") || p.daysPerWeek === 4);
-        recommendedProgramId = ul?.id || programs[0].id;
-      }
-    }
+    // Equipment-aware: never recommend a barbell/cable split to an athlete
+    // who told us they train with dumbbells at home.
+    const recommended = recommendProgram(programs, {
+      goalType,
+      pathway: parsed.data.pathway ?? macrosUserProfile?.pathway ?? null,
+      daysPerWeek: parsed.data.daysPerWeek ?? macrosUserProfile?.daysPerWeek ?? null,
+      equipment: parsed.data.equipment ?? macrosUserProfile?.equipment ?? null,
+      experience: parsed.data.trainingExperience ?? macrosUserProfile?.trainingExperience ?? null,
+    });
+    recommendedProgramId = recommended?.id ?? null;
 
     const leanMassLb = bodyFatPercent ? currentWeightLb * (1 - bodyFatPercent / 100) : null;
 
@@ -19009,12 +19062,10 @@ Rules:
       // sessionType="micro").
       const active = await storage.getActiveUserProgram(userId);
       let userProgramId: number | null = null;
-      let programWorkoutId: number | null = null;
-      if (active) {
-        userProgramId = active.id;
-        const workouts = await storage.getProgramWorkouts(active.programId);
-        if (workouts[0]) programWorkoutId = workouts[0].id;
-      }
+      const programWorkoutId: number | null = null;
+      // Count toward the active program's adherence, but don't pin the log
+      // to a program day — it isn't one (it showed up as "Full Body A").
+      if (active) userProgramId = active.id;
       const planMeta = (session.plan ?? {}) as { name?: unknown };
       const planName = typeof planMeta.name === "string" ? planMeta.name : null;
       const log = await storage.createWorkoutLog({
@@ -20737,6 +20788,7 @@ async function registerWearableAndBillingRoutes(
         score,
         notes: body.notes ?? existing?.notes ?? null,
       });
+      await refreshDailySynthesis(userId, "sleep log");
       res.json(saved);
     } catch (e: any) {
       console.error("[sleep/manual]", e);
@@ -21411,6 +21463,7 @@ async function registerWearableAndBillingRoutes(
         } catch (err) {
           console.warn("[pain-triage] memory refresh failed:", (err as Error).message);
         }
+        await refreshDailySynthesis(userId, "pain report");
         res.status(201).json({ ...row, applied });
       } catch (e: any) {
         res.status(500).json({ message: e.message });

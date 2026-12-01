@@ -701,7 +701,10 @@ export function TrainScreen() {
                   <Body size={11}>{new Date(w.completedAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</Body>
                 </div>
                 <Body size={11} style={{ textAlign: "right" }}>
-                  {w.duration ? `${w.duration > 600 ? Math.round(w.duration / 60) : w.duration} min` : ""}{w.volume ? ` · ${kcal(w.volume)} ${D.weightUnit}` : ""}
+                  {[
+                    w.duration ? `${w.duration > 600 ? Math.round(w.duration / 60) : w.duration} min` : null,
+                    w.volume ? `${kcal(w.volume)} ${D.weightUnit}` : null,
+                  ].filter(Boolean).join(" · ")}
                 </Body>
               </div>
             ))}
@@ -860,6 +863,15 @@ export function NutritionScreen() {
           <Body size={13}>{D.kcalTarget ? `/ ${kcal(D.kcalTarget)} kcal` : "kcal today"}</Body>
         </div>
         {D.kcalTarget ? <div style={{ marginTop: 12 }}><Bar pct={(D.kcalConsumed / D.kcalTarget) * 100} /></div> : null}
+        {(D.nutritionShift || D.nutritionDayType) && (
+          <div data-testid="text-nutrition-shift" style={{ marginTop: 12 }}><Body size={12}>
+            {D.nutritionDayType && <span style={{ color: T.t1, fontWeight: 600 }}>{D.nutritionDayType}. </span>}
+            {D.nutritionShift && <>
+              <span style={{ color: T.t1, fontWeight: 600 }}>{D.nutritionShift.delta > 0 ? "+" : "−"}{kcal(Math.abs(D.nutritionShift.delta))} kcal today </span>
+              (from carbs) — {D.nutritionShift.note || "adjusted by today's plan."}
+            </>}
+          </Body></div>
+        )}
         {D.deficitPaused ? (
           <div data-testid="text-deficit-paused" style={{ marginTop: 12 }}><Body size={12}>
             <span style={{ color: T.t1, fontWeight: 600 }}>Deficit paused. </span>{D.deficitPaused.reason}

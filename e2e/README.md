@@ -1,0 +1,34 @@
+# Real-backend browser E2E
+
+These Playwright journeys drive the **production build against a real
+PostgreSQL database** — not the GitHub Pages preview, which has no server.
+They create fresh accounts on every run and must only ever point at an
+isolated, throwaway database. `playwright.config.ts` refuses `aithos.fit`.
+
+| Spec | Gate it proves |
+|---|---|
+| `athlete-journey.spec.ts` | Sign-up UI → 10-step onboarding → equipment-fit recommendation → program from library → workout with persisted sets → program advances → history |
+| `coach-roundtrip.spec.ts` | Coach invite → athlete joins → coach assigns program with note → athlete sees it and trains it → coach sees the session on the same athlete; athlete gets 403 on coach routes |
+| `cross-domain.spec.ts` | Scenario A (poor check-in → fewer sets), B (knee pain → triage, persisted, session reshaped / rest gate), C (pathway change → fat-loss targets, cleared recommendation) |
+
+## Run locally
+
+```bash
+# 1. Throwaway Postgres (any isolated instance works)
+initdb -D /tmp/aithos-pg -A trust -U postgres && pg_ctl -D /tmp/aithos-pg -o "-p 5433" start
+createdb -h 127.0.0.1 -p 5433 -U postgres aithos_e2e
+export DATABASE_URL=postgresql://postgres:x@127.0.0.1:5433/aithos_e2e
+
+# 2. Schema + build + server (no third-party keys needed; AI/Stripe paths degrade)
+npm run db:migrate && npm run build
+# every spec signs up fresh accounts from one IP — raise the sign-up throttle for the test server only
+RATE_LIMIT_AUTH_PER_15MIN=500 NODE_ENV=production PORT=5055 SESSION_SECRET=local-e2e node dist/index.cjs &
+
+# 3. Browsers + tests (CHROME_PATH optional: use an installed Chrome instead of downloading)
+npx playwright install chromium
+npm run test:e2e
+E2E_EVIDENCE=/tmp/shots npm run test:e2e   # also saves review screenshots
+```
+
+The server's session cookie is `secure`; the config sends
+`X-Forwarded-Proto: https` so a plain-http local server can issue it.
