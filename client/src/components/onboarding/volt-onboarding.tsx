@@ -4,6 +4,7 @@
 // of the Aithōs design tokens (see ../../lib/volt.tsx); inline styles are used
 // for the more bespoke pieces (display headers, neon buttons, generating arc).
 import { todayKey } from "@/lib/dates";
+import { ONBOARDING_GOAL_TO_TRAINING_GOAL } from "@shared/training-goals";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -1010,6 +1011,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         currentWeightLb: form.weightLb,
         activityLevel,
         goalType,
+        trainingGoal: ONBOARDING_GOAL_TO_TRAINING_GOAL[form.goal] ?? null,
         pathway,
         trainingExperience: form.experience || null,
         daysPerWeek: form.daysPerWeek,
@@ -1099,6 +1101,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         heightInches: form.heightInches,
         currentWeightLb: form.weightLb,
         goalType,
+        trainingGoal: ONBOARDING_GOAL_TO_TRAINING_GOAL[form.goal] ?? null,
         pathway,
         trainingExperience: form.experience || null,
         daysPerWeek: form.daysPerWeek,

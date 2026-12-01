@@ -104,3 +104,22 @@ test("Scenario B: new knee pain mid-programme is persisted, triaged and reshapes
     expect(totalSets(rows) < totalSets(baseline) || swaps.length > 0).toBeTruthy();
   }
 });
+
+test("Goal identity: legacy goal fields re-derive the canonical goal; invalid goals are refused", async ({ page }) => {
+  await athleteWithProgram(page);
+  expect((await json<{ trainingGoal: string }>(page.request, "/api/profile")).trainingGoal).toBe("hypertrophy");
+  // A client that only sends the legacy fields still moves the canonical goal.
+  let r = await page.request.post("/api/profile", { data: { goalType: "lose_fat", pathway: "fatLoss" } });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  expect((await json<{ trainingGoal: string }>(page.request, "/api/profile")).trainingGoal).toBe("fat_loss");
+  // Explicit primary + secondary.
+  r = await page.request.post("/api/profile", { data: { trainingGoal: "maximal_strength", secondaryGoal: "endurance" } });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  const p = await json<{ trainingGoal: string; secondaryGoal: string | null }>(page.request, "/api/profile");
+  expect([p.trainingGoal, p.secondaryGoal]).toEqual(["maximal_strength", "endurance"]);
+  // A secondary equal to the primary is dropped; an unknown goal is a 400.
+  r = await page.request.post("/api/profile", { data: { secondaryGoal: "maximal_strength" } });
+  expect((await json<{ secondaryGoal: string | null }>(page.request, "/api/profile")).secondaryGoal).toBeNull();
+  r = await page.request.post("/api/profile", { data: { trainingGoal: "be_huge" } });
+  expect(r.status()).toBe(400);
+});

@@ -1,4 +1,5 @@
 import { CoachDataNotice } from "@/components/coach-data-notice";
+import { GOAL_PROFILES, goalOfProfile, type TrainingGoalKey } from "@shared/training-goals";
 import { getCoachPlanRestriction } from "@shared/coach-plan-status";
 /**
  * client/src/pages/coach-client-detail.tsx
@@ -180,7 +181,7 @@ interface CustomExercise {
 // `as any` casts at the consumer sites.
 interface CoachClientProfile {
   name?: string; age?: number; sex?: string; currentWeightLb?: number;
-  goalType?: string; recommendedCalories?: number; role?: string;
+  goalType?: string; trainingGoal?: string | null; secondaryGoal?: string | null; pathway?: string | null; recommendedCalories?: number; role?: string;
   nutritionMode?: string | null; fatFreeMassLb?: number | null;
   trainingDayPattern?: boolean[] | null; lactationStage?: string | null;
   // Task #279 — Postpartum capture surfaced in the triage card.
@@ -1749,7 +1750,8 @@ export default function CoachClientDetail() {
           </h1>
           <p className="text-xs text-[var(--t4)]">
             {profile?.age && `${profile.age} yrs · `}
-            {profile?.goalType?.replace("_", " ")}
+            {profile && GOAL_PROFILES[goalOfProfile(profile)].label}
+            {profile?.secondaryGoal && GOAL_PROFILES[profile.secondaryGoal as TrainingGoalKey] ? ` + ${GOAL_PROFILES[profile.secondaryGoal as TrainingGoalKey].label.toLowerCase()}` : ""}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">

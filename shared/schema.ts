@@ -363,6 +363,12 @@ export const userProfiles = pgTable("user_profiles", {
   bodyFatPercent: real("body_fat_percent"),
   activityLevel: text("activity_level"),
   goalType: text("goal_type"),
+  // Canonical goal identity (shared/training-goals.ts TRAINING_GOAL_KEYS).
+  // goalType stays as the calorie-math input; trainingGoal is what training,
+  // AI, synthesis, progress and the coach view read. Null on legacy rows
+  // until backfilled — read through goalOfProfile().
+  trainingGoal: text("training_goal"),
+  secondaryGoal: text("secondary_goal"),
   pathway: text("pathway"),
   targetWeightLb: real("target_weight_lb"),
   targetTimelineWeeks: integer("target_timeline_weeks"),

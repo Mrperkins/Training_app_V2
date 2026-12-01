@@ -7,6 +7,7 @@
  */
 
 import { storage } from "./storage";
+import { GOAL_PROFILES, goalOfProfile, type TrainingGoalKey } from "@shared/training-goals";
 import { labelForLocation } from "./pain-triage";
 import type { CoachingMemory, UserProfile, WorkoutLog, BodyComposition, DailyCheckIn, MentalPerformanceLog, PainReport } from "@shared/schema";
 
@@ -74,7 +75,12 @@ function describeRecovery(latest: DailyCheckIn | undefined): string {
 function describeGoal(profile: UserProfile | undefined): string {
   if (!profile) return "not set";
   const parts: string[] = [];
-  if (profile.goalType) parts.push(profile.goalType.replace(/_/g, " "));
+  // Canonical goal first, so the AI coaches the goal the athlete chose
+  // (e.g. maximal strength), not the calorie-math bucket it maps to.
+  parts.push(GOAL_PROFILES[goalOfProfile(profile)].label.toLowerCase());
+  if (profile.secondaryGoal && GOAL_PROFILES[profile.secondaryGoal as TrainingGoalKey]) {
+    parts.push(`(secondary: ${GOAL_PROFILES[profile.secondaryGoal as TrainingGoalKey].label.toLowerCase()})`);
+  }
   if (profile.goalSubType) parts.push(`(${profile.goalSubType.replace(/_/g, " ")})`);
   if (profile.pathway) parts.push(`— ${profile.pathway} pathway`);
   return parts.join(" ") || "not set";

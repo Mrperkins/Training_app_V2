@@ -1,0 +1,344 @@
+/**
+ * shared/training-goals.ts
+ *
+ * Canonical goal identity (founder decision 2026-12-01: distinct goal
+ * pathways on shared infrastructure). One key per goal, one profile per key
+ * holding every lever that goal must move, and one normaliser that maps the
+ * ~15 legacy goal strings scattered across onboarding, profile, AI prompts
+ * and the coach view onto those keys. Downstream engines read the profile;
+ * they never branch on raw goal strings.
+ *
+ * Numbers are evidence-informed coaching DEFAULTS, not clinical rules, and
+ * need coach review before commercial activation (DECISION_LOG "Awaiting
+ * founder" #3). They are deliberately expressed as ranges so the existing
+ * progression and readiness engines keep their authority inside them.
+ *
+ * Pure and dependency-free: used by server and client alike.
+ */
+
+export const TRAINING_GOAL_KEYS = [
+  "maximal_strength",
+  "hypertrophy",
+  "athletic_performance",
+  "power",
+  "endurance",
+  "fat_loss",
+  "recomp",
+  "general_fitness",
+  "healthspan",
+  "return_to_activity",
+] as const;
+export type TrainingGoalKey = (typeof TRAINING_GOAL_KEYS)[number];
+
+type Range = readonly [number, number];
+
+export type Periodization = "linear" | "block" | "undulating" | "conjugate_lite" | "polarized" | "autoregulated";
+export type ProgressMetric =
+  | "e1rm" | "top_set_load" | "weekly_hard_sets" | "lean_mass" | "body_fat" | "waist" | "body_weight_trend"
+  | "jump_height" | "sprint_time" | "bar_velocity" | "vo2max" | "pace" | "resting_hr" | "session_adherence"
+  | "pain_free_range" | "function_score" | "step_count";
+
+export interface GoalProfile {
+  key: TrainingGoalKey;
+  label: string;
+  /** One line the athlete sees: what this goal optimises. */
+  promise: string;
+  training: {
+    /** Sessions per week the plan aims for (clamped to the athlete's availability). */
+    frequency: Range;
+    /** Working reps per set on the main lifts. */
+    mainReps: Range;
+    /** Working reps per set on accessories. */
+    accessoryReps: Range;
+    /** Typical intensity on main lifts, % of 1RM. */
+    intensityPct: Range;
+    /** Proximity to failure on main lifts, reps in reserve. */
+    rir: Range;
+    /** Rest between main-lift sets, seconds. */
+    restSec: Range;
+    /** Weekly hard sets per major muscle group. */
+    weeklySetsPerMuscle: Range;
+    /** Share of session time on conditioning (0–1). */
+    conditioningShare: Range;
+    /** Movement families to prioritise in exercise selection. */
+    selectionBias: string[];
+    progression: "load_first" | "reps_then_load" | "volume_then_load" | "velocity" | "duration_then_intensity" | "tolerance_based";
+    periodization: Periodization;
+    /** Weeks between planned deloads. */
+    deloadEveryWeeks: Range;
+  };
+  recovery: {
+    /** What the readiness engine should protect first for this goal. */
+    priorities: string[];
+  };
+  nutrition: {
+    /** Energy stance relative to maintenance. */
+    energy: "surplus" | "maintenance" | "deficit" | "slight_deficit" | "fuel_for_work";
+    /** Protein, g per kg body weight per day. */
+    proteinGPerKg: Range;
+    /** Carbohydrate emphasis around training. */
+    carbEmphasis: "low" | "moderate" | "high";
+  };
+  /** Baseline and re-test assessments. */
+  assessments: string[];
+  /** What Progress leads with for this goal. */
+  progressMetrics: ProgressMetric[];
+}
+
+export const GOAL_PROFILES: Record<TrainingGoalKey, GoalProfile> = {
+  maximal_strength: {
+    key: "maximal_strength", label: "Maximal strength", promise: "Lift heavier on the lifts that matter.",
+    training: {
+      frequency: [3, 5], mainReps: [1, 6], accessoryReps: [6, 12], intensityPct: [75, 92], rir: [1, 3],
+      restSec: [180, 300], weeklySetsPerMuscle: [8, 14], conditioningShare: [0, 0.1],
+      selectionBias: ["squat", "hinge", "h_push", "v_push", "h_pull"], progression: "load_first",
+      periodization: "block", deloadEveryWeeks: [4, 6],
+    },
+    recovery: { priorities: ["sleep", "neural_fatigue", "joint_load"] },
+    nutrition: { energy: "maintenance", proteinGPerKg: [1.6, 2.2], carbEmphasis: "moderate" },
+    assessments: ["e1rm_main_lifts", "bodyweight"],
+    progressMetrics: ["e1rm", "top_set_load", "session_adherence"],
+  },
+  hypertrophy: {
+    key: "hypertrophy", label: "Hypertrophy", promise: "Build muscle with productive, recoverable volume.",
+    training: {
+      frequency: [3, 6], mainReps: [6, 12], accessoryReps: [8, 20], intensityPct: [60, 80], rir: [0, 3],
+      restSec: [90, 180], weeklySetsPerMuscle: [10, 20], conditioningShare: [0, 0.1],
+      selectionBias: ["h_push", "v_pull", "squat", "hinge", "isolation"], progression: "reps_then_load",
+      periodization: "undulating", deloadEveryWeeks: [5, 8],
+    },
+    recovery: { priorities: ["sleep", "local_soreness", "energy_intake"] },
+    nutrition: { energy: "surplus", proteinGPerKg: [1.6, 2.2], carbEmphasis: "moderate" },
+    assessments: ["girths", "bodyweight", "body_composition"],
+    progressMetrics: ["weekly_hard_sets", "lean_mass", "e1rm"],
+  },
+  athletic_performance: {
+    key: "athletic_performance", label: "Athletic performance", promise: "Move faster, jump higher, last longer in your sport.",
+    training: {
+      frequency: [3, 5], mainReps: [3, 6], accessoryReps: [6, 10], intensityPct: [70, 88], rir: [2, 3],
+      restSec: [120, 240], weeklySetsPerMuscle: [8, 14], conditioningShare: [0.15, 0.35],
+      selectionBias: ["plyometric", "squat", "hinge", "lunge", "carry", "rotation"], progression: "load_first",
+      periodization: "block", deloadEveryWeeks: [3, 5],
+    },
+    recovery: { priorities: ["sleep", "acwr", "tissue_load"] },
+    nutrition: { energy: "fuel_for_work", proteinGPerKg: [1.6, 2.0], carbEmphasis: "high" },
+    assessments: ["countermovement_jump", "sprint_10m", "e1rm_main_lifts", "aerobic_test"],
+    progressMetrics: ["jump_height", "sprint_time", "e1rm"],
+  },
+  power: {
+    key: "power", label: "Power", promise: "Produce force fast.",
+    training: {
+      frequency: [2, 4], mainReps: [1, 5], accessoryReps: [5, 8], intensityPct: [30, 85], rir: [3, 5],
+      restSec: [150, 300], weeklySetsPerMuscle: [6, 12], conditioningShare: [0, 0.1],
+      selectionBias: ["plyometric", "olympic", "ballistic", "squat", "hinge"], progression: "velocity",
+      periodization: "block", deloadEveryWeeks: [3, 5],
+    },
+    recovery: { priorities: ["neural_fatigue", "sleep"] },
+    nutrition: { energy: "maintenance", proteinGPerKg: [1.6, 2.0], carbEmphasis: "moderate" },
+    assessments: ["countermovement_jump", "bar_velocity"],
+    progressMetrics: ["jump_height", "bar_velocity", "e1rm"],
+  },
+  endurance: {
+    key: "endurance", label: "Endurance", promise: "Go further and faster with a stronger engine.",
+    training: {
+      frequency: [3, 6], mainReps: [8, 15], accessoryReps: [12, 20], intensityPct: [50, 75], rir: [2, 4],
+      restSec: [60, 120], weeklySetsPerMuscle: [4, 10], conditioningShare: [0.6, 0.85],
+      selectionBias: ["single_leg", "hinge", "core", "calf"], progression: "duration_then_intensity",
+      periodization: "polarized", deloadEveryWeeks: [3, 4],
+    },
+    recovery: { priorities: ["acwr", "sleep", "energy_intake", "hrv"] },
+    nutrition: { energy: "fuel_for_work", proteinGPerKg: [1.4, 1.8], carbEmphasis: "high" },
+    assessments: ["aerobic_test", "resting_hr"],
+    progressMetrics: ["pace", "vo2max", "resting_hr"],
+  },
+  fat_loss: {
+    key: "fat_loss", label: "Body-fat reduction", promise: "Lose fat and keep the muscle you have.",
+    training: {
+      frequency: [3, 5], mainReps: [5, 12], accessoryReps: [10, 15], intensityPct: [65, 82], rir: [1, 3],
+      restSec: [60, 150], weeklySetsPerMuscle: [8, 14], conditioningShare: [0.15, 0.35],
+      selectionBias: ["squat", "hinge", "h_push", "h_pull", "carry"], progression: "reps_then_load",
+      periodization: "linear", deloadEveryWeeks: [5, 7],
+    },
+    recovery: { priorities: ["sleep", "energy_availability", "hunger"] },
+    nutrition: { energy: "deficit", proteinGPerKg: [1.8, 2.4], carbEmphasis: "moderate" },
+    assessments: ["bodyweight", "waist", "body_composition"],
+    progressMetrics: ["body_weight_trend", "waist", "body_fat"],
+  },
+  recomp: {
+    key: "recomp", label: "Recomposition", promise: "Build muscle and lose fat at a steady weight.",
+    training: {
+      frequency: [3, 5], mainReps: [5, 12], accessoryReps: [8, 15], intensityPct: [65, 82], rir: [1, 3],
+      restSec: [90, 180], weeklySetsPerMuscle: [10, 16], conditioningShare: [0.05, 0.2],
+      selectionBias: ["squat", "hinge", "h_push", "v_pull"], progression: "reps_then_load",
+      periodization: "undulating", deloadEveryWeeks: [5, 7],
+    },
+    recovery: { priorities: ["sleep", "energy_availability"] },
+    nutrition: { energy: "slight_deficit", proteinGPerKg: [1.8, 2.4], carbEmphasis: "moderate" },
+    assessments: ["body_composition", "waist", "e1rm_main_lifts"],
+    progressMetrics: ["lean_mass", "body_fat", "e1rm"],
+  },
+  general_fitness: {
+    key: "general_fitness", label: "General fitness", promise: "Stronger, fitter, more consistent.",
+    training: {
+      frequency: [2, 4], mainReps: [6, 12], accessoryReps: [10, 15], intensityPct: [60, 78], rir: [2, 4],
+      restSec: [60, 150], weeklySetsPerMuscle: [6, 12], conditioningShare: [0.2, 0.4],
+      selectionBias: ["squat", "hinge", "h_push", "h_pull", "carry", "core"], progression: "reps_then_load",
+      periodization: "linear", deloadEveryWeeks: [6, 8],
+    },
+    recovery: { priorities: ["sleep", "consistency"] },
+    nutrition: { energy: "maintenance", proteinGPerKg: [1.2, 1.8], carbEmphasis: "moderate" },
+    assessments: ["bodyweight", "pushups", "aerobic_test"],
+    progressMetrics: ["session_adherence", "e1rm", "resting_hr"],
+  },
+  healthspan: {
+    key: "healthspan", label: "Healthspan", promise: "Strength, fitness and mobility that last decades.",
+    training: {
+      frequency: [3, 5], mainReps: [6, 12], accessoryReps: [10, 15], intensityPct: [60, 80], rir: [2, 4],
+      restSec: [90, 180], weeklySetsPerMuscle: [6, 12], conditioningShare: [0.3, 0.5],
+      selectionBias: ["hinge", "squat", "carry", "single_leg", "balance", "v_pull"], progression: "reps_then_load",
+      periodization: "polarized", deloadEveryWeeks: [6, 8],
+    },
+    recovery: { priorities: ["sleep", "joint_load", "hrv"] },
+    nutrition: { energy: "maintenance", proteinGPerKg: [1.2, 1.6], carbEmphasis: "moderate" },
+    assessments: ["grip", "aerobic_test", "single_leg_balance", "sit_to_stand"],
+    progressMetrics: ["vo2max", "e1rm", "resting_hr"],
+  },
+  return_to_activity: {
+    key: "return_to_activity", label: "Return to activity", promise: "Rebuild capacity safely after time off or injury.",
+    training: {
+      frequency: [2, 4], mainReps: [8, 15], accessoryReps: [10, 20], intensityPct: [40, 65], rir: [3, 5],
+      restSec: [60, 120], weeklySetsPerMuscle: [4, 10], conditioningShare: [0.1, 0.3],
+      selectionBias: ["isometric", "tempo", "single_leg", "core"], progression: "tolerance_based",
+      periodization: "autoregulated", deloadEveryWeeks: [3, 4],
+    },
+    // Pain triage and clinical red flags stay authoritative over this profile.
+    recovery: { priorities: ["pain_response", "tissue_load", "sleep"] },
+    nutrition: { energy: "maintenance", proteinGPerKg: [1.6, 2.0], carbEmphasis: "moderate" },
+    assessments: ["pain_free_range", "function_score"],
+    progressMetrics: ["pain_free_range", "function_score", "session_adherence"],
+  },
+};
+
+/**
+ * Map any legacy goal string (onboarding goalType, AI-programme goal, coach
+ * labels) and/or pathway to a canonical goal key. Pathway wins for the
+ * clinical/life-stage pathways; otherwise the explicit goal string wins, so
+ * "Get stronger" is maximal strength — not hypertrophy relabelled.
+ */
+export function normalizeGoal(goal: string | null | undefined, pathway?: string | null): TrainingGoalKey {
+  const p = (pathway ?? "").trim();
+  if (p === "rehab" || p === "postpartum" || p === "intrapartum") return "return_to_activity";
+  if (p === "healthspan") return "healthspan";
+
+  const g = (goal ?? "").toLowerCase().replace(/[\s-]+/g, "_").trim();
+  if ((TRAINING_GOAL_KEYS as readonly string[]).includes(g)) return g as TrainingGoalKey;
+  const table: Array<[RegExp, TrainingGoalKey]> = [
+    [/^(get_)?strong(er)?$|^strength$|^max(imal)?_?strength$|powerlift/, "maximal_strength"],
+    [/^(gain_)?muscle(_gain)?$|^build_muscle$|^hypertrophy$|^bulk$|^size$/, "hypertrophy"],
+    [/athlet|sport|perform/, "athletic_performance"],
+    [/^power$|explosive|jump/, "power"],
+    [/endurance|cardio|run|marathon|triathlon|cycl/, "endurance"],
+    [/^(lose_)?(fat|weight)(_loss)?$|^lose_(fat|weight)$|^cut$|^lean(_out)?$/, "fat_loss"],
+    [/recomp/, "recomp"],
+    [/longevity|healthspan|age_well/, "healthspan"],
+    [/rehab|return|injur|recover_from/, "return_to_activity"],
+    [/general|fitness|maintain|tone|health(y)?$/, "general_fitness"],
+  ];
+  for (const [re, key] of table) if (re.test(g)) return key;
+
+  // No usable goal string: fall back to the non-clinical pathway's intent.
+  if (p === "fatLoss" || p === "wedding") return "fat_loss";
+  if (p === "hypertrophy") return "hypertrophy";
+  if (p === "recomp") return "recomp";
+  return "general_fitness";
+}
+
+/** The athlete's goal: the stored canonical key, else derived from legacy fields. */
+export function goalOfProfile(p: { trainingGoal?: string | null; goalType?: string | null; pathway?: string | null } | null | undefined): TrainingGoalKey {
+  const stored = p?.trainingGoal;
+  if (stored && (TRAINING_GOAL_KEYS as readonly string[]).includes(stored)) return stored as TrainingGoalKey;
+  return normalizeGoal(p?.goalType, p?.pathway);
+}
+
+/** Onboarding goal ids → canonical keys (the onboarding picker is the richest source). */
+export const ONBOARDING_GOAL_TO_TRAINING_GOAL: Record<string, TrainingGoalKey> = {
+  lose_fat: "fat_loss", gain_muscle: "hypertrophy", recomp: "recomp", maintain: "general_fitness",
+  strength: "maximal_strength", performance: "athletic_performance", wedding: "fat_loss",
+  postpartum: "return_to_activity", prenatal: "return_to_activity", rehab: "return_to_activity",
+  longevity: "healthspan",
+};
+
+export interface GoalPlanInput {
+  primary: TrainingGoalKey;
+  secondary?: TrainingGoalKey | null;
+  /** Training days the athlete can actually give. */
+  daysAvailable: number;
+}
+
+export interface GoalPlan {
+  primary: TrainingGoalKey;
+  secondary: TrainingGoalKey | null;
+  sessionsPerWeek: number;
+  /** Weekly hard sets per muscle the plan targets for the primary goal. */
+  weeklySetsPerMuscle: number;
+  /** Share of weekly time given to conditioning. */
+  conditioningShare: number;
+  /** How the secondary goal is kept alive (if any). */
+  secondaryDose: "none" | "maintenance" | "concurrent";
+  nutritionEnergy: GoalProfile["nutrition"]["energy"];
+  /** Trade-offs to explain to the athlete. */
+  tradeoffs: string[];
+}
+
+const ENERGY_CONFLICT = new Set(["surplus|deficit", "deficit|surplus"]);
+const INTERFERENCE: Partial<Record<TrainingGoalKey, TrainingGoalKey[]>> = {
+  maximal_strength: ["endurance"],
+  power: ["endurance"],
+  hypertrophy: ["endurance", "fat_loss"],
+  endurance: ["maximal_strength", "power", "hypertrophy"],
+};
+
+/**
+ * Resolve a primary + secondary goal into one weekly plan. The primary goal
+ * owns the plan; the secondary gets a minimum effective dose. Conflicts
+ * (energy direction, concurrent-training interference, too few days) are
+ * resolved toward the primary and surfaced as plain-language trade-offs.
+ */
+export function planForGoals({ primary, secondary, daysAvailable }: GoalPlanInput): GoalPlan {
+  const P = GOAL_PROFILES[primary];
+  const S = secondary && secondary !== primary ? GOAL_PROFILES[secondary] : null;
+  const days = Math.max(1, Math.min(7, Math.round(daysAvailable)));
+  const [fLo, fHi] = P.training.frequency;
+  const sessionsPerWeek = Math.max(Math.min(days, fHi), Math.min(fLo, days));
+  const tradeoffs: string[] = [];
+  if (days < fLo) tradeoffs.push(`${P.label} usually needs ${fLo}+ sessions a week; with ${days}, progress will be slower and each session does more.`);
+
+  const midSets = Math.round((P.training.weeklySetsPerMuscle[0] + P.training.weeklySetsPerMuscle[1]) / 2);
+  let weeklySets = days < fLo ? P.training.weeklySetsPerMuscle[0] : midSets;
+  let conditioningShare = (P.training.conditioningShare[0] + P.training.conditioningShare[1]) / 2;
+  let secondaryDose: GoalPlan["secondaryDose"] = "none";
+  let nutritionEnergy = P.nutrition.energy;
+
+  if (S) {
+    const interferes = INTERFERENCE[primary]?.includes(S.key) || INTERFERENCE[S.key]?.includes(primary);
+    const roomForBoth = days >= fLo + 1;
+    secondaryDose = interferes || !roomForBoth ? "maintenance" : "concurrent";
+    if (secondaryDose === "maintenance") {
+      tradeoffs.push(interferes
+        ? `${S.label} is held at a maintenance dose so it doesn't blunt ${P.label.toLowerCase()} (concurrent-training interference).`
+        : `Not enough days to push both; ${S.label.toLowerCase()} gets a minimum dose this phase and can lead the next one.`);
+    }
+    // Conditioning moves toward the secondary's need, more when concurrent.
+    const sMid = (S.training.conditioningShare[0] + S.training.conditioningShare[1]) / 2;
+    const w = secondaryDose === "concurrent" ? 0.4 : 0.2;
+    conditioningShare = conditioningShare * (1 - w) + sMid * w;
+    if (secondaryDose === "concurrent") weeklySets = Math.max(P.training.weeklySetsPerMuscle[0], weeklySets - 2);
+    if (ENERGY_CONFLICT.has(`${P.nutrition.energy}|${S.nutrition.energy}`)) {
+      tradeoffs.push(`Eating for ${P.label.toLowerCase()} and ${S.label.toLowerCase()} pull in opposite directions; calories follow ${P.label.toLowerCase()} this phase.`);
+    }
+  }
+  return {
+    primary, secondary: S ? S.key : null, sessionsPerWeek, weeklySetsPerMuscle: weeklySets,
+    conditioningShare: Math.round(conditioningShare * 100) / 100, secondaryDose, nutritionEnergy, tradeoffs,
+  };
+}

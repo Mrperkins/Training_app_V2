@@ -44,7 +44,12 @@ test("coach assigns a program → athlete trains it → coach sees the result", 
   // Coach assigns a program from the athlete detail screen.
   const programs = await json<Array<{ id: number; name: string }>>(coach.request, "/api/programs");
   const target = programs.find(p => p.name === "Express 2-Day Full Body")!;
+  // Goal identity survives onboarding → profile → coach view: "Get Stronger"
+  // is maximal strength everywhere, not hypertrophy relabelled.
+  const athleteProfile = await json<{ trainingGoal: string | null }>(athlete.request, "/api/profile");
+  expect(athleteProfile.trainingGoal).toBe("maximal_strength");
   await coach.goto(`/coach/client/${client!.clientUserId}`);
+  await expect(coach.getByText("Maximal strength").first()).toBeVisible();
   await coach.getByRole("button", { name: "Assign Program" }).click();
   await coach.getByTestId(`button-select-program-${target.id}`).click();
   await coach.getByTestId("input-assign-note").fill("Two short sessions this week — keep it crisp.");

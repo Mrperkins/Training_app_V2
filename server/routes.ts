@@ -62,6 +62,7 @@ import {
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
+import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -7695,11 +7696,28 @@ export async function registerRoutes(
         draPhase: true,
         draPhaseUpdatedAt: true,
       })
-      .extend({ pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).nullable().optional() })
+      .extend({
+        pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).nullable().optional(),
+        trainingGoal: z.enum(TRAINING_GOAL_KEYS).nullable().optional(),
+        secondaryGoal: z.enum(TRAINING_GOAL_KEYS).nullable().optional(),
+      })
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const existingProfile = await storage.getUserProfile(userId);
+    // Goal identity follows the latest explicit statement: a client that
+    // changes goalType/pathway without sending trainingGoal gets the
+    // canonical key re-derived, so training, AI and the coach view never
+    // read a stale goal.
+    if (parsed.data.trainingGoal === undefined && (parsed.data.goalType !== undefined || parsed.data.pathway !== undefined)) {
+      parsed.data.trainingGoal = normalizeGoal(
+        parsed.data.goalType !== undefined ? parsed.data.goalType : existingProfile?.goalType,
+        parsed.data.pathway !== undefined ? parsed.data.pathway : existingProfile?.pathway,
+      );
+    }
+    if (parsed.data.secondaryGoal && parsed.data.secondaryGoal === (parsed.data.trainingGoal ?? existingProfile?.trainingGoal)) {
+      parsed.data.secondaryGoal = null;
+    }
     // Task #278 — server-side guard for the wedding pathway. Evaluate
     // the *effective* pathway/date state after merging the request body
     // with the existing profile. Onboarding enforces this in the UI,

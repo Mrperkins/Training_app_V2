@@ -7,6 +7,7 @@
  */
 
 import { brandName } from "@/lib/tenant";
+import { GOAL_PROFILES, goalOfProfile } from "@shared/training-goals";
 import { EquipmentScanner } from "@/components/equipment-scanner";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS } from "@shared/equipment";
 import { useState, useMemo, useEffect, type ReactNode } from "react";
@@ -95,13 +96,6 @@ interface ProgramData {
   totalWeeks: number;
   type: string;
 }
-
-const GOAL_LABELS: Record<string, string> = {
-  lose_fat: "Lose Fat",
-  gain_muscle: "Build Muscle",
-  recomp: "Body Recomposition",
-  maintain: "Maintain Weight",
-};
 
 const ACTIVITY_LABELS: Record<string, string> = {
   sedentary: "Sedentary (desk job, little exercise)",
@@ -2618,9 +2612,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
   }).toUpperCase();
   const heroPathwayLabel = profile.pathway && PATHWAYS[profile.pathway]
     ? PATHWAYS[profile.pathway].label.toUpperCase()
-    : profile.goalType
-      ? (GOAL_LABELS[profile.goalType] || "TRAINING").toUpperCase()
-      : "TRAINING";
+    : GOAL_PROFILES[goalOfProfile(profile)].label.toUpperCase();
   const heroPathwayColor = profile.pathway && PATHWAYS[profile.pathway]
     ? PATHWAYS[profile.pathway].color
     : C.volt;
