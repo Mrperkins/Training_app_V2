@@ -331,28 +331,3 @@ function buildHeadline(directive: TrainingDirective, s: DailySynthesisSignals, k
   return "All systems go — train as programmed.";
 }
 
-/**
- * Applies a session-level volume cut (e.g. 0.85 for "reduce", 0.70 for
- * "deload") to a list of prescribed exercises. Per-exercise rounding made
- * a 15% cut a no-op on the usual 3-set prescription, so the cut is taken
- * from the session total instead: sets are removed one at a time from the
- * exercise with the most remaining sets, latest (accessory) exercises
- * first, never dropping an exercise below one set.
- */
-export function trimSessionVolume<T extends { sets: number | null }>(rows: readonly T[], factor: number): T[] {
-  const out = rows.map(r => ({ ...r, sets: r.sets ?? 0 }));
-  const total = out.reduce((s, r) => s + r.sets, 0);
-  const target = Math.max(out.length, Math.round(total * factor));
-  let toRemove = total - target;
-  while (toRemove > 0) {
-    let pick = -1;
-    for (let i = out.length - 1; i >= 0; i--) {
-      if (out[i].sets <= 1) continue;
-      if (pick === -1 || out[i].sets > out[pick].sets) pick = i;
-    }
-    if (pick === -1) break;
-    out[pick].sets -= 1;
-    toRemove -= 1;
-  }
-  return out as T[];
-}

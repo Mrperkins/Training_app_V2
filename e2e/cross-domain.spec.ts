@@ -4,7 +4,7 @@
  * athlete is actually prescribed in another — not just a text card.
  */
 import { test, expect, type Page } from "@playwright/test";
-import { json, register, uniqueEmail } from "./support";
+import { evidence, json, register, uniqueEmail } from "./support";
 
 async function athleteWithProgram(page: Page, programName = "Fundamentals Full Body") {
   await register(page, { email: uniqueEmail("xd"), firstName: "Kai", intent: "athlete" });
@@ -41,10 +41,34 @@ test("Scenario A: a poor-recovery check-in reduces the prescription on the next 
   expect(ci.ok(), await ci.text()).toBeTruthy();
 
   // The athlete goes straight to the workout — no Today visit in between.
-  const after = await json<Array<{ sets: number }>>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  type Row = { sets: number; exerciseId: number; adjustment: { setsFrom: number; setsTo: number; loadPct: number; role: string } | null; sessionAdjustment?: { directive: string; headline: string; setsBefore: number; setsAfter: number } };
+  const after = await json<Row[]>(page.request, `/api/program-workouts/${day1.id}/exercises`);
   const synthesis = await json<{ training: { directive: string; note: string }; headline: string }>(page.request, "/api/daily-synthesis");
-  expect(["reduce", "deload", "rest"]).toContain(synthesis.training.directive);
-  expect(totalSets(after)).toBeLessThan(totalSets(baseline));
+  // 4h sleep + maxed stress/soreness + floor mood/energy is a "stop" check-in → deload.
+  expect(synthesis.training.directive).toBe("deload");
+
+  // Volume: about a third fewer sets, never below one per exercise, and the
+  // session summary accounts for exactly what was removed.
+  const summary = after[0].sessionAdjustment!;
+  expect(summary.directive).toBe("deload");
+  expect(summary.setsBefore).toBe(totalSets(baseline));
+  expect(summary.setsAfter).toBe(totalSets(after));
+  expect(totalSets(after)).toBe(totalSets(baseline) - Math.round(totalSets(baseline) * 0.34));
+  expect(after.every(r => r.sets >= 1)).toBeTruthy();
+  for (const r of after) expect(r.adjustment?.loadPct).toBe(70);
+  // Main lifts keep at least two working sets.
+  for (const r of after.filter(r => r.adjustment?.role === "main")) expect(r.sets).toBeGreaterThanOrEqual(2);
+
+  // Intensity: the load the athlete is told to use is capped too.
+  const prog = await json<{ readinessCap: { capPct: number; directive: string } | null }>(page.request, `/api/exercises/${after[0].exerciseId}/progression`);
+  expect(prog.readinessCap?.capPct).toBe(0.7);
+
+  // The athlete can see what changed and why.
+  await page.goto("/workout");
+  const banner = page.getByTestId("banner-session-adjusted");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText(`(${summary.setsBefore} → ${summary.setsAfter})`);
+  await evidence(page, "scenario-a-deload-banner");
 });
 
 test("Scenario C: changing pathway re-targets nutrition and today's plan", async ({ page }) => {

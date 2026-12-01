@@ -30,8 +30,14 @@ import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile, WorkoutLog } from "@shared/schema";
 import type { CircadianSwap } from "@shared/circadian";
+import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-adjust";
 
-type ProgramExerciseWithCircadian = ProgramExercise & { circadianSwap?: CircadianSwap | null };
+type ProgramExerciseWithCircadian = ProgramExercise & {
+  circadianSwap?: CircadianSwap | null;
+  // Today's Daily Synthesis adjustment (shared/session-adjust.ts).
+  adjustment?: RowAdjustment | null;
+  sessionAdjustment?: SessionAdjustmentSummary | null;
+};
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType, PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
 import { isDomingPromptCandidate } from "@shared/postpartum";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -2775,6 +2781,21 @@ export default function Workout() {
               active pain report touches this exercise's muscle group. Surfaces
               the load cut (for reduce_load) and a clear avoid recommendation
               for train_around / rest, with a deep-link to swap. */}
+          {currentPE?.sessionAdjustment && !focusMode && (
+            <SessionBanner
+              tone="warning"
+              testid="banner-session-adjusted"
+              className="mx-4 mt-3"
+              title={currentPE.sessionAdjustment.directive === "deload" ? "Deload today" : "Lighter today"}
+            >
+              <span style={{ display: "block" }}>{currentPE.sessionAdjustment.headline}</span>
+              {currentPE.sessionAdjustment.reason && (
+                <span className="text-[10px]" style={{ color: C.t4, display: "block", marginTop: 2 }}>
+                  Why: {currentPE.sessionAdjustment.reason}
+                </span>
+              )}
+            </SessionBanner>
+          )}
           {painImpactCurrent && (
             <SessionBanner
               tone={painImpactCurrent.avoid ? "danger" : "warning"}
@@ -2833,6 +2854,15 @@ export default function Workout() {
               <div className={`min-w-0 ${focusMode ? "w-full" : "flex-1"}`}>
                 <h2 className={`font-black tracking-tight ${focusMode ? "text-3xl" : "text-xl"}`} data-testid="text-current-exercise">{currentExercise.name}</h2>
                 <p className={`text-muted-foreground mt-0.5 ${focusMode ? "text-sm" : "text-xs"}`}>{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
+                {currentPE?.adjustment && (currentPE.adjustment.setsFrom !== currentPE.adjustment.setsTo || currentPE.adjustment.rpeFrom !== currentPE.adjustment.rpeTo) && (
+                  <p className="text-[11px] mt-0.5" style={{ color: C.amber }} data-testid="text-exercise-adjustment">
+                    Adjusted today:{" "}
+                    {currentPE.adjustment.setsFrom !== currentPE.adjustment.setsTo ? `${currentPE.adjustment.setsFrom} → ${currentPE.adjustment.setsTo} sets` : null}
+                    {currentPE.adjustment.setsFrom !== currentPE.adjustment.setsTo && currentPE.adjustment.rpeFrom !== currentPE.adjustment.rpeTo ? " · " : null}
+                    {currentPE.adjustment.rpeFrom != null && currentPE.adjustment.rpeFrom !== currentPE.adjustment.rpeTo ? `RPE ${currentPE.adjustment.rpeFrom} → ${currentPE.adjustment.rpeTo}` : null}
+                    {` · ~${currentPE.adjustment.loadPct}% load`}
+                  </p>
+                )}
                 {currentPE?.circadianSwap && (
                   <SessionBanner
                     tone="warning"
@@ -3454,6 +3484,7 @@ interface ProgressionData {
     source: "vbt" | "rep_estimate";
     reason: string;
   } | null;
+  readinessCap?: { active: boolean; capPct: number; directive: string; reason: string } | null;
 }
 
 function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReductionPct = 0 }: {
@@ -3493,6 +3524,11 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
           <p style={{ color: C.t4, fontSize: 12, fontStyle: "italic" }} data-testid="text-progression-reason">
             {progression?.progressionReason || "No previous data available."}
           </p>
+          {progression?.readinessCap?.active && (
+            <p style={{ color: C.amber, fontSize: 12, marginTop: 4 }} data-testid="text-readiness-cap">
+              Aim for ~{Math.round(progression.readinessCap.capPct * 100)}% of your usual load today. {progression.readinessCap.reason}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -3586,6 +3622,11 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
             ? `Reduced ${painLoadReductionPct}% from ${progression.progressionReason.toLowerCase()} due to active pain modification.`
             : progression.progressionReason}
         </p>
+        {progression.readinessCap?.active && (
+          <p style={{ color: C.amber, fontSize: 12 }} data-testid="text-readiness-cap">
+            Load capped at ~{Math.round(progression.readinessCap.capPct * 100)}% today. {progression.readinessCap.reason}
+          </p>
+        )}
 
         {progression.lastSessionSummary && (
           <div style={{ paddingTop: 8, borderTop: `1px solid ${C.seam}` }}>

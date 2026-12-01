@@ -61,7 +61,7 @@ import {
 } from "@shared/quick-workout";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
-import { trimSessionVolume } from "@shared/daily-synthesis";
+import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -2753,28 +2753,32 @@ export async function registerRoutes(
       ? exercises.map((e) => ({ ...e, sets: applyLowEaCapToSets(e.sets ?? 0, cap) }))
       : exercises;
 
-    // Interconnection: the Daily Synthesis "reduce" directive — caution-band
-    // readiness, a reduce_load pain report, or severe circadian load — trims
-    // today's working sets ~15%. This is the enforcement for caution-level
-    // signals that previously produced advice but no actual change. Reads the
-    // warm persisted synthesis row (cheap), and is skipped when a Low-EA cap
-    // already applied so the two don't stack. "rest" stays enforced upstream
-    // (pain forced-rest gate).
+    // Interconnection: today's Daily Synthesis directive reshapes the
+    // session (shared/session-adjust.ts). "reduce" lowers intensity (load
+    // cap + RPE −1) and trims a few accessory sets while main lifts keep
+    // every set; "deload" goes to ~70% load and ~⅓ fewer sets. Every row
+    // carries what changed (`adjustment`) and the session summary so the
+    // athlete can see what changed and why. Skipped when the Low-EA cap
+    // already applied so the two never stack; "rest" is enforced by the
+    // forced-rest gate above. Always computed from the base prescription,
+    // so a normal day returns to normal.
     if (!cap) {
       try {
         const todayKey = new Date().toLocaleDateString("en-CA");
         const synthRow = await storage.getDailySynthesis(userId, todayKey);
-        // "reduce" (caution readiness, reduce_load pain, severe circadian)
-        // and readiness-driven "deload" both cut session volume. The cut is
-        // taken from the session total — per-exercise rounding left every
-        // 3-set prescription untouched, so "reduce" changed nothing.
-        const directive = synthRow?.payload?.training?.directive;
+        const training = synthRow?.payload?.training;
+        const directive = training?.directive as SessionDirective | undefined;
         if (directive === "reduce" || directive === "deload") {
-          const loadPct = Number(synthRow?.payload?.training?.loadPct) || (directive === "reduce" ? 85 : 70);
-          working = trimSessionVolume(working, Math.min(1, loadPct / 100));
+          const ordered = [...working].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+          const defs = await Promise.all(ordered.map(r => storage.getExercise(r.exerciseId)));
+          const roleById = new Map(ordered.map((r, i) => [r.id, roleForExercise(defs[i], i)]));
+          const adjusted = adjustSession(working.map(r => ({ ...r, role: roleById.get(r.id) })), directive, training?.note ?? "");
+          if (adjusted.summary) {
+            working = adjusted.rows.map(r => ({ ...r, sessionAdjustment: adjusted.summary }));
+          }
         }
       } catch (err) {
-        console.warn("[synthesis] set-trim skipped:", (err as Error).message);
+        console.warn("[synthesis] session adjustment skipped:", (err as Error).message);
       }
     }
 
@@ -5341,6 +5345,21 @@ export async function registerRoutes(
     const exercise = await storage.getExercise(exerciseId);
     if (!exercise) return res.status(404).json({ message: "Exercise not found" });
 
+    // Today's Daily Synthesis intensity cap (reduce ≈ 85%, deload ≈ 70%).
+    // Without this the "train at ~85%" advice never reached the weight the
+    // athlete is told to load.
+    let readinessCapBlock: { active: boolean; capPct: number; directive: string; reason: string } | null = null;
+    try {
+      const synthRow = await storage.getDailySynthesis(userId, new Date().toLocaleDateString("en-CA"));
+      const directive = synthRow?.payload?.training?.directive;
+      const capPct = synthesisLoadCap(directive as SessionDirective | undefined);
+      if (capPct < 1) {
+        readinessCapBlock = { active: true, capPct, directive: directive!, reason: synthRow?.payload?.training?.note ?? "Today's plan calls for a lighter load." };
+      }
+    } catch (synthErr) {
+      console.warn("[progression/readiness-cap] lookup failed:", (synthErr as Error).message);
+    }
+
     const allSets = await storage.getExerciseSetHistory(exerciseId, userId);
     if (allSets.length === 0) {
       return res.json({
@@ -5348,7 +5367,10 @@ export async function registerRoutes(
         suggestedAction: "new" as const,
         plateauWeeks: 0,
         lastSessionSummary: null,
-        progressionReason: "No previous data. Start with a comfortable weight.",
+        progressionReason: readinessCapBlock
+          ? "No previous data. Start lighter than you normally would today — leave plenty in the tank."
+          : "No previous data. Start with a comfortable weight.",
+        readinessCap: readinessCapBlock,
       });
     }
 
@@ -5670,11 +5692,12 @@ export async function registerRoutes(
       console.warn("[progression/rehab-cap] lookup failed:", (rehabErr as Error).message);
     }
 
-    // Apply the single most-restrictive cap (forced-deload ∧ rehab phase) once,
-    // so the two never silently multiply.
+    // Apply the single most-restrictive cap (forced-deload ∧ rehab phase ∧
+    // today's readiness) once, so they never silently multiply.
     const caps: number[] = [];
     if (forcedDeloadActiveUntil) caps.push(0.7);
     if (rehabCapBlock) caps.push(rehabCapBlock.capPct);
+    if (readinessCapBlock) caps.push(readinessCapBlock.capPct);
     if (caps.length > 0) {
       const cap = Math.min(...caps);
       if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
@@ -5683,7 +5706,11 @@ export async function registerRoutes(
       if (rpeBasedSuggestedWeight != null) {
         rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
       }
-      suggestedAction = "deload";
+      // A one-day "reduce" is a lighter day, not a deload — don't relabel
+      // the progression as a deload for it.
+      const onlyReduce = !forcedDeloadActiveUntil && !rehabCapBlock && readinessCapBlock?.directive === "reduce";
+      if (!onlyReduce) suggestedAction = "deload";
+      else if (suggestedAction === "increase") suggestedAction = "hold";
       if (forcedDeloadActiveUntil) {
         forcedDeloadBlock = {
           active: true,
@@ -5709,6 +5736,7 @@ export async function registerRoutes(
       vbt: vbtBlock,
       forcedDeload: forcedDeloadBlock,
       rehabCap: rehabCapBlock,
+      readinessCap: readinessCapBlock,
       cycleLoadAdjustment,
       weddingPrepBlock: weddingPrepBlockOut,
     });
@@ -7057,6 +7085,7 @@ export async function registerRoutes(
     let program = null;
     let recentWorkouts: any[] = [];
     let todayExercises: any[] = [];
+    let sessionAdjustment: import("@shared/session-adjust").SessionAdjustmentSummary | null = null;
     // Weekday-frequency summary across the user's full history so the home
     // week strip can derive real training cadence, not the 5-item recent slice.
     const weekdayCountsAllTime = [0, 0, 0, 0, 0, 0, 0];
@@ -7151,6 +7180,11 @@ export async function registerRoutes(
               muscleGroup: ex?.muscleGroup || "",
               sets: applyLowEaCapToSets(pe.sets ?? 0, lowEaCap),
               reps: pe.reps,
+              rpe: pe.rpe ?? null,
+              orderIndex: pe.orderIndex,
+              // Role from the programme's prescribed exercise, matching the
+              // workout endpoint, so preview and session trim identically.
+              role: roleForExercise(exMap.get(pe.exerciseId), sorted.indexOf(pe)),
             };
           });
           // Same Daily Synthesis volume cut the workout screen applies, so
@@ -7158,10 +7192,11 @@ export async function registerRoutes(
           if (!lowEaCap) {
             try {
               const synthRow = await storage.getDailySynthesis(userId, new Date().toLocaleDateString("en-CA"));
-              const directive = synthRow?.payload?.training?.directive;
-              if (directive === "reduce" || directive === "deload") {
-                const loadPct = Number(synthRow?.payload?.training?.loadPct) || (directive === "reduce" ? 85 : 70);
-                todayExercises = trimSessionVolume(todayExercises, Math.min(1, loadPct / 100));
+              const training = synthRow?.payload?.training;
+              const adjusted = adjustSession(todayExercises, training?.directive as SessionDirective | undefined, training?.note ?? "");
+              if (adjusted.summary) {
+                todayExercises = adjusted.rows;
+                sessionAdjustment = adjusted.summary;
               }
             } catch (err) {
               console.warn("[synthesis] dashboard set-trim skipped:", (err as Error).message);
@@ -7230,6 +7265,7 @@ export async function registerRoutes(
       totalWorkouts,
       recentWorkouts,
       todayExercises,
+      sessionAdjustment,
       weekdayCountsAllTime,
       completedThisWeek,
       latestBody: bodyEntries[0] || null,

@@ -59,3 +59,38 @@ test("general API limit is per signed-in user, not per shared IP", async () => {
   server.close(); (server as any).closeAllConnections?.();
   delete process.env.RATE_LIMIT_API_PER_MIN;
 });
+
+test("unauthenticated traffic hits a per-IP ceiling before session/auth runs", async () => {
+  process.env.RATE_LIMIT_IP_PER_MIN = "3";
+  const app = express();
+  applyHardening(app);
+  let sessionLookups = 0;
+  app.use((_req, _res, next) => { sessionLookups++; next(); }); // stands in for the session store
+  app.get("/api/public/thing", (_q, r) => r.json({ ok: true }));
+  app.post("/api/stripe/webhook", (_q, r) => r.json({ ok: true }));
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const codes: number[] = [];
+  for (let i = 0; i < 5; i++) codes.push((await fetch(`${base}/api/public/thing`)).status);
+  assert.deepEqual(codes, [200, 200, 200, 429, 429]);
+  assert.equal(sessionLookups, 3, "throttled requests never reach the session store");
+  assert.equal((await fetch(`${base}/api/stripe/webhook`, { method: "POST" })).status, 200, "Stripe webhooks are never IP-throttled");
+  server.close(); (server as any).closeAllConnections?.();
+  delete process.env.RATE_LIMIT_IP_PER_MIN;
+});
+
+test("OAuth start and OIDC callback share the credential limiter", async () => {
+  process.env.RATE_LIMIT_AUTH_PER_15MIN = "2";
+  const app = express();
+  applyHardening(app);
+  app.get("/api/auth/google", (_q, r) => r.status(302).end());
+  app.get("/api/callback", (_q, r) => r.status(302).end());
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const s1 = (await fetch(`${base}/api/auth/google`, { redirect: "manual" })).status;
+  const s2 = (await fetch(`${base}/api/callback`, { redirect: "manual" })).status;
+  const s3 = (await fetch(`${base}/api/auth/google`, { redirect: "manual" })).status;
+  assert.deepEqual([s1, s2, s3], [302, 302, 429]);
+  server.close(); (server as any).closeAllConnections?.();
+  delete process.env.RATE_LIMIT_AUTH_PER_15MIN;
+});

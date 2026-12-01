@@ -61,7 +61,32 @@ export function applyHardening(app: Express) {
     keyGenerator: (req) => ipKeyGenerator(req.ip ?? ""),
     handler: json429("Too many attempts. Please wait a few minutes and try again."),
   });
-  app.use(["/api/auth/login", "/api/auth/register", "/api/auth/magic-link", "/api/auth/forgot-password"], authLimiter);
+  app.use(
+    [
+      "/api/auth/login", "/api/auth/register", "/api/auth/magic-link",
+      "/api/auth/forgot-password", "/api/auth/reset-password",
+      "/api/auth/google", "/api/login", "/api/callback",
+    ],
+    authLimiter,
+  );
+
+  // Coarse per-IP ceiling that runs BEFORE session lookup and auth, so an
+  // unauthenticated flood (junk cookies, OIDC callbacks, public endpoints)
+  // can't hammer the session store or the pre-auth routes. Deliberately
+  // generous — a gym or carrier NAT shares one IP — the real per-athlete
+  // budget is applyApiRateLimit, mounted after auth.
+  app.use(
+    "/api",
+    rateLimit({
+      windowMs: 60_000,
+      limit: num(process.env.RATE_LIMIT_IP_PER_MIN, 2400),
+      standardHeaders: "draft-7",
+      legacyHeaders: false,
+      keyGenerator: (req) => `ip:${ipKeyGenerator(req.ip ?? "")}`,
+      skip: (req) => req.originalUrl.startsWith("/api/stripe/webhook"),
+      handler: json429("Too many requests from this network. Please retry in a minute."),
+    }),
+  );
 }
 
 /**
