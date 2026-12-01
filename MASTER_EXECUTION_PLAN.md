@@ -48,3 +48,18 @@ QA, security, accessibility and reliability run in every wave; they are not defe
 
 ## Waves 7–8 — Refinement and launch certification
 Visual critique cycles against `DESIGN_SYSTEM.md` acceptance criteria; production smoke; founder acceptance.
+
+## Founder priority order (2026-12-01, supersedes wave order where they differ)
+| P | Work | Status |
+|---|---|---|
+| P0 | Consolidate PRs onto main (#32 → #33; preserve #30's drift gate) | #30's drift gate folded into #33 and drift fixed; **merges blocked by session permission — founder merge needed** |
+| P1 | Integrity, safety, auth: explainable session adjustment; pre-auth rate limits | ☑ 2026-12-01 (`shared/session-adjust.ts`, `server/hardening.ts`); account recovery missing (founder: email provider) |
+| P2 | Flagship Today + Active Workout, before/after screenshots | ☐ |
+| P3 | Distinct goal pathways + primary/secondary goals, migration, coach view | ☐ |
+| P4 | Personalised wellness baselines, cold start, anti-oscillation | ☐ |
+| P5 | Typed AI action system per `AI_AUTONOMY_POLICY.md` + scenario tests | ☐ (policy written) |
+| P6 | Scenario D (low EA) and E-extended, F | ☐ |
+| P7 | Browser matrix (Chromium/WebKit/Firefox, 320–1440), a11y (axe), bundle/perf | ☐ |
+| P8 | Remaining athlete features | ☐ |
+| P9 | Athlete operations readiness (monitoring, backups, support) | ☐ |
+| P10 | Coach platform | ☐ |
