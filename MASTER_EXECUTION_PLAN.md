@@ -28,7 +28,7 @@ QA, security, accessibility and reliability run in every wave; they are not defe
 - ☐ **WP3.4 Scenario D** low EA → training + nutrition never contradict.
 - ☐ **WP3.5 Scenario E (extended)** coach edits a custom workout → athlete completes → progression suggestion uses it.
 - ☐ **WP3.6 Scenario F** conflicting wearable observations → dedupe + attribution.
-- ☐ **WP3.7 Nutrition actuation** — synthesis kcal delta reaches the target the Nutrition tab shows; log meal/hydration/supplement from the primary tab (E2E).
+- ☑ **WP3.7 Nutrition actuation** (2026-12-01; shared resolver; E2E meal/water/supplement on primary tab. Barcode/photo need provider keys) — synthesis kcal delta reaches the target the Nutrition tab shows; log meal/hydration/supplement from the primary tab (E2E).
 - ☐ **WP3.8 Recovery session launch** — prescribed session launchable and completable from Recovery.
 
 ## Wave 4 — Unified intelligence

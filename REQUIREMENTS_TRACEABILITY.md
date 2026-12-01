@@ -19,7 +19,7 @@ Last full update: 2026-12-01.
 |---|---|---|---|
 | Signals → one compound daily decision | `shared/daily-synthesis.ts` `synthesize()`, `server/daily-synthesis-service.ts` | Implemented; partially verified | Unit: `test/daily-synthesis.test.ts`. Check-in signal added 2026-12-01. |
 | Synthesis actuates training | `/api/program-workouts/:id/exercises` set trim, `/api/dashboard` preview | **Verified locally** (reduce/deload) | `e2e/cross-domain.spec.ts` Scenario A; `trimSessionVolume` unit tests. Was a no-op before 2026-12-01. |
-| Synthesis actuates nutrition (kcal delta reaches the actionable target) | `nutrition.kcalDelta` | Not yet traced | Need test: delta visible in `/api/nutrition/targets` / Nutrition tab. |
+| Synthesis actuates nutrition (kcal delta reaches the actionable target) | `shared/nutrition-target.ts` used by the Nutrition tab and tools page | **Verified locally** (resolver + tab target equals engine) | `test/nutrition-target.test.ts`, `e2e/nutrition.spec.ts`. Delta source (EA tier) E2E pending (Scenario D). |
 | Recovery session launchable from UI | `recovery.session` | Not yet traced | |
 | Pathway change cascade | `/api/profile/change-pathway`, `/api/assessments/apply-pathway` | **Verified locally** (profile, recommendation cleared, fat-loss targets) | Scenario C. Synthesis regen on user change added 2026-12-01. Stale swaps/overrides reconciliation not yet tested. |
 | Pain globally available | `/api/pain-reports`, `pain-modifications/active`, synthesis | **Verified locally** (persist, triage, synthesis, session reshaped or forced-rest 423) | Scenario B. Coach-view and AI-context visibility not yet asserted. |
@@ -39,5 +39,12 @@ Last full update: 2026-12-01.
 | Equipment-aware swaps, space scanner | Implemented but unverified (scanner needs vision key) | |
 | Warm-up/cool-down, rest timer, resume, APRE, RPE, VBT, PRs/e1RM, volume, form/video, voice cues | Implemented but unverified | Unit coverage exists for strength engine (`test/strength-engine.test.ts`); UI flows not traced. |
 
-## §7 Recovery · §8 Nutrition · §9 Sports performance · §10 Rehab · §11 Coach platform · §12 AI · §13 Integrations
+## §8 Nutrition (partial)
+| Capability | Status | Evidence / gap |
+|---|---|---|
+| Manual meal log, hydration, supplement add + adherence on the primary tab; persistence across reload | **Verified locally** | `e2e/nutrition.spec.ts` |
+| Food search, barcode, photo | Blocked by external dependency (food provider / vision keys) | |
+| Meal plans, shopping lists, micronutrients, EA/RED-S | Not yet traced | |
+
+## §7 Recovery · §9 Sports performance · §10 Rehab · §11 Coach platform · §12 AI · §13 Integrations
 Not yet traced end-to-end in a browser against the real backend. Code and unit tests exist for many engines (`readiness-engine`, `nutrition-engine`, `athletic-testing`, `rehab-protocols`, `form-engine`, `wada-prohibited`, `coach-*`, `team-brain`, `ai-metering`). Each row will be added here as it is walked, using the statuses above. Integration status lives in `INTEGRATION_STATUS.md`.

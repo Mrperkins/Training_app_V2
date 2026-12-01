@@ -863,6 +863,15 @@ export function NutritionScreen() {
           <Body size={13}>{D.kcalTarget ? `/ ${kcal(D.kcalTarget)} kcal` : "kcal today"}</Body>
         </div>
         {D.kcalTarget ? <div style={{ marginTop: 12 }}><Bar pct={(D.kcalConsumed / D.kcalTarget) * 100} /></div> : null}
+        {(D.nutritionShift || D.nutritionDayType) && (
+          <div data-testid="text-nutrition-shift" style={{ marginTop: 12 }}><Body size={12}>
+            {D.nutritionDayType && <span style={{ color: T.t1, fontWeight: 600 }}>{D.nutritionDayType}. </span>}
+            {D.nutritionShift && <>
+              <span style={{ color: T.t1, fontWeight: 600 }}>{D.nutritionShift.delta > 0 ? "+" : "−"}{kcal(Math.abs(D.nutritionShift.delta))} kcal today </span>
+              (from carbs) — {D.nutritionShift.note || "adjusted by today's plan."}
+            </>}
+          </Body></div>
+        )}
         {D.deficitPaused ? (
           <div data-testid="text-deficit-paused" style={{ marginTop: 12 }}><Body size={12}>
             <span style={{ color: T.t1, fontWeight: 600 }}>Deficit paused. </span>{D.deficitPaused.reason}

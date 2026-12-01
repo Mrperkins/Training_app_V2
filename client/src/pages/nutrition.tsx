@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { resolveNutritionTarget, type NutritionTargetsResponse } from "@shared/nutrition-target";
 import { todayKey, dateKey } from "@/lib/dates";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useRef, useEffect, useMemo } from "react";
@@ -3400,54 +3401,21 @@ export default function NutritionPage() {
   );
   // No personal targets yet → generic starter numbers, always labelled as such
   // (never shown as if they were this athlete's prescription).
-  const targetsAreEstimate = profile?.recommendedCalories == null
-    && !(targets?.mode === "recomp" && targets.recomp)
-    && !(targets?.mode === "postpartum_lactating" && targets.postpartum);
-  let targetCal = profile?.recommendedCalories ?? 2000;
-  let targetP   = profile?.recommendedProteinG ?? 165;
-  let targetC   = profile?.recommendedCarbsG ?? 250;
-  let targetF   = profile?.recommendedFatG ?? 75;
-  let dayTypeLabel: string | null = null;
-  if (targets?.mode === "recomp" && targets.recomp) {
-    const today = new Date(selectedDate + "T00:00:00").getDay();
-    const idx = (today + 6) % 7;
-    const dayPlan = targets.recomp.weekPlan[idx];
-    if (dayPlan) {
-      targetCal = dayPlan.calories;
-      targetP = dayPlan.proteinG;
-      targetC = dayPlan.carbsG;
-      targetF = dayPlan.fatG;
-      dayTypeLabel = dayPlan.isTrainingDay ? "Training day" : "Rest day";
-    }
-  } else if (targets?.mode === "postpartum_lactating" && targets.postpartum) {
-    targetCal = targets.postpartum.calories;
-    targetP = targets.postpartum.proteinG;
-    targetC = targets.postpartum.carbsG;
-    targetF = targets.postpartum.fatG;
-  }
-
-  // ── Macro auto-shift (closes the synthesis → nutrition loop) ─────────────
-  // The Daily Synthesis emits a kcal delta for today (e.g. +400 on low energy
-  // availability, or a cut on a deload/rest day). We apply it to the live
-  // target the athlete logs against: the delta flows into CARBS (which flex
-  // with training load), protein stays fixed (a floor), fat is unchanged. We
-  // never cut a lactating athlete's calories.
-  let macroShift: { delta: number; note: string } | null = null;
-  {
-    let rawDelta = synthesis?.nutrition?.kcalDelta ?? 0;
-    if (targets?.mode === "postpartum_lactating") rawDelta = Math.max(0, rawDelta);
-    if (rawDelta !== 0) {
-      const carbDeltaG = Math.round(rawDelta / 4); // 4 kcal per g carb
-      const newCarbs = Math.max(0, targetC + carbDeltaG);
-      const appliedCarbDeltaG = newCarbs - targetC;          // honour the 0 floor
-      const appliedKcal = appliedCarbDeltaG * 4;
-      targetC = newCarbs;
-      targetCal = Math.max(1200, targetCal + appliedKcal);
-      if (appliedKcal !== 0) {
-        macroShift = { delta: appliedKcal, note: synthesis?.nutrition?.note ?? "" };
-      }
-    }
-  }
+  // Same resolver as the primary Nutrition tab (shared/nutrition-target):
+  // postpartum → recomp day plan → fat-loss → standard, then today's
+  // Daily Synthesis delta. Starter numbers only when nothing is set, and
+  // they stay labelled as an estimate.
+  const resolvedTarget = resolveNutritionTarget(targets as NutritionTargetsResponse | null | undefined, {
+    date: new Date(selectedDate + "T00:00:00"),
+    synthesis,
+  });
+  const targetCal = resolvedTarget?.calories ?? profile?.recommendedCalories ?? 2000;
+  const targetP   = resolvedTarget?.proteinG ?? profile?.recommendedProteinG ?? 165;
+  const targetC   = resolvedTarget?.carbsG ?? profile?.recommendedCarbsG ?? 250;
+  const targetF   = resolvedTarget?.fatG ?? profile?.recommendedFatG ?? 75;
+  const dayTypeLabel: string | null = resolvedTarget?.dayTypeLabel ?? null;
+  const macroShift: { delta: number; note: string } | null = resolvedTarget?.shift ?? null;
+  const targetsAreEstimate = !resolvedTarget;
 
   // Group logs by meal for the new day-collapsed list. We always render
   // the four canonical slots — even empty ones — so the user has a visible

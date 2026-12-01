@@ -11,8 +11,8 @@ _Last updated: 2026-12-01 (session 1)_
 - **PR #30** `launch/wave-1-baseline` (founder/other agent, 2026-11-24) — release-waves doc + Postgres CI baseline incl. migration drift. Not touched; complementary to `e2e.yml`. Review together.
 
 ## Verified this session (local, isolated PG 16, production build)
-- `npx tsc --noEmit` exit 0 · `npm test` 217/217 · `npm run build` exit 0 · `npm run db:migrate` 15/15
-- `npm run test:e2e`: 7/7 — athlete journey, coach round trip, Scenarios A/B/C, quick workout, workout reliability (Chromium, 390px). Reliability spec repeated 6/6 after the race fix.
+- `npx tsc --noEmit` exit 0 · `npm test` 221/221 · `npm run build` exit 0 · `npm run db:migrate` 15/15
+- `npm run test:e2e`: 8/8 — athlete journey, coach round trip, Scenarios A/B/C, quick workout, workout reliability, nutrition (Chromium, 390px). Reliability spec repeated 6/6 after the race fix.
 - Fresh-DB seed: 12 programs / 242 exercises; `ensureCatalog()` re-adds a deleted program + exercise on an existing DB
 
 ## Defects found and fixed this session
@@ -24,6 +24,7 @@ _Last updated: 2026-12-01 (session 1)_
 6. Today headline told athletes a workout would unlock readiness (it doesn't).
 7. **P1** Reloading mid-workout showed logged sets as undone (two hydration races in `workout.tsx`); re-logging duplicated work.
 8. **P1** API rate limit ran before auth, so every athlete behind one IP (gym Wi-Fi, carrier NAT) shared one 600 req/min budget. Now per user after auth (`applyApiRateLimit`).
+10. Primary Nutrition tab and nutrition tools page computed **different targets** (tab ignored the synthesis kcal delta and recomp day plan; tools page ignored the fat-loss block). One resolver now: `shared/nutrition-target.ts`; the tab shows today's adjustment.
 9. Quick workouts only appeared in history if a program was active, and then were labelled as program day 1; unfinished logs could appear in "recent sessions".
 
 ## Open defects / observations (not yet fixed)
@@ -45,4 +46,4 @@ CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**WP3.7 Nutrition actuation** — E2E: log a meal, hydration and a supplement from the primary Nutrition tab; assert synthesis `nutrition.kcalDelta` is reflected in the target the tab shows. Then **WP3.4 Scenario D (low EA)** and **WP5.1 coach onboarding UI E2E**. Then WP1.2 responsive matrix (add WebKit + 320/768/1440 projects).
+**WP3.4 Scenario D (low EA)** — create an EA snapshot in the `low_clinical` band (via the energy-availability endpoints), assert synthesis +400 kcal reaches the Nutrition tab target, Low-EA set cap applies to the session, and fat-loss deficit pauses — no contradiction between training and nutrition. Then **WP5.1 coach onboarding UI E2E**. Then WP1.2 responsive matrix (add WebKit + 320/768/1440 projects).
