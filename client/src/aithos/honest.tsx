@@ -624,6 +624,33 @@ export function RecoveryScreen() {
   );
 }
 
+// Quick start row on the Train tab: a session right now (any time window,
+// any equipment), the space scanner, and the libraries.
+function TrainQuickStart({ go }) {
+  const { K, T } = useKit();
+  const tile = (title, sub, to, testId, primary = false) => (
+    <button onClick={() => go(to)} data-testid={testId} style={{
+      textAlign: "left", padding: "14px 14px", borderRadius: Math.min(K.radius, 14), cursor: "pointer",
+      background: primary ? T.t1 : "transparent", color: primary ? T.bg : T.t1,
+      border: primary ? "none" : `1px solid ${T.line}`, fontFamily: K.font.body, display: "flex", flexDirection: "column", gap: 4,
+    }}>
+      <span style={{ fontSize: 14, fontWeight: 600 }}>{title}</span>
+      <span style={{ fontSize: 11, opacity: 0.7, lineHeight: 1.35 }}>{sub}</span>
+    </button>
+  );
+  return (
+    <Panel pad={16} testId="card-train-quick-start">
+      <Label>Quick start</Label>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
+        {tile("Quick workout", "10–60 min, built for your kit", "/quick-workout", "button-quick-workout", true)}
+        {tile("Scan your space", "Photo your gym → fitted workout", "/quick-workout?scan=1", "button-scan-space")}
+        {tile("Programs", "Templates for gym, home & travel", "/programs", "button-browse-programs")}
+        {tile("Exercise library", "Every movement, how to do it", "/programs?tab=exercises", "button-exercise-library")}
+      </div>
+    </Panel>
+  );
+}
+
 export function TrainScreen() {
   const D = useAithosData();
   const { T, K } = useKit();
@@ -652,6 +679,7 @@ export function TrainScreen() {
       ) : (
         <NoProgram testId="empty-session" go={go} body={noProgramCopy(tenant, hasFeature("ai_programs"), "train")} />
       )}
+      <TrainQuickStart go={go} />
       {D.live.history && (
         <Panel>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 12 }}>

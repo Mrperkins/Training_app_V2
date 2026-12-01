@@ -7,6 +7,8 @@
  */
 
 import { brandName } from "@/lib/tenant";
+import { EquipmentScanner } from "@/components/equipment-scanner";
+import { EQUIPMENT_INFO, EQUIPMENT_TOKENS } from "@shared/equipment";
 import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -3341,21 +3343,14 @@ function AppearanceSection() {
 // Stores up to N named "kits" the athlete can flip between in the
 // in-session swap dialog. Persists via PATCH /api/profile (the existing
 // upsert endpoint accepts the new column verbatim through drizzle-zod).
-const EQUIPMENT_TOKEN_OPTIONS: { token: string; label: string }[] = [
-  { token: "barbell", label: "Barbell" },
-  { token: "rack", label: "Squat rack" },
-  { token: "dumbbells", label: "Dumbbells" },
-  { token: "kettlebell", label: "Kettlebell" },
-  { token: "cable_machine", label: "Cable machine" },
-  { token: "machine", label: "Plate-loaded machine" },
-  { token: "smith_machine", label: "Smith machine" },
-  { token: "bands", label: "Resistance bands" },
-  { token: "trx", label: "Suspension trainer" },
-];
+const EQUIPMENT_TOKEN_OPTIONS: { token: string; label: string }[] = EQUIPMENT_TOKENS
+  .filter(t => t !== "bodyweight")
+  .map(t => ({ token: t, label: EQUIPMENT_INFO[t].label }));
 
 function EquipmentEnvironmentsCard({ profile }: { profile: UserProfile | null }) {
   const { toast } = useToast();
   const environments = profile?.equipmentEnvironments ?? [];
+  const [scanning, setScanning] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
   const [draftEquipment, setDraftEquipment] = useState<string[]>([]);
@@ -3438,7 +3433,7 @@ function EquipmentEnvironmentsCard({ profile }: { profile: UserProfile | null })
               <div key={env.id} className="flex items-center justify-between gap-2 flex-wrap p-2.5" style={{ border: `1px solid ${C.seam}` }} data-testid={`row-environment-${env.id}`}>
                 <div className="min-w-0">
                   <p className="text-sm font-medium" data-testid={`text-environment-name-${env.id}`}>{env.name}</p>
-                  <p className="text-[10px] text-[var(--t4)]">{env.equipment.length} item{env.equipment.length === 1 ? "" : "s"} · {env.equipment.join(", ") || "—"}</p>
+                  <p className="text-[10px] text-[var(--t4)]">{env.equipment.length} item{env.equipment.length === 1 ? "" : "s"} · {env.equipment.map(t => (EQUIPMENT_INFO as Record<string, { label: string }>)[t]?.label ?? t).join(", ") || "—"}</p>
                 </div>
                 <div className="flex items-center gap-1">
                   <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => beginEdit(env)} data-testid={`button-edit-environment-${env.id}`}>Edit</Button>
@@ -3461,10 +3456,20 @@ function EquipmentEnvironmentsCard({ profile }: { profile: UserProfile | null })
         </div>
 
         {editingId === null && (
-          <Button size="sm" variant="outline" className="mt-3 h-8 text-xs gap-1" onClick={beginNew} data-testid="button-add-environment">
-            <Ic n="plus" sz={12} /> Add environment
-          </Button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={() => setScanning(true)} data-testid="button-scan-environment">
+              <Ic n="camera" sz={12} /> Scan a space
+            </Button>
+            <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={beginNew} data-testid="button-add-environment">
+              <Ic n="plus" sz={12} /> Add manually
+            </Button>
+          </div>
         )}
+        <EquipmentScanner
+          open={scanning}
+          onClose={() => setScanning(false)}
+          onComplete={(r) => { setScanning(false); toast({ title: `${r.name} saved` }); }}
+        />
       </div>
     </div>
   );

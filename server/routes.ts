@@ -56,6 +56,11 @@ import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from
 import * as formEngine from "@shared/form-engine";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
+  generateQuickWorkout, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
+  type QuickFocus, type QuickGoal, type QuickWorkoutInput,
+} from "@shared/quick-workout";
+import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
+import {
   ensemble1RM,
   rpeToLoad,
   tempoTutCalculator,
@@ -18726,11 +18731,23 @@ Return ONLY valid JSON with this exact structure:
     } catch (e: any) { res.status(500).json({ message: e.message }); }
   });
 
-  // ── Task #13: Micro-workout generator (Claude) ───────────────────────────
+  // ── Task #13: Micro-workout generator → Quick Workout ───────────────────
+  // Two modes:
+  //   • "instant" (default for the Quick Workout screen) — deterministic,
+  //     catalog-driven generator in shared/quick-workout.ts. No AI, no
+  //     credits, works offline in the preview.
+  //   • "ai" — the Head Coach builds it with full team context. Falls back
+  //     to the instant generator (not a 3-exercise stub) when AI is slow.
+  // Legacy clients still send {durationMinutes: 10|15|20, intent,
+  // equipment: ["bodyweight"|"dumbbells"|…]} and keep working.
   const microGenSchema = z.object({
-    durationMinutes: z.union([z.literal(10), z.literal(15), z.literal(20)]),
-    intent: z.enum(["mobility", "strength", "cardio"]),
-    equipment: z.array(z.enum(["bodyweight", "dumbbells", "bands", "kettlebell", "bench"])).min(1),
+    durationMinutes: z.number().int().min(5).max(90),
+    intent: z.enum(["mobility", "strength", "cardio", "hypertrophy", "general", "fatLoss"]).default("strength"),
+    focus: z.enum(QUICK_FOCUSES).optional(),
+    goal: z.enum(QUICK_GOALS).optional(),
+    equipment: z.array(z.string().max(40)).max(40).default([]),
+    mode: z.enum(["instant", "ai"]).default("ai"),
+    seed: z.number().int().optional(),
   });
 
   const microPlanSchema = z.object({
@@ -18742,13 +18759,47 @@ Return ONLY valid JSON with this exact structure:
       reps: z.string(),
       restSeconds: z.number().int().min(0).max(300),
       notes: z.string().optional().default(""),
-    })).min(2).max(8),
+    })).min(2).max(10),
   });
 
   app.post("/api/workouts/micro-session", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
       const input = microGenSchema.parse(req.body);
+      // Old equipment ids ("bodyweight", "dumbbells", "bands", "kettlebell",
+      // "bench") are already canonical tokens; anything unknown is dropped.
+      const equipmentTokens = Array.from(new Set(input.equipment
+        .map(t => t.toLowerCase().trim().replace(/[^a-z0-9]+/g, "_"))
+        .filter(isEquipmentToken)));
+      const focus: QuickFocus = input.focus
+        ?? (input.intent === "mobility" ? "mobility" : input.intent === "cardio" ? "conditioning" : "full");
+      const goal: QuickGoal = input.goal
+        ?? (input.intent === "hypertrophy" ? "hypertrophy" : input.intent === "cardio" || input.intent === "fatLoss" ? "fatLoss" : input.intent === "general" || input.intent === "mobility" ? "general" : "strength");
+      const instantProfile = await storage.getUserProfile(userId).catch(() => undefined);
+      const tier = instantProfile?.experienceTier;
+      const instantInput: QuickWorkoutInput = {
+        minutes: input.durationMinutes,
+        focus,
+        goal,
+        equipment: equipmentTokens,
+        experience: tier === "novice" ? "beginner" : tier === "intermediate" || tier === "advanced" ? tier : null,
+        injuries: (instantProfile?.injuries ?? []).filter(i => i !== "None"),
+        seed: input.seed ?? Date.now(),
+      };
+
+      if (input.mode === "instant") {
+        const plan = generateQuickWorkout(instantInput);
+        let created: MicroSession | null = null;
+        try {
+          created = await storage.createMicroSession({
+            userId, durationMinutes: input.durationMinutes, intent: goal, focus,
+            equipment: equipmentTokens.length ? equipmentTokens : ["bodyweight"], plan,
+          });
+        } catch (persistErr) {
+          console.error("[micro-session] failed to persist instant session:", persistErr instanceof Error ? persistErr.message : persistErr);
+        }
+        return res.json({ session: created, plan });
+      }
 
       // Pull user pathway + recent fatigue (sleep/mood from latest 3 check-ins)
       // + cycle phase + coaching memory. This is *context enrichment only* — a
@@ -18794,8 +18845,8 @@ Return ONLY valid JSON with this exact structure:
         console.warn("[micro-session] context enrichment failed, using defaults:", ctxErr instanceof Error ? ctxErr.message : ctxErr);
       }
 
-      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are the Head Coach on the athlete's Aithōs team building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-6 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested intent: mobility = flow/stretch/control, strength = compound resistance, cardio = HR-elevating intervals.`;
-      const usr = `Build a ${input.durationMinutes}-minute ${input.intent} micro-session.\nEquipment available: ${input.equipment.join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
+      const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are the Head Coach on the athlete's Aithōs team building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-8 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested focus and goal: mobility = flow/stretch/control, strength = heavy compound resistance, muscle = 8-15 rep hypertrophy work, fat loss / conditioning = HR-elevating circuits and intervals.`;
+      const usr = `Build a ${input.durationMinutes}-minute ${FOCUS_LABELS[focus].toLowerCase()} session for ${GOAL_LABELS[goal].toLowerCase()}.\nEquipment available: ${(equipmentTokens.length ? equipmentTokens : ["bodyweight"]).join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;
       try {
@@ -18815,36 +18866,9 @@ Return ONLY valid JSON with this exact structure:
         parsedPlan = microPlanSchema.parse(JSON.parse(json));
       } catch (err) {
         console.error("micro generation failed, using fallback:", err);
-        const fallbacks: Record<string, z.infer<typeof microPlanSchema>> = {
-          mobility: {
-            name: `${input.durationMinutes}-min mobility flow`,
-            summary: "Open up hips, t-spine, and shoulders. Slow, controlled, deep breaths.",
-            exercises: [
-              { name: "World's greatest stretch", sets: 2, reps: "5/side", restSeconds: 15, notes: "Pause at end range" },
-              { name: "Cat-cow", sets: 2, reps: "10", restSeconds: 15, notes: "Sync breath" },
-              { name: "90/90 hip switches", sets: 2, reps: "8/side", restSeconds: 20, notes: "Stay tall" },
-            ],
-          },
-          strength: {
-            name: `${input.durationMinutes}-min strength burst`,
-            summary: "Hard sets. Quality over quantity. Brace, breathe, repeat.",
-            exercises: [
-              { name: "Goblet squat", sets: 3, reps: "8-10", restSeconds: 45, notes: "Drive through heels" },
-              { name: "Push-up", sets: 3, reps: "AMRAP-2", restSeconds: 45, notes: "Tight body" },
-              { name: "Romanian deadlift", sets: 3, reps: "8-10", restSeconds: 45, notes: "Hinge, not squat" },
-            ],
-          },
-          cardio: {
-            name: `${input.durationMinutes}-min cardio circuit`,
-            summary: "HR up, no breaks. Move efficiently, control breathing.",
-            exercises: [
-              { name: "Jumping jacks", sets: 4, reps: "40s", restSeconds: 20, notes: "Light feet" },
-              { name: "Mountain climbers", sets: 4, reps: "30s", restSeconds: 20, notes: "Plank tight" },
-              { name: "Burpees", sets: 4, reps: "8-10", restSeconds: 30, notes: "Full extension" },
-            ],
-          },
-        };
-        parsedPlan = fallbacks[input.intent];
+        // Fall back to the catalog generator — same equipment, goal and
+        // time budget — instead of a fixed three-exercise stub.
+        parsedPlan = generateQuickWorkout(instantInput);
       }
 
       // Persist the session so completion can be logged. If the insert fails
@@ -18855,20 +18879,91 @@ Return ONLY valid JSON with this exact structure:
         created = await storage.createMicroSession({
           userId,
           durationMinutes: input.durationMinutes,
-          intent: input.intent,
-          focus: null,
-          equipment: input.equipment,
+          intent: goal,
+          focus,
+          equipment: equipmentTokens.length ? equipmentTokens : ["bodyweight"],
           plan: parsedPlan,
         });
       } catch (persistErr) {
         console.error("[micro-session] failed to persist session:", persistErr instanceof Error ? persistErr.message : persistErr);
       }
-      res.json({ session: created, plan: parsedPlan });
+      res.json({ session: created, plan: { source: "ai", ...parsedPlan } });
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid input", errors: e.errors });
       const msg = e instanceof Error ? e.message : "Generation failed";
       console.error("[micro-session] generation failed:", msg);
       res.status(500).json({ message: msg });
+    }
+  });
+
+  // ── Space scanner ────────────────────────────────────────────────────
+  // Athlete photographs their gym / garage / hotel room (1-4 photos); Claude
+  // vision returns the equipment it can see as canonical tokens. Nothing is
+  // saved here — the client shows a checklist to confirm/edit, then saves
+  // it as an equipment environment and/or uses it for a quick workout.
+  const scanSchema = z.object({
+    images: z.array(z.object({
+      data: z.string().min(100).max(8_000_000), // base64, no data: prefix
+      mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]).default("image/jpeg"),
+    })).min(1).max(4),
+  });
+  const scanResultSchema = z.object({
+    space: z.enum(["commercial_gym", "home_gym", "garage", "hotel", "living_room", "outdoor", "other"]).catch("other"),
+    summary: z.string().max(400).catch(""),
+    items: z.array(z.object({
+      token: z.string(),
+      confidence: z.number().min(0).max(1).catch(0.6),
+      detail: z.string().max(120).optional().catch(undefined),
+    })).max(40).catch([]),
+  });
+
+  app.post("/api/equipment/scan", isAuthenticated, async (req, res) => {
+    try {
+      const input = scanSchema.parse(req.body);
+      const vocab = EQUIPMENT_TOKENS.map(t => `${t} (${EQUIPMENT_INFO[t].label})`).join(", ");
+      const sys = `You identify fitness equipment in photos of a training space so a coaching app can program workouts with only what is available.
+Reply with STRICT JSON only, no prose or code fences:
+{"space": "commercial_gym"|"home_gym"|"garage"|"hotel"|"living_room"|"outdoor"|"other", "summary": string, "items": [{"token": string, "confidence": number, "detail": string}]}
+Rules:
+- "token" MUST be one of: ${vocab}.
+- Only include equipment you can actually see (or that is unambiguously implied, e.g. plates loaded on a bar imply "barbell"). Never guess hidden items.
+- "confidence" is 0-1. Use < 0.5 when partially visible or uncertain.
+- "detail" is a short note like "adjustable dumbbells up to ~50 lb" or "power rack with pull-up bar" — include weights/ranges when visible.
+- A power rack with a chin-up bar counts as both "rack" and "pullup_bar". A cable crossover / functional trainer is "cable_machine". Selectorized or plate-loaded machines are "machine" (leg press is "leg_press").
+- Open floor space suitable for bodyweight work counts as "mat".
+- "summary" is one friendly sentence describing the space for the athlete.`;
+      const content: any[] = input.images.map(img => ({
+        type: "image",
+        source: { type: "base64", media_type: img.mediaType, data: img.data },
+      }));
+      content.push({ type: "text", text: `Identify all training equipment visible across these ${input.images.length} photo(s) of the same space.` });
+      const msg = await anthropic.messages.create({
+        model: "claude-sonnet-4-6",
+        max_tokens: 900,
+        system: sys,
+        messages: [{ role: "user", content }],
+      }, { timeout: 45000 });
+      const text = extractAnthropicText(msg);
+      const start = text.indexOf("{");
+      const end = text.lastIndexOf("}");
+      const parsed = scanResultSchema.parse(JSON.parse(start >= 0 && end > start ? text.slice(start, end + 1) : text));
+      // Keep only known tokens; merge duplicates keeping the highest confidence.
+      const byToken = new Map<string, { token: string; label: string; confidence: number; detail?: string }>();
+      for (const it of parsed.items) {
+        const tok = it.token.toLowerCase().trim();
+        if (!isEquipmentToken(tok) || tok === "bodyweight") continue;
+        const prev = byToken.get(tok);
+        if (!prev || it.confidence > prev.confidence) {
+          byToken.set(tok, { token: tok, label: EQUIPMENT_INFO[tok].label, confidence: it.confidence, detail: it.detail });
+        }
+      }
+      const items = Array.from(byToken.values()).sort((a, b) => b.confidence - a.confidence);
+      res.json({ space: parsed.space, summary: parsed.summary, items });
+    } catch (e: unknown) {
+      if (e instanceof z.ZodError) return res.status(400).json({ message: "Send 1-4 JPEG, PNG or WebP photos." });
+      const msg = e instanceof Error ? e.message : "Scan failed";
+      console.error("[equipment-scan] failed:", msg);
+      res.status(502).json({ message: "We couldn't read those photos. Try again with better light, or tick your equipment manually." });
     }
   });
 
@@ -18888,8 +18983,22 @@ Return ONLY valid JSON with this exact structure:
       const schema = z.object({
         durationSeconds: z.number().int().min(0),
         notes: z.string().max(500).optional(),
+        // What was actually done. set_logs needs a program_exercise row, so
+        // quick-workout sets are kept as a readable summary on the log.
+        performed: z.array(z.object({
+          name: z.string().max(80),
+          sets: z.array(z.object({
+            weight: z.number().min(0).max(2000).nullable().optional(),
+            reps: z.string().max(20).nullable().optional(),
+            rpe: z.number().min(0).max(10).nullable().optional(),
+          })).max(12),
+        })).max(12).optional(),
+        weightUnit: z.enum(["lb", "kg"]).optional(),
       });
       const input = schema.parse(req.body);
+      const performedLines = (input.performed ?? [])
+        .filter(p => p.sets.length > 0)
+        .map(p => `${p.name}: ${p.sets.map(st => `${st.weight ? `${st.weight}${input.weightUnit ?? "lb"}×` : ""}${st.reps || "✓"}${st.rpe ? ` @${st.rpe}` : ""}`).join(", ")}`);
       const session = await storage.getMicroSession(id, userId);
       if (!session) return res.status(404).json({ message: "Not found" });
       if (session.workoutLogId) return res.json({ session, idempotent: true });
@@ -18913,7 +19022,7 @@ Return ONLY valid JSON with this exact structure:
         userProgramId,
         programWorkoutId,
         duration: Math.round(input.durationSeconds / 60),
-        notes: input.notes ?? `Micro: ${planName ?? session.intent}`,
+        notes: [input.notes ?? `Quick workout: ${planName ?? session.intent}`, ...performedLines].join("\n").slice(0, 4000),
         sessionType: "micro",
       });
       const workoutLogId = log.id;

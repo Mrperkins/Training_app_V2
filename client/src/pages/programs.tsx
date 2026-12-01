@@ -16,6 +16,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
 import type { Program, UserProgram, UserProfile, WorkoutLog } from "@shared/schema";
 import { PATHWAYS, type PathwayKey, pathwayMatchesText, pathwayInk } from "@shared/pathways";
+import { programMetaFor, type ProgramMeta } from "@shared/catalog/programs";
+import { tokensFromLabels, hasEquipment } from "@shared/equipment";
 
 // ─── Pathway compatibility (server-side screen) ─────────────────────────
 // One row per program for the caller's active pathway. `conflicts` lists
@@ -79,7 +81,7 @@ const PROGRAM_GOAL: Record<string, string> = {
 const PROGRAM_SUBTITLE: Record<string, string> = {
   powerbuilding: "Strength meets size",
   fundamentals_fullbody: "Train every muscle, every session",
-  fundamentals_upper_lower: "Classic push-pull-legs balance",
+  fundamentals_upper_lower: "Upper / lower, four days a week",
   fundamentals_bodypart: "Maximum volume per muscle",
 };
 const PROGRAM_ACCENT: Record<string, string> = {
@@ -439,6 +441,55 @@ function CoachAssignments() {
 }
 
 // ─── Side-tile (AI Builder / Rehab Intake) ─────────────────────────────
+const META_ACCENT: Record<ProgramMeta["accent"], string> = {
+  volt: D.volt, emerald: D.green, sapphire: D.blue, amber: D.orange, orchid: D.purple, crimson: D.red,
+};
+
+// Typographic hero for templates without photography: accent wash, a
+// big sessions-per-week numeral.
+function ProgramArt({ program, accent }: { program: Program; accent: string }) {
+  return (
+    <div
+      aria-hidden
+      style={{
+        position: "absolute",
+        inset: 0,
+        background: `radial-gradient(120% 120% at 100% 0%, ${tint(accent, 34)} 0%, transparent 55%), radial-gradient(90% 80% at 0% 100%, ${tint(accent, 14)} 0%, transparent 60%), ${D.card2}`,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundImage: `repeating-linear-gradient(135deg, ${tint(accent, 8)} 0 1px, transparent 1px 14px)`,
+          opacity: 0.7,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          right: 18,
+          top: "50%",
+          transform: "translateY(-58%)",
+          fontFamily: "var(--font-display)",
+          fontSize: 88,
+          fontWeight: 800,
+          lineHeight: 0.8,
+          color: tint(accent, 45),
+          letterSpacing: "-0.04em",
+          textAlign: "right",
+        }}
+      >
+        {program.daysPerWeek}
+        <div style={{ fontSize: 11, letterSpacing: 2.4, fontWeight: 700, color: tint(accent, 75), marginTop: 6, textTransform: "uppercase" }}>
+          days / wk
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SideTile({
   accent,
   icon,
@@ -548,7 +599,9 @@ type LibraryTab = "programs" | "exercises";
 
 function readTabFromUrl(): LibraryTab {
   if (typeof window === "undefined") return "programs";
-  const q = new URLSearchParams(window.location.search).get("tab");
+  // Hash-routed builds (the static preview) carry the query inside the hash.
+  const hashQuery = window.location.hash.includes("?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "";
+  const q = new URLSearchParams(window.location.search).get("tab") ?? new URLSearchParams(hashQuery).get("tab");
   return q === "exercises" ? "exercises" : "programs";
 }
 
@@ -671,6 +724,14 @@ function ProgramsTabContent() {
   // because tapping the badge should reveal *why* without leaving the
   // library.
   const [expandedConflicts, setExpandedConflicts] = useState<Record<number, boolean>>({});
+  // Library filter: where the program can be run, or "fits" = everything
+  // it needs is in the athlete's profile equipment.
+  const [settingFilter, setSettingFilter] = useState<"all" | "fits" | "Gym" | "Home" | "Anywhere">("all");
+  const myKit = useMemo(() => new Set<string>(tokensFromLabels(userProfile?.equipment)), [userProfile?.equipment]);
+  const fitsKit = (p: Program) => {
+    const meta = programMetaFor(p.type);
+    return meta ? hasEquipment(myKit, meta.needs) : false;
+  };
 
   const { data: activeLogs } = useQuery<WorkoutLog[]>({
     queryKey: ["/api/user-programs", activeProgram?.id, "workout-logs"],
@@ -1290,6 +1351,24 @@ function ProgramsTabContent() {
               }}
             >
               <SideTile
+                accent={D.green}
+                icon="bolt"
+                label="TRAIN NOW · 10–60 MIN"
+                title="Quick Workout"
+                subtitle="Your time + your kit → session in seconds"
+                onClick={() => setLocation("/quick-workout")}
+                testId="card-quick-workout"
+              />
+              <SideTile
+                accent={D.blue}
+                icon="camera"
+                label="SPACE SCANNER"
+                title="Scan Your Space"
+                subtitle="Photo your gym or room → workouts that fit it"
+                onClick={() => setLocation("/quick-workout?scan=1")}
+                testId="card-scan-space"
+              />
+              <SideTile
                 accent={D.volt}
                 icon="cpu"
                 label={`${brandName()} AI · CUSTOM`}
@@ -1392,7 +1471,7 @@ function ProgramsTabContent() {
                 }}
                 data-testid="text-templates-count"
               >
-                {programs?.length ?? 0} programs
+                {programs?.length ?? 0} {programs?.length === 1 ? "program" : "programs"}
               </div>
             </div>
 
@@ -1451,6 +1530,42 @@ function ProgramsTabContent() {
               </div>
             )}
 
+            <div
+              data-testid="row-program-filters"
+              style={{ display: "flex", gap: 6, overflowX: "auto", margin: "0 0 12px", paddingBottom: 2 }}
+            >
+              {([
+                ["all", "All"],
+                ["fits", "Fits my equipment"],
+                ["Gym", "Gym"],
+                ["Home", "Home"],
+                ["Anywhere", "Anywhere"],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSettingFilter(id)}
+                  aria-pressed={settingFilter === id}
+                  data-testid={`filter-programs-${id.toLowerCase()}`}
+                  style={{
+                    flexShrink: 0,
+                    padding: "7px 12px",
+                    borderRadius: 999,
+                    border: `1px solid ${settingFilter === id ? D.volt : D.border2}`,
+                    background: settingFilter === id ? tint(D.volt, 14) : "transparent",
+                    color: settingFilter === id ? D.white : D.soft,
+                    fontSize: 12,
+                    fontWeight: settingFilter === id ? 700 : 500,
+                    fontFamily: D.sans,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {(() => {
                 // Sort: programs whose type has affinity for the user's
@@ -1465,6 +1580,11 @@ function ProgramsTabContent() {
                     return am - bm;
                   });
                 }
+                if (settingFilter === "fits") list = list.filter(fitsKit);
+                else if (settingFilter !== "all") {
+                  list = list.filter(p => (programMetaFor(p.type)?.setting ?? "Gym") === settingFilter
+                    || (settingFilter === "Home" && programMetaFor(p.type)?.setting === "Anywhere"));
+                }
                 if (pathwaySafeOnly && pathwayCompat) {
                   list = list.filter(p => {
                     const summary = pathwayCompat.programs[String(p.id)];
@@ -1478,10 +1598,14 @@ function ProgramsTabContent() {
               })().map((program) => {
                 const isActive = activeProgram?.programId === program.id;
                 const heroImage = PROGRAM_IMAGES[program.type];
-                const goal = PROGRAM_GOAL[program.type] || "TRAIN HARD";
+                const meta = programMetaFor(program.type);
+                const goal = PROGRAM_GOAL[program.type] || meta?.goal || "TRAIN HARD";
                 const subtitle =
-                  PROGRAM_SUBTITLE[program.type] || program.description || "";
-                const accent = isActive ? D.volt : PROGRAM_ACCENT[program.type] || D.volt;
+                  PROGRAM_SUBTITLE[program.type] || meta?.subtitle || program.description || "";
+                const accent = isActive
+                  ? D.volt
+                  : PROGRAM_ACCENT[program.type] || (meta ? META_ACCENT[meta.accent] : D.volt);
+                const fits = fitsKit(program);
                 // Pathway awareness:
                 //  - matchesPathway → program type has affinity for the user's pathway
                 //  - compatSummary → real per-exercise screen for this program (only
@@ -1532,18 +1656,7 @@ function ProgramsTabContent() {
                           }}
                         />
                       ) : (
-                        <div
-                          style={{
-                            position: "absolute",
-                            inset: 0,
-                            background: D.card2,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                        >
-                          <Ic n="trophy" sz={48} col={D.muted} />
-                        </div>
+                        <ProgramArt program={program} accent={accent} />
                       )}
                       <div
                         style={{
@@ -1757,6 +1870,15 @@ function ProgramsTabContent() {
                             {program.daysPerWeek}× / week
                           </span>
                         </div>
+                        {meta && (
+                          <span
+                            data-testid={`text-program-setting-${program.id}`}
+                            style={{ color: fits ? D.green : D.soft, display: "inline-flex", alignItems: "center", gap: 4 }}
+                          >
+                            {fits && <Ic n="check" sz={11} col={D.green} />}
+                            {fits ? "Fits your kit" : meta.setting}
+                          </span>
+                        )}
                       </div>
                       <span
                         style={{
