@@ -4,6 +4,8 @@ Newest first. "Founder?" = needs founder approval before it is treated as settle
 
 | Date | Decision | Rationale | Founder? |
 |---|---|---|---|
+| 2026-12-01 | General API rate limit keyed per signed-in user, mounted after auth; E2E server raises the sign-up throttle via env only. | Limiter ran before auth → all users behind one IP shared 600/min. | No |
+| 2026-12-01 | Quick-workout logs keep the active program for adherence but no longer pin to program day 1; dashboard history covers all completed sessions. | Quick workouts were mislabelled as "Full Body A" and invisible without a program. | No |
 | 2026-12-01 | Daily check-in (sleep h, stress, soreness, mood, energy) feeds readiness via `shared/subjective-wellness.ts`; worse of HRV-readiness and check-in wins. | Athletes without a wearable got no adjustment at all; the Today card asked them to check in but the check-in changed nothing (Scenario A). Point model is simple and explainable, not a clinical score. | No (reversible). Thresholds should get coach/clinical review. |
 | 2026-12-01 | Synthesis "reduce"/"deload" cut session volume from the **session total** (`trimSessionVolume`), not per exercise. | Per-exercise `round(3 × 0.85) = 3` made "reduce" a no-op on 3-set prescriptions; readiness-driven deload had no enforcement. | No |
 | 2026-12-01 | Daily Synthesis is regenerated after check-in, manual sleep log, pain report and user pathway change. | The workout and coach view read the persisted row; stale rows meant signals never reached the session. | No |

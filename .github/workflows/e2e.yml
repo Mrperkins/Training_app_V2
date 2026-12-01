@@ -35,7 +35,7 @@ jobs:
       - run: npm run build
       - name: Start server (production build, isolated DB, no third-party keys)
         run: |
-          NODE_ENV=production PORT=5055 SESSION_SECRET="e2e-${{ github.run_id }}" node dist/index.cjs > server.log 2>&1 &
+          RATE_LIMIT_AUTH_PER_15MIN=500 NODE_ENV=production PORT=5055 SESSION_SECRET="e2e-${{ github.run_id }}" node dist/index.cjs > server.log 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:5055/readyz && exit 0; sleep 2; done
           cat server.log; exit 1
       - run: npx playwright install --with-deps chromium

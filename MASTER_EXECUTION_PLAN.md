@@ -17,8 +17,8 @@ QA, security, accessibility and reliability run in every wave; they are not defe
 ## Wave 2 — Athlete core and reliability
 - ☑ **WP2.1 Equipment-aware onboarding recommendation** (2026-12-01)
 - ☑ **WP2.2 Onboarding resilience** — resume at bridge, per-account draft, name prefill (2026-12-01)
-- ☐ **WP2.3 Workout reliability** — duplicate-set prevention, refresh/resume mid-session, offline queue flush, timer consistency. *Accept:* E2E: log sets → reload → resume with sets intact; double-tap logs once.
-- ☐ **WP2.4 Quick Workout on real backend** — E2E instant generate → run → complete → history + log notes.
+- ☑ **WP2.3 Workout reliability** (2026-12-01: reload resume + double-tap; offline queue + timer still open) — duplicate-set prevention, refresh/resume mid-session, offline queue flush, timer consistency. *Accept:* E2E: log sets → reload → resume with sets intact; double-tap logs once.
+- ☑ **WP2.4 Quick Workout on real backend** (2026-12-01) — E2E instant generate → run → complete → history + log notes.
 - ☐ **WP2.5 Progress truthfulness** — e1RM/PR/volume charts from real sets; honest empty states. *Accept:* E2E after two sessions shows correct e1RM.
 
 ## Wave 3 — Cross-domain completion
@@ -41,6 +41,7 @@ QA, security, accessibility and reliability run in every wave; they are not defe
 - ☐ **WP5.3 Billing in Stripe test mode** (no live charges).
 
 ## Wave 6 — Production hardening
+- ◐ **WP6.0 Rate limit per user** ☑ (2026-12-01)
 - ☐ **WP6.1 IDOR sweep** — table-driven ownership tests over every `:id` route.
 - ☐ **WP6.2 Performance budget** — code-split the >500 kB chunk; Lighthouse CI on preview + local prod build.
 - ☐ **WP6.3 Staging** — needs founder infra decision (GCP billing). Blocked.

@@ -34,7 +34,8 @@ Last full update: 2026-12-01.
 | Curated programs (12 templates, 235+ exercises) | **Verified locally** (seed + `ensureCatalog` on fresh and existing DB) | `test/quick-workout.test.ts`; boot logs 2026-12-01 |
 | AI-generated programs `/ai-program` | Blocked by external dependency (Anthropic key) for live run | Code exists; needs key in staging. |
 | Workout execution, set logging, persistence | **Verified locally** (sets persisted per log) | athlete-journey spec |
-| Quick Workout (instant) | Verified locally in preview; real-backend E2E pending | `test/quick-workout.test.ts` |
+| Quick Workout (instant) | **Verified locally** | `e2e/quick-workout.spec.ts` (generate → run → finish → labelled history + sets in notes); `test/quick-workout.test.ts` |
+| Workout resume after reload; double-tap protection | **Verified locally** | `e2e/workout-reliability.spec.ts` |
 | Equipment-aware swaps, space scanner | Implemented but unverified (scanner needs vision key) | |
 | Warm-up/cool-down, rest timer, resume, APRE, RPE, VBT, PRs/e1RM, volume, form/video, voice cues | Implemented but unverified | Unit coverage exists for strength engine (`test/strength-engine.test.ts`); UI flows not traced. |
 

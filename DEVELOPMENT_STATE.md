@@ -7,12 +7,12 @@ _Last updated: 2026-12-01 (session 1)_
 ## Repository
 - `main`: `20fd8ef` (Pages preview, #31)
 - **PR #32** `feat/quick-workout-space-scanner-catalog` → `main` — Quick Workout, space scanner, 235-exercise catalog, 12 templates, working preview. Open, awaiting review/CI.
-- **PR (this session)** `feat/full-vision-wave-0-1` → stacked on PR #32's branch — E2E harness, actuation fixes, execution docs. Merge #32 first, then retarget this to `main`.
+- **PR #33** `feat/full-vision-wave-0-1` → stacked on PR #32's branch — E2E harness, actuation fixes, execution docs. Merge #32 first, then retarget this to `main`.
 - **PR #30** `launch/wave-1-baseline` (founder/other agent, 2026-11-24) — release-waves doc + Postgres CI baseline incl. migration drift. Not touched; complementary to `e2e.yml`. Review together.
 
 ## Verified this session (local, isolated PG 16, production build)
-- `npx tsc --noEmit` exit 0 · `npm test` 216/216 · `npm run build` exit 0 · `npm run db:migrate` 15/15
-- `npm run test:e2e`: 5/5 — athlete journey, coach round trip, Scenarios A, B, C (Chromium, 390px)
+- `npx tsc --noEmit` exit 0 · `npm test` 217/217 · `npm run build` exit 0 · `npm run db:migrate` 15/15
+- `npm run test:e2e`: 7/7 — athlete journey, coach round trip, Scenarios A/B/C, quick workout, workout reliability (Chromium, 390px). Reliability spec repeated 6/6 after the race fix.
 - Fresh-DB seed: 12 programs / 242 exercises; `ensureCatalog()` re-adds a deleted program + exercise on an existing DB
 
 ## Defects found and fixed this session
@@ -22,6 +22,9 @@ _Last updated: 2026-12-01 (session 1)_
 4. Dumbbell-only athletes were recommended a barbell/cable program.
 5. Onboarding draft shared across accounts on one device; reload at "core complete" restarted onboarding; first name asked twice.
 6. Today headline told athletes a workout would unlock readiness (it doesn't).
+7. **P1** Reloading mid-workout showed logged sets as undone (two hydration races in `workout.tsx`); re-logging duplicated work.
+8. **P1** API rate limit ran before auth, so every athlete behind one IP (gym Wi-Fi, carrier NAT) shared one 600 req/min budget. Now per user after auth (`applyApiRateLimit`).
+9. Quick workouts only appeared in history if a program was active, and then were labelled as program day 1; unfinished logs could appear in "recent sessions".
 
 ## Open defects / observations (not yet fixed)
 - **P2** "Get Stronger"/"Athletic Performance" goals map to the hypertrophy pathway; coach sees "gain muscle". Founder decision (DECISION_LOG).
@@ -42,4 +45,4 @@ CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**WP2.3 Workout reliability E2E** — log 2 sets → reload `/workout` → assert resume with the same sets, no duplicates on double-tap, finish → history once. Then **WP3.7 nutrition actuation** (synthesis kcal delta → Nutrition tab target; log meal/hydration from the primary tab) and **WP3.4 Scenario D (low EA)**.
+**WP3.7 Nutrition actuation** — E2E: log a meal, hydration and a supplement from the primary Nutrition tab; assert synthesis `nutrition.kcalDelta` is reflected in the target the tab shows. Then **WP3.4 Scenario D (low EA)** and **WP5.1 coach onboarding UI E2E**. Then WP1.2 responsive matrix (add WebKit + 320/768/1440 projects).

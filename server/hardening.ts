@@ -62,14 +62,26 @@ export function applyHardening(app: Express) {
     handler: json429("Too many attempts. Please wait a few minutes and try again."),
   });
   app.use(["/api/auth/login", "/api/auth/register", "/api/auth/magic-link", "/api/auth/forgot-password"], authLimiter);
+}
 
-  // Everything else under /api: generous ceiling that only catches abuse.
+/**
+ * Everything else under /api: a generous ceiling that only catches abuse,
+ * keyed per signed-in user. Mount AFTER setupAuth — it used to run before
+ * auth, so `req.user` was never set and every athlete behind one IP (gym
+ * Wi-Fi, carrier NAT) shared a single 600 req/min budget.
+ */
+export function applyApiRateLimit(app: Express) {
+  const json429 = (message: string) => (_req: Request, res: Response) =>
+    res.status(429).json({ message });
   const apiLimiter = rateLimit({
     windowMs: 60_000,
     limit: num(process.env.RATE_LIMIT_API_PER_MIN, 600),
     standardHeaders: "draft-7",
     legacyHeaders: false,
-    keyGenerator: (req) => userIdOf(req) ?? ipKeyGenerator(req.ip ?? ""),
+    keyGenerator: (req) => {
+      const uid = userIdOf(req);
+      return uid ? `u:${uid}` : `ip:${ipKeyGenerator(req.ip ?? "")}`;
+    },
     skip: (req) => req.path === "/stripe/webhook" || req.originalUrl.startsWith("/api/stripe/webhook"),
     handler: json429("You're going a little fast. Please slow down and retry in a moment."),
   });

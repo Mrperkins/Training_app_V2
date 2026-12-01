@@ -31,7 +31,7 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
   const block = message.content.find(b => b.type === "text");
   return block?.text ?? "";
 }
-import { applyAiQuota } from "./hardening";
+import { applyAiQuota, applyApiRateLimit } from "./hardening";
 import { applyAiMeter, tryConsume } from "./ai-meter";
 import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
@@ -322,6 +322,7 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
   await setupAuth(app);
+  applyApiRateLimit(app);
   applyAiQuota(app);
   applyAiMeter(app);
   app.use("/api", rememberTimeZone);
@@ -7060,44 +7061,52 @@ export async function registerRoutes(
     // week strip can derive real training cadence, not the 5-item recent slice.
     const weekdayCountsAllTime = [0, 0, 0, 0, 0, 0, 0];
     const completedThisWeek: number[] = [];
-    if (activeProgram) {
-      const logs = await storage.getWorkoutLogs(activeProgram.id);
-      totalWorkouts = logs.length;
-      program = await storage.getProgram(activeProgram.programId);
-
+    // History and the week strip cover everything the athlete trained —
+    // program sessions, coach sessions and quick workouts — not just the
+    // active program, and never unfinished logs (NULL completedAt sorts
+    // first under DESC, so the old slice could surface an in-progress log).
+    const completedLogs = (await storage.getAllWorkoutLogs(userId))
+      .filter(l => l.completedAt)
+      .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
+    {
       const sunday = new Date();
       sunday.setHours(0, 0, 0, 0);
       sunday.setDate(sunday.getDate() - sunday.getDay());
       const sundayMs = sunday.getTime();
       const weekEndMs = sundayMs + 7 * 24 * 3600 * 1000;
       const seenThisWeek = new Set<number>();
-      for (const l of logs) {
-        if (!l.completedAt) continue;
-        const d = new Date(l.completedAt);
+      for (const l of completedLogs) {
+        const d = new Date(l.completedAt!);
         weekdayCountsAllTime[d.getDay()]++;
         const t = d.getTime();
-        if (t >= sundayMs && t < weekEndMs) {
-          seenThisWeek.add(d.getDay());
-        }
+        if (t >= sundayMs && t < weekEndMs) seenThisWeek.add(d.getDay());
       }
       seenThisWeek.forEach(i => completedThisWeek.push(i));
 
-      const recent = logs.slice(0, 5);
-      for (const log of recent) {
+      for (const log of completedLogs.slice(0, 5)) {
         const sets = await storage.getSetLogs(log.id);
-        const workout = log.programWorkoutId != null ? await storage.getProgramWorkout(log.programWorkoutId) : null;
+        const workout = log.sessionType !== "micro" && log.programWorkoutId != null ? await storage.getProgramWorkout(log.programWorkoutId) : null;
         const volume = sets.reduce((sum, s) => sum + ((s.weight || 0) * (s.reps || 0)), 0);
         const totalReps = sets.reduce((sum, s) => sum + (s.reps || 0), 0);
+        const quickName = log.sessionType === "micro"
+          ? (log.notes ?? "").split("\n")[0].replace(/^(Quick workout|Micro):\s*/i, "").trim() || "Quick workout"
+          : null;
         recentWorkouts.push({
           id: log.id,
           completedAt: log.completedAt,
           duration: log.duration,
-          dayLabel: workout?.dayLabel || "Workout",
+          dayLabel: quickName ?? workout?.dayLabel ?? "Workout",
+          sessionType: log.sessionType ?? null,
           volume,
           totalReps,
           totalSets: sets.length,
         });
       }
+    }
+    if (activeProgram) {
+      const logs = await storage.getWorkoutLogs(activeProgram.id);
+      totalWorkouts = logs.filter(l => l.completedAt).length;
+      program = await storage.getProgram(activeProgram.programId);
 
       if (program) {
         const workouts = await storage.getProgramWorkouts(program.id);
@@ -19017,12 +19026,10 @@ Rules:
       // sessionType="micro").
       const active = await storage.getActiveUserProgram(userId);
       let userProgramId: number | null = null;
-      let programWorkoutId: number | null = null;
-      if (active) {
-        userProgramId = active.id;
-        const workouts = await storage.getProgramWorkouts(active.programId);
-        if (workouts[0]) programWorkoutId = workouts[0].id;
-      }
+      const programWorkoutId: number | null = null;
+      // Count toward the active program's adherence, but don't pin the log
+      // to a program day — it isn't one (it showed up as "Full Body A").
+      if (active) userProgramId = active.id;
       const planMeta = (session.plan ?? {}) as { name?: unknown };
       const planName = typeof planMeta.name === "string" ? planMeta.name : null;
       const log = await storage.createWorkoutLog({

@@ -5,13 +5,13 @@ A gate passes only with recorded evidence (command + exit status, test run, scre
 | # | Gate | Status | Evidence |
 |---|---|---|---|
 | 1 | TypeScript (`npx tsc --noEmit`) | Pass | exit 0, 2026-12-01 |
-| 2 | Unit/integration (`npm test`) | Pass | 216/216, 2026-12-01 |
+| 2 | Unit/integration (`npm test`) | Pass | 217/217, 2026-12-01 |
 | 3 | Production build (`npm run build`) | Pass | exit 0 |
 | 4 | Migrations apply to empty DB (`npm run db:migrate`) | Pass (local isolated PG 16) | 15/15 recorded; boot DDL clean |
 | 5 | Migration drift check | Not run here | PR #30 proposes CI job |
 | 6 | Ownership / IDOR tests | Partial | `test/hardening.test.ts`, `test/portal-contract.test.ts`; E2E asserts athlete 403 on coach routes |
 | 7 | No-production-mock-data | Partial | Redesigned screens no longer import runtime mock constants (verified by grep 2026-12-01); no automated guard yet |
-| 8 | Athlete E2E | **Pass (local)** | `e2e/athlete-journey.spec.ts` |
+| 8 | Athlete E2E | **Pass (local)** | `e2e/athlete-journey.spec.ts`, `quick-workout.spec.ts`, `workout-reliability.spec.ts` |
 | 9 | Coach E2E | Partial | Coach onboarding UI steps not driven yet |
 | 10 | Athlete↔coach round trip | **Pass (local)** | `e2e/coach-roundtrip.spec.ts` |
 | 11 | Cross-domain scenarios A–F | A, B, C pass (local); D, E-extended, F pending | `e2e/cross-domain.spec.ts` |

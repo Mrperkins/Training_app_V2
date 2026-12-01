@@ -1569,7 +1569,7 @@ export default function Workout() {
   }, [workoutLogId, hydrationLog]);
 
   // Resume: hydrate per-set state once per log id from saved set logs.
-  const { data: existingSetLogsForResume } = useQuery<SetLog[]>({
+  const { data: existingSetLogsForResume, isFetched: setLogsForResumeFetched } = useQuery<SetLog[]>({
     queryKey: ["/api/workout-logs", workoutLogId, "sets"],
     enabled: !!workoutLogId && setsHydratedRef.current !== workoutLogId,
   });
@@ -1583,7 +1583,15 @@ export default function Workout() {
     // exercises with no set rows. Waiting for template init ensures
     // every exercise has its template arrays before we overlay
     // server-saved values onto matching (peId, setNumber) slots.
-    if (Object.keys(sets).length === 0 && sorted.length > 0) return;
+    // Also wait while the exercise list itself is still loading: overlaying
+    // saved sets onto an empty map built a partial set table (only logged
+    // rows), which then blocked template init for the whole session.
+    if (sorted.length === 0 || Object.keys(sets).length === 0) return;
+    // Wait for the saved sets to actually load. Treating "still loading" as
+    // "no saved sets" marked the log hydrated before the response arrived,
+    // so a reload mid-session showed every logged set as undone (and
+    // re-logging them duplicated work).
+    if (!setLogsForResumeFetched) return;
     const noSetsYet = !existingSetLogsForResume || existingSetLogsForResume.length === 0;
     if (noSetsYet) {
       // Even with zero saved sets, apply persisted currentExerciseIndex so
@@ -1644,7 +1652,7 @@ export default function Workout() {
       exerciseIndexHydratedRef.current = workoutLogId;
     }
     setsHydratedRef.current = workoutLogId;
-  }, [workoutLogId, existingSetLogsForResume, sets, sorted, inProgressLog]);
+  }, [workoutLogId, existingSetLogsForResume, setLogsForResumeFetched, sets, sorted, inProgressLog]);
 
   // Per-kind serialized PATCH queue. Without serialization, two rapid
   // toggles can land out-of-order on the server (last-arrival wins instead
