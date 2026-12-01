@@ -32,6 +32,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run db:migrate
+      # schema.ts and the committed migrations must agree (carried over from
+      # the release-baseline workflow in PR #30).
+      - name: Migration drift check
+        run: |
+          npx --no-install drizzle-kit generate --name ci_drift_check
+          if [ -n "$(git status --porcelain migrations)" ]; then
+            git status --porcelain migrations
+            echo "::error::schema.ts has changes with no committed migration"; exit 1
+          fi
       - run: npm run build
       - name: Start server (production build, isolated DB, no third-party keys)
         run: |
