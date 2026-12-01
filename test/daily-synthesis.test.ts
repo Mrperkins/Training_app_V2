@@ -2,7 +2,7 @@
 // keystone. Verifies the highest-stakes actuating paths.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { synthesize, prescribeRecoverySession, type DailySynthesisSignals } from "../shared/daily-synthesis.ts";
+import { synthesize, prescribeRecoverySession, trimSessionVolume, type DailySynthesisSignals } from "../shared/daily-synthesis.ts";
 
 const base: DailySynthesisSignals = {
   readinessVerdict: "green",
@@ -106,4 +106,22 @@ test("prescribeRecoverySession: orders clinician-first, dedupes, maps known keys
   assert.equal(out[0].modality, "see_clinician"); // safety first
   assert.equal(out.filter((x) => x.modality === "mobility").length, 1); // deduped
   assert.ok(!out.some((x) => x.modality === "bogus")); // unknown dropped
+});
+
+
+test("trimSessionVolume actually cuts a 3-set session by ~15% / ~30%", () => {
+  const rows = [3, 3, 3, 3, 3, 3, 3].map((sets, i) => ({ id: i, sets }));
+  const reduce = trimSessionVolume(rows, 0.85);
+  assert.equal(reduce.reduce((s, r) => s + r.sets, 0), 18); // round(21 * .85)
+  const deload = trimSessionVolume(rows, 0.7);
+  assert.equal(deload.reduce((s, r) => s + r.sets, 0), 15);
+  // Primary lifts (first) keep their sets longest; nothing drops below 1.
+  assert.equal(reduce[0].sets, 3);
+  assert.ok(deload.every(r => r.sets >= 1));
+});
+
+test("trimSessionVolume never drops an exercise and is a no-op at factor 1", () => {
+  const rows = [{ sets: 1 }, { sets: 1 }, { sets: 2 }];
+  assert.deepEqual(trimSessionVolume(rows, 0.1).map(r => r.sets), [1, 1, 1]);
+  assert.deepEqual(trimSessionVolume(rows, 1).map(r => r.sets), [1, 1, 2]);
 });

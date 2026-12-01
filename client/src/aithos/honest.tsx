@@ -701,7 +701,10 @@ export function TrainScreen() {
                   <Body size={11}>{new Date(w.completedAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</Body>
                 </div>
                 <Body size={11} style={{ textAlign: "right" }}>
-                  {w.duration ? `${w.duration > 600 ? Math.round(w.duration / 60) : w.duration} min` : ""}{w.volume ? ` · ${kcal(w.volume)} ${D.weightUnit}` : ""}
+                  {[
+                    w.duration ? `${w.duration > 600 ? Math.round(w.duration / 60) : w.duration} min` : null,
+                    w.volume ? `${kcal(w.volume)} ${D.weightUnit}` : null,
+                  ].filter(Boolean).join(" · ")}
                 </Body>
               </div>
             ))}

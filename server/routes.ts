@@ -60,6 +60,8 @@ import {
   type QuickFocus, type QuickGoal, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
+import { recommendProgram } from "@shared/catalog/recommend";
+import { trimSessionVolume } from "@shared/daily-synthesis";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -305,6 +307,16 @@ async function tryAttributeFromCookie(req: any, userId: string): Promise<void> {
     // Intentionally swallow — affiliate attribution must never break checkout.
   }
 }
+/** Recompute today's Daily Synthesis after a signal changes. Never throws. */
+async function refreshDailySynthesis(userId: string, why: string): Promise<void> {
+  try {
+    const { computeDailySynthesisForUser } = await import("./daily-synthesis-service");
+    await computeDailySynthesisForUser(userId);
+  } catch (err) {
+    console.warn(`[synthesis] refresh after ${why} failed:`, (err as Error).message);
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -2745,14 +2757,20 @@ export async function registerRoutes(
     // today's working sets ~15%. This is the enforcement for caution-level
     // signals that previously produced advice but no actual change. Reads the
     // warm persisted synthesis row (cheap), and is skipped when a Low-EA cap
-    // already applied so the two don't stack. "deload"/"rest" directives are
-    // already enforced upstream (forced-deload weight cap, pain forced-rest).
+    // already applied so the two don't stack. "rest" stays enforced upstream
+    // (pain forced-rest gate).
     if (!cap) {
       try {
         const todayKey = new Date().toLocaleDateString("en-CA");
         const synthRow = await storage.getDailySynthesis(userId, todayKey);
-        if (synthRow?.payload?.training?.directive === "reduce") {
-          working = working.map((e) => ({ ...e, sets: Math.max(1, Math.round((e.sets ?? 0) * 0.85)) }));
+        // "reduce" (caution readiness, reduce_load pain, severe circadian)
+        // and readiness-driven "deload" both cut session volume. The cut is
+        // taken from the session total — per-exercise rounding left every
+        // 3-set prescription untouched, so "reduce" changed nothing.
+        const directive = synthRow?.payload?.training?.directive;
+        if (directive === "reduce" || directive === "deload") {
+          const loadPct = Number(synthRow?.payload?.training?.loadPct) || (directive === "reduce" ? 85 : 70);
+          working = trimSessionVolume(working, Math.min(1, loadPct / 100));
         }
       } catch (err) {
         console.warn("[synthesis] set-trim skipped:", (err as Error).message);
@@ -5807,6 +5825,10 @@ export async function registerRoutes(
     import("./coaching-memory-service").then(({ refreshCoachingMemory }) =>
       refreshCoachingMemory(userId)
     ).catch(err => console.error("[memRefresh] daily-check-in:", err));
+    // The workout prescription reads the persisted synthesis row, so refresh
+    // it now — otherwise a rough check-in wouldn't reach today's sets until
+    // the athlete happened to open Today.
+    await refreshDailySynthesis(userId, "check-in");
     res.json(created);
   });
 
@@ -7122,6 +7144,20 @@ export async function registerRoutes(
               reps: pe.reps,
             };
           });
+          // Same Daily Synthesis volume cut the workout screen applies, so
+          // the Today/Train preview never promises more sets than the session.
+          if (!lowEaCap) {
+            try {
+              const synthRow = await storage.getDailySynthesis(userId, new Date().toLocaleDateString("en-CA"));
+              const directive = synthRow?.payload?.training?.directive;
+              if (directive === "reduce" || directive === "deload") {
+                const loadPct = Number(synthRow?.payload?.training?.loadPct) || (directive === "reduce" ? 85 : 70);
+                todayExercises = trimSessionVolume(todayExercises, Math.min(1, loadPct / 100));
+              }
+            } catch (err) {
+              console.warn("[synthesis] dashboard set-trim skipped:", (err as Error).message);
+            }
+          }
         }
       }
     }
@@ -7923,6 +7959,10 @@ export async function registerRoutes(
         );
       }
 
+      // Today's synthesis is read warm by the workout prescription and the
+      // coach view — regenerate it so neither keeps the old pathway's plan.
+      await refreshDailySynthesis(userId, "pathway change");
+
       const updated = await storage.getUserProfile(userId);
       res.json({
         profile: updated,
@@ -7946,6 +7986,11 @@ export async function registerRoutes(
       goalType: z.enum(["lose_fat", "gain_muscle", "recomp", "maintain"]),
       targetWeightLb: z.number().min(50).max(500).optional(),
       aggressiveness: z.number().int().min(1).max(5).optional(),
+      // Program recommendation inputs (optional for older clients).
+      equipment: z.array(z.string().max(40)).max(40).optional(),
+      daysPerWeek: z.number().int().min(1).max(7).optional(),
+      trainingExperience: z.string().max(20).optional(),
+      pathway: z.string().max(40).nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
@@ -8042,53 +8087,16 @@ export async function registerRoutes(
     const programs = await storage.getPrograms();
     let recommendedProgramId: number | null = null;
 
-    if (programs.length > 0) {
-      if (goalType === "gain_muscle") {
-        const pb = programs.find(p => p.type === "powerbuilding" || p.name.toLowerCase().includes("powerbuilding"));
-        recommendedProgramId = pb?.id || programs[0].id;
-      } else if (goalType === "lose_fat") {
-        // Task #274 — bias the Fat Loss weekly template toward resistance vs
-        // cardio. Lean-mass retention in a calorie deficit is driven almost
-        // entirely by resistance-training stimulus, so prefer programs with
-        // an explicit resistance type (powerbuilding / upper-lower / PPL)
-        // over generic high-frequency programs that may be cardio-heavy.
-        const isResistanceProgram = (p: typeof programs[number]) => {
-          const name = p.name.toLowerCase();
-          const type = (p.type ?? "").toLowerCase();
-          return (
-            type === "powerbuilding" ||
-            type === "hypertrophy" ||
-            type === "strength" ||
-            name.includes("powerbuilding") ||
-            name.includes("upper/lower") ||
-            name.includes("upper / lower") ||
-            name.includes("push pull legs") ||
-            name.includes("ppl")
-          );
-        };
-        const isCardioHeavy = (p: typeof programs[number]) => {
-          const name = p.name.toLowerCase();
-          const type = (p.type ?? "").toLowerCase();
-          return (
-            type === "cardio" ||
-            type === "conditioning" ||
-            type === "hiit" ||
-            type === "endurance" ||
-            name.includes("cardio") ||
-            name.includes("hiit") ||
-            name.includes("conditioning")
-          );
-        };
-        const resistance = programs.find(p => isResistanceProgram(p) && p.daysPerWeek >= 4)
-          ?? programs.find(p => isResistanceProgram(p));
-        const fallback = programs.find(p => p.daysPerWeek >= 4 && !isCardioHeavy(p))
-          ?? programs.find(p => !isCardioHeavy(p));
-        recommendedProgramId = resistance?.id ?? fallback?.id ?? programs[0].id;
-      } else {
-        const ul = programs.find(p => p.name.toLowerCase().includes("upper/lower") || p.daysPerWeek === 4);
-        recommendedProgramId = ul?.id || programs[0].id;
-      }
-    }
+    // Equipment-aware: never recommend a barbell/cable split to an athlete
+    // who told us they train with dumbbells at home.
+    const recommended = recommendProgram(programs, {
+      goalType,
+      pathway: parsed.data.pathway ?? macrosUserProfile?.pathway ?? null,
+      daysPerWeek: parsed.data.daysPerWeek ?? macrosUserProfile?.daysPerWeek ?? null,
+      equipment: parsed.data.equipment ?? macrosUserProfile?.equipment ?? null,
+      experience: parsed.data.trainingExperience ?? macrosUserProfile?.trainingExperience ?? null,
+    });
+    recommendedProgramId = recommended?.id ?? null;
 
     const leanMassLb = bodyFatPercent ? currentWeightLb * (1 - bodyFatPercent / 100) : null;
 
@@ -20737,6 +20745,7 @@ async function registerWearableAndBillingRoutes(
         score,
         notes: body.notes ?? existing?.notes ?? null,
       });
+      await refreshDailySynthesis(userId, "sleep log");
       res.json(saved);
     } catch (e: any) {
       console.error("[sleep/manual]", e);
@@ -21411,6 +21420,7 @@ async function registerWearableAndBillingRoutes(
         } catch (err) {
           console.warn("[pain-triage] memory refresh failed:", (err as Error).message);
         }
+        await refreshDailySynthesis(userId, "pain report");
         res.status(201).json({ ...row, applied });
       } catch (e: any) {
         res.status(500).json({ message: e.message });
