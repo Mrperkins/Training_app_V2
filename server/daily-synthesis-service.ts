@@ -159,7 +159,10 @@ export async function computeDailySynthesisForUser(
     hydrationPct,
   };
 
-  const result = synthesize(signals, date);
+  const result: DailySynthesis = {
+    ...synthesize(signals, date),
+    inputs: { checkedInToday: !!todaysCheckIn, objectiveReadiness: objectiveVerdict !== "unknown" },
+  };
 
   try {
     await storage.upsertDailySynthesis({

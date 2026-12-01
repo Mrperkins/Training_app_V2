@@ -2767,6 +2767,23 @@ export default function Workout() {
         // longer need a hardcoded `pb-40` here — that double-padded the page
         // and produced a large empty band beneath the workout content.
         <div className="flex-1 overflow-y-auto">
+          {/* Session-level: what today's Daily Synthesis changed and why —
+              first thing in the session, before the warm-up. */}
+          {currentPE?.sessionAdjustment && !focusMode && (
+            <SessionBanner
+              tone="warning"
+              testid="banner-session-adjusted"
+              className="mx-3 mt-3"
+              title={currentPE.sessionAdjustment.directive === "deload" ? "Deload today" : "Lighter today"}
+            >
+              <span style={{ display: "block" }}>{currentPE.sessionAdjustment.headline}</span>
+              {currentPE.sessionAdjustment.reason && (
+                <span className="text-[11px]" style={{ color: C.t3, display: "block", marginTop: 3 }}>
+                  Why: {currentPE.sessionAdjustment.reason}
+                </span>
+              )}
+            </SessionBanner>
+          )}
           {!focusMode && showWarmup && currentExerciseIndex === 0 && (
             <WarmupCooldown
               type="warmup"
@@ -2781,21 +2798,6 @@ export default function Workout() {
               active pain report touches this exercise's muscle group. Surfaces
               the load cut (for reduce_load) and a clear avoid recommendation
               for train_around / rest, with a deep-link to swap. */}
-          {currentPE?.sessionAdjustment && !focusMode && (
-            <SessionBanner
-              tone="warning"
-              testid="banner-session-adjusted"
-              className="mx-4 mt-3"
-              title={currentPE.sessionAdjustment.directive === "deload" ? "Deload today" : "Lighter today"}
-            >
-              <span style={{ display: "block" }}>{currentPE.sessionAdjustment.headline}</span>
-              {currentPE.sessionAdjustment.reason && (
-                <span className="text-[10px]" style={{ color: C.t4, display: "block", marginTop: 2 }}>
-                  Why: {currentPE.sessionAdjustment.reason}
-                </span>
-              )}
-            </SessionBanner>
-          )}
           {painImpactCurrent && (
             <SessionBanner
               tone={painImpactCurrent.avoid ? "danger" : "warning"}

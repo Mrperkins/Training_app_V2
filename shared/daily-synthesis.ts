@@ -79,6 +79,16 @@ export interface DailySynthesis {
   flags: string[];
   /** The signals that drove this synthesis, echoed for transparency/debug. */
   drivers: string[];
+  /**
+   * What the athlete has told us today (set by the server service, not by
+   * `synthesize()`): lets Today ask for the one input that would change the
+   * plan instead of guessing.
+   */
+  inputs?: {
+    checkedInToday: boolean;
+    /** True when HRV/ACWR produced a verdict (wearable or logged HRV). */
+    objectiveReadiness: boolean;
+  };
 }
 
 export interface RecoverySessionItem {

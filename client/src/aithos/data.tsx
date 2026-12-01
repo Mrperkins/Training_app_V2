@@ -118,11 +118,19 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   const hasRecovery = readiness != null || hrvNow != null || sleepH != null;
 
   // ── Training ──────────────────────────────────────────────────────
+  // Session length from what's actually prescribed: ~2.5 min per working
+  // set (set + rest), ~1 min changeover per exercise, 6 min warm-up.
+  const todaySets = (dashboard?.todayExercises ?? []).reduce((a: number, ex: any) => a + (Number(ex.sets) || 0), 0);
+  const todayExerciseCount = dashboard?.todayExercises?.length ?? 0;
   const todayWorkout = dashboard?.activeProgram && dashboard?.program
     ? {
         name: dashboard.program.name,
         block: `Week ${dashboard.activeProgram.currentWeek} · Day ${dashboard.activeProgram.currentDay}`,
-        duration: Math.max(30, (dashboard.todayExercises?.length ?? 4) * 12),
+        duration: todaySets ? Math.round((6 + todaySets * 2.5 + todayExerciseCount) / 5) * 5 : null,
+        totalSets: todaySets,
+        // What today's Daily Synthesis changed in this session, and why
+        // (shared/session-adjust.ts) — null on a normal day.
+        adjustment: dashboard.sessionAdjustment ?? null,
         exercises: (dashboard.todayExercises ?? []).map((ex: any) => ({
           id: ex.id,
           name: ex.name,
@@ -348,6 +356,12 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
       : [],
     aiRead,
     synthesis,
+    // full | reduce | deload | rest — null until a synthesis exists.
+    directive: synthesis?.training?.directive ?? null,
+    // Only a synthesis computed with the new `inputs` block can answer this;
+    // older rows say nothing rather than guessing "not checked in".
+    checkedInToday: synthesis?.inputs ? !!synthesis.inputs.checkedInToday : null,
+    objectiveReadiness: synthesis?.inputs ? !!synthesis.inputs.objectiveReadiness : hasRecovery,
     // training
     todayWorkout,
     streak: adherence?.currentStreak ?? 0,

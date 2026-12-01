@@ -4,26 +4,7 @@
  * athlete is actually prescribed in another — not just a text card.
  */
 import { test, expect, type Page } from "@playwright/test";
-import { evidence, json, register, uniqueEmail } from "./support";
-
-async function athleteWithProgram(page: Page, programName = "Fundamentals Full Body") {
-  await register(page, { email: uniqueEmail("xd"), firstName: "Kai", intent: "athlete" });
-  const prof = await page.request.post("/api/profile", {
-    data: {
-      name: "Kai", sex: "male", age: 32, heightInches: 70, currentWeightLb: 180,
-      goalType: "gain_muscle", pathway: "hypertrophy", trainingExperience: "intermediate",
-      daysPerWeek: 3, sessionLengthMinutes: 60, equipment: ["Full Gym"], onboardingCompleted: true,
-    },
-  });
-  expect(prof.ok(), await prof.text()).toBeTruthy();
-  const programs = await json<Array<{ id: number; name: string }>>(page.request, "/api/programs");
-  const program = programs.find(p => p.name === programName)!;
-  const up = await page.request.post("/api/user-programs", { data: { programId: program.id, currentWeek: 1, currentDay: 1, isActive: true } });
-  expect(up.ok(), await up.text()).toBeTruthy();
-  const workouts = await json<Array<{ id: number; weekNumber: number; dayNumber: number }>>(page.request, `/api/programs/${program.id}/workouts`);
-  const day1 = workouts.find(w => w.weekNumber === 1 && w.dayNumber === 1)!;
-  return { program, day1 };
-}
+import { athleteWithProgram, evidence, json, register, uniqueEmail } from "./support";
 
 const totalSets = (rows: Array<{ sets: number }>) => rows.reduce((s, r) => s + (r.sets ?? 0), 0);
 

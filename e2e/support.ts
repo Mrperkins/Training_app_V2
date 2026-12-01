@@ -82,8 +82,28 @@ export async function completeAthleteOnboarding(page: Page, opts: { name: string
 }
 
 /** Saves a named screenshot when E2E_EVIDENCE is set (review artefacts, not assertions). */
-export async function evidence(page: Page, name: string) {
+export async function evidence(page: Page, name: string, opts: { fullPage?: boolean } = {}) {
   if (!process.env.E2E_EVIDENCE) return;
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `${process.env.E2E_EVIDENCE}/${name}.png`, fullPage: false });
+  await page.screenshot({ path: `${process.env.E2E_EVIDENCE}/${name}.png`, fullPage: opts.fullPage ?? false });
+}
+
+/** A signed-up athlete with a completed profile and a running program (API setup, no UI). */
+export async function athleteWithProgram(page: Page, programName = "Fundamentals Full Body") {
+  await register(page, { email: uniqueEmail("ath"), firstName: "Kai", intent: "athlete" });
+  const prof = await page.request.post("/api/profile", {
+    data: {
+      name: "Kai", sex: "male", age: 32, heightInches: 70, currentWeightLb: 180,
+      goalType: "gain_muscle", pathway: "hypertrophy", trainingExperience: "intermediate",
+      daysPerWeek: 3, sessionLengthMinutes: 60, equipment: ["Full Gym"], onboardingCompleted: true,
+    },
+  });
+  if (!prof.ok()) throw new Error(`profile: ${prof.status()} ${await prof.text()}`);
+  const programs = await json<Array<{ id: number; name: string }>>(page.request, "/api/programs");
+  const program = programs.find(p => p.name === programName)!;
+  const up = await page.request.post("/api/user-programs", { data: { programId: program.id, currentWeek: 1, currentDay: 1, isActive: true } });
+  if (!up.ok()) throw new Error(`user-program: ${up.status()} ${await up.text()}`);
+  const workouts = await json<Array<{ id: number; weekNumber: number; dayNumber: number }>>(page.request, `/api/programs/${program.id}/workouts`);
+  const day1 = workouts.find(w => w.weekNumber === 1 && w.dayNumber === 1)!;
+  return { program, day1 };
 }
