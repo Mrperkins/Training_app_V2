@@ -9,10 +9,14 @@ export function uniqueEmail(prefix: string): string {
 /** Signs up through the real sign-up screen, exactly like a new user (role intent → /api/post-login). */
 export async function register(page: Page, opts: { email: string; firstName: string; intent: "athlete" | "coach" }) {
   await page.goto(opts.intent === "coach" ? "/login-choice?role=coach" : "/login-choice");
-  if (await page.getByTestId("button-mode-register").isVisible().catch(() => false)) {
-    await page.getByTestId("button-mode-register").click();
-  }
-  await page.getByTestId(`button-intent-${opts.intent}`).click();
+  // The page first shows either the Create account / Sign in chooser or the
+  // sign-up form. Wait for one of them: a one-shot isVisible() before the app
+  // has rendered skipped the chooser and then waited forever for the form.
+  const chooser = page.getByTestId("button-mode-register");
+  const intent = page.getByTestId(`button-intent-${opts.intent}`);
+  await expect(chooser.or(intent).first()).toBeVisible({ timeout: 30_000 });
+  if (await chooser.isVisible()) await chooser.click();
+  await intent.click();
   await page.getByTestId("input-first-name").fill(opts.firstName);
   await page.getByTestId("input-email").fill(opts.email);
   await page.locator("input[type=password]").fill(PASSWORD);
