@@ -17,7 +17,8 @@ _Last updated: 2026-12-02 (Session A, scheduled)_
   - The client no longer multiplies; the per-exercise label shows the same cap ("~70% load (pain)").
 - Evidence: `test/load-cap.test.ts` (6). Two E2E specs in `e2e/cross-domain.spec.ts` fail on the pre-fix build (50 vs 70; 85 vs 70) and pass now. Screens: `docs/evidence/2026-12-02-load-caps/`.
 - Gates: tsc 0 · `npm test` 242/242 · build 0 · migrate 17/17 on empty DB · drift "No schema changes" · `test:e2e` 12/12. **Merged to main as #34 (`cf263e4`).**
-- **Fixed (P2 logger, safety):** on a capped day, "Same weight" (first set) and "Log All Sets" filled last session's uncapped weight, so one tap could log 100 lb under a 30% pain cut. Autofill now uses the server's capped prescription and today's adjusted RPE. The suggestion card now uses the swapped exercise's id, matching the last-set lookup. E2E fails on main (100) and passes on the branch (70 × 3, cap 0.7 recorded). `test:e2e` 13/13. Branch `feat/capped-autofill-2026-12-02`.
+- **Fixed (P2 logger, safety):** on a capped day, "Same weight" (first set) and "Log All Sets" filled last session's uncapped weight, so one tap could log 100 lb under a 30% pain cut. Autofill now uses the server's capped prescription and today's adjusted RPE. The suggestion card now uses the swapped exercise's id, matching the last-set lookup. E2E fails on main (100) and passes on the branch (70 × 3, cap 0.7 recorded). `test:e2e` 13/13. Branch `feat/capped-autofill-2026-12-02` (PR #35).
+- **Fixed (P1 auth):** new email sign-ups intermittently landed on the role picker. A session-save race in `/api/auth/register` sat behind the CI flake on #35. Reproduced at 7–11/80; 0/400 after the fix. Spec: `e2e/auth-signup.spec.ts`. `test:e2e` 14/14.
 
 ## Verified this session (local, isolated PG 16, production build)
 - `npx tsc --noEmit` exit 0 · `npm test` 221/221 · `npm run build` exit 0 · `npm run db:migrate` 15/15

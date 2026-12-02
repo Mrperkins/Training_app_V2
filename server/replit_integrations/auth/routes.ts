@@ -73,7 +73,18 @@ export function registerAuthRoutes(app: Express): void {
         // passport regenerates the session on login, which dropped it and
         // sent every new email sign-up to the role picker.
         (req.session as any).loginIntent = intent ?? "athlete";
-        res.json(toPublicUser(user));
+        // Respond only once the intent is persisted. express-session writes
+        // the body before its own end-of-request save finishes, and the
+        // client navigates to /api/post-login as soon as the response
+        // arrives, so post-login could read the session without the intent
+        // and send a new athlete to the role picker.
+        req.session.save((saveErr: any) => {
+          if (saveErr) {
+            console.error("Session save after register failed:", saveErr);
+            return res.status(500).json({ message: "Registration succeeded but login failed" });
+          }
+          res.json(toPublicUser(user));
+        });
       });
     } catch (error) {
       console.error("Registration error:", error);
