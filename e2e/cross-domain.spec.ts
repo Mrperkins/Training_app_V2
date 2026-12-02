@@ -123,3 +123,107 @@ test("Goal identity: legacy goal fields re-derive the canonical goal; invalid go
   r = await page.request.post("/api/profile", { data: { trainingGoal: "be_huge" } });
   expect(r.status()).toBe(400);
 });
+
+// ── Load caps never compound (PR #34 review findings) ─────────────────────
+
+type ProgRow = { id: number; exerciseId: number; sets: number };
+type Progression = {
+  suggestedWeight: number; uncappedSuggestedWeight?: number; suggestedAction: string;
+  readinessCap: { capPct: number } | null; painCap: { capPct: number; reductionPct: number } | null;
+  loadCap?: { capPct: number; baselineCap: number; skippedCappedSessions: number };
+};
+
+/** Logs and finishes one session of `sets` × weight for the first exercise of `day1` via the API. */
+async function logSession(page: Page, day1Id: number, row: ProgRow, weight: number) {
+  const active = await json<{ id: number }>(page.request, "/api/active-program");
+  const log = await page.request.post("/api/workout-logs", { data: { userProgramId: active.id, programWorkoutId: day1Id } });
+  expect(log.ok(), await log.text()).toBeTruthy();
+  const { id } = await log.json() as { id: number };
+  for (let n = 1; n <= 3; n++) {
+    const s = await page.request.post("/api/set-logs", {
+      data: { workoutLogId: id, programExerciseId: row.id, exerciseId: row.exerciseId, setNumber: n, weight, reps: 10, rpe: 7, completed: true },
+    });
+    expect(s.ok(), await s.text()).toBeTruthy();
+  }
+  const fin = await page.request.patch(`/api/workout-logs/${id}`, { data: { isFinished: true } });
+  expect(fin.ok(), await fin.text()).toBeTruthy();
+  return id;
+}
+
+test("Load caps: a lighter day is recorded and never becomes the next baseline", async ({ page }) => {
+  const { day1 } = await athleteWithProgram(page);
+  expect((await json<{ training: { directive: string } }>(page.request, "/api/daily-synthesis")).training.directive).toBe("full");
+  const [squat] = await json<ProgRow[]>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  const progUrl = `/api/exercises/${squat.exerciseId}/progression?targetRpe=7&targetReps=10`;
+
+  // A normal session: 3 × 10 @ 100 lb, RPE on target → hold 100.
+  const normalLog = await logSession(page, day1.id, squat, 100);
+  const normalSets = await json<Array<{ loadCapPct: number | null }>>(page.request, `/api/workout-logs/${normalLog}/sets`);
+  expect(normalSets.every(s => s.loadCapPct == null)).toBeTruthy();
+  const full = await json<Progression>(page.request, progUrl);
+  expect(full.suggestedWeight).toBe(100);
+
+  // Bad night → deload (70%).
+  const ci = await page.request.post("/api/daily-check-ins", { data: { sleepHours: 4, stressLevel: 5, sorenessLevel: 5, mood: 1, energy: 1 } });
+  expect(ci.ok(), await ci.text()).toBeTruthy();
+  const capped = await json<Progression>(page.request, progUrl);
+  expect(capped.readinessCap?.capPct).toBe(0.7);
+  expect(capped.suggestedWeight).toBe(70);
+
+  // The athlete does the lighter session.
+  const lightLog = await logSession(page, day1.id, squat, 70);
+
+  // Still a deload day: 70% of the normal 100, not 70% of the lighter 70 (≈50).
+  const again = await json<Progression>(page.request, progUrl);
+  expect(again.suggestedWeight).toBe(70);
+
+  // How: the lighter session's sets record the cap, and progression skipped it.
+  const lightSets = await json<Array<{ loadCapPct: number | null }>>(page.request, `/api/workout-logs/${lightLog}/sets`);
+  expect(lightSets.map(s => s.loadCapPct)).toEqual([0.7, 0.7, 0.7]);
+  expect(again.loadCap?.skippedCappedSessions).toBe(1);
+  expect(again.uncappedSuggestedWeight).toBe(100);
+
+  // The client can't smuggle a cap value in.
+  const spoof = await page.request.post("/api/set-logs", {
+    data: { workoutLogId: lightLog, programExerciseId: squat.id, exerciseId: squat.exerciseId, setNumber: 4, weight: 70, reps: 10, rpe: 7, completed: true, loadCapPct: 1 },
+  });
+  expect(spoof.ok(), await spoof.text()).toBeTruthy();
+  expect((await spoof.json() as { loadCapPct: number | null }).loadCapPct).toBe(0.7);
+});
+
+test("Load caps: a pain reduce_load and the synthesis it triggers apply once (70%, not ≈60%)", async ({ page }) => {
+  const { day1 } = await athleteWithProgram(page);
+  await json(page.request, "/api/daily-synthesis");
+  const [squat] = await json<ProgRow[]>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  const progUrl = `/api/exercises/${squat.exerciseId}/progression?targetRpe=7&targetReps=10`;
+  await logSession(page, day1.id, squat, 100);
+  expect((await json<Progression>(page.request, progUrl)).suggestedWeight).toBe(100);
+
+  // Moderate knee pain → reduce_load (−30% on quads) and a "reduce" day.
+  const report = await page.request.post("/api/pain-reports", {
+    data: { location: "knee_right", severity: 5, painType: "dull_ache", aggravators: ["squatting"], onset: "today", notes: "Ache on the descent" },
+  });
+  expect(report.status(), await report.text()).toBe(201);
+  expect((await report.json() as { outcome: string }).outcome).toBe("reduce_load");
+  const synth = await json<{ training: { directive: string } }>(page.request, "/api/daily-synthesis");
+  expect(synth.training.directive).not.toBe("full");
+
+  const prog = await json<Progression>(page.request, progUrl);
+  expect(prog.suggestedWeight).toBe(70); // the prescribed 30% cut, not the 15% readiness cap
+  expect(prog.painCap?.capPct).toBe(0.7);
+  expect(prog.uncappedSuggestedWeight).toBe(100);
+
+  // The session's per-exercise label agrees with that number.
+  const rows = await json<Array<{ exerciseId: number; adjustment: { loadPct: number; loadCapSource?: string } | null }>>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  const squatRow = rows.find(r => r.exerciseId === squat.exerciseId)!;
+  expect(squatRow.adjustment?.loadPct).toBe(70);
+  expect(squatRow.adjustment?.loadCapSource).toBe("pain");
+
+  // The workout shows that one number, with the pre-pain value struck through.
+  await page.goto("/workout");
+  await expect(page.getByTestId("text-exercise-adjustment")).toContainText("~70% load (pain)", { timeout: 20_000 });
+  await expect(page.getByTestId("badge-pain-deload")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("text-suggested-weight")).toHaveText("70");
+  await expect(page.getByTestId("text-suggested-weight-original")).toContainText("100");
+  await evidence(page, "load-cap-pain-single", { fullPage: true });
+});

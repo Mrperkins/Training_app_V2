@@ -2,13 +2,22 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-01 (session 1)_
+_Last updated: 2026-12-02 (Session A, scheduled)_
 
 ## Repository
-- `main`: `20fd8ef` (Pages preview, #31)
-- **PR #32** `feat/quick-workout-space-scanner-catalog` → `main` — Quick Workout, space scanner, 235-exercise catalog, 12 templates, working preview. Open, awaiting review/CI.
-- **PR #33** `feat/full-vision-wave-0-1` → stacked on PR #32's branch — E2E harness, actuation fixes, execution docs. Merge #32 first, then retarget this to `main`.
-- **PR #30** `launch/wave-1-baseline` (founder/other agent, 2026-11-24) — release-waves doc + Postgres CI baseline incl. migration drift. Not touched; complementary to `e2e.yml`. Review together.
+- `main`: `618ad70` (#32 merged). Governance docs, E2E harness and everything since live on **PR #34** (`feat/full-vision-wave-0-1` → `main`).
+- **PR #34** — #33's work plus session 2 and this session's load-cap fix. Merge target for P0.
+- **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-02 Session A — load caps (PR #34 review findings)
+- **Fixed (P1 integrity):** load caps compounded. A set logged under a cap became the next day's baseline (deload 100 → 70 → 50 lb), and full load never came back. And a pain reduce_load stacked on the synthesis "reduce" caused by the same pain report (server 85%, then the client applied another 30% ≈ 60%, against the prescribed 70%).
+- **Now:** `shared/load-cap.ts` is the single cap resolver.
+  - Most restrictive of readiness, pain, rehab and forced deload; caps never multiply.
+  - `set_logs.load_cap_pct` (server-set, additive migration 0016) records the cap each set was done under.
+  - Progression builds from the most recent uncapped sessions.
+  - The client no longer multiplies; the per-exercise label shows the same cap ("~70% load (pain)").
+- Evidence: `test/load-cap.test.ts` (6). Two E2E specs in `e2e/cross-domain.spec.ts` fail on the pre-fix build (50 vs 70; 85 vs 70) and pass now. Screens: `docs/evidence/2026-12-02-load-caps/`.
+- Gates: tsc 0 · `npm test` 242/242 · build 0 · migrate 17/17 on empty DB · drift "No schema changes" · `test:e2e` 12/12.
 
 ## Verified this session (local, isolated PG 16, production build)
 - `npx tsc --noEmit` exit 0 · `npm test` 221/221 · `npm run build` exit 0 · `npm run db:migrate` 15/15
@@ -28,14 +37,15 @@ _Last updated: 2026-12-01 (session 1)_
 9. Quick workouts only appeared in history if a program was active, and then were labelled as program day 1; unfinished logs could appear in "recent sessions".
 
 ## Open defects / observations (not yet fixed)
-- **P2** "Get Stronger"/"Athletic Performance" goals map to the hypertrophy pathway; coach sees "gain muscle". Founder decision (DECISION_LOG).
+- **P2** Workout "Same weight" quick-fill offers last session's weight even when today is capped (pain/readiness). Should fill the capped suggestion.
+- **P3** Wedding-prep "Transition" multiplier and menstrual-cycle load adjustment are separate multipliers outside `shared/load-cap.ts`; review whether they should join the single cap.
+- **P3** Sets logged before 2026-12-02 have no recorded cap, so capped days in older history still count as baseline.
 - **P2** Main client chunk > 500 kB (Vite warning) — perf WP6.2.
 - **P3** Workout logger: a set's reps placeholder shows target ("8-12") as the input value hint; fine, but RPE/weight defaults untested on resume.
 - Not yet traced: nutrition, recovery, sports performance, rehab UI flows, coach messaging/scheduling/billing, AI surfaces (no keys here).
 
 ## Blockers
 - Production/staging: GCP billing (founder). No live-integration testing possible without keys (see `INTEGRATION_STATUS.md`).
-- Recurring autonomous sessions: not scheduled — needs founder go-ahead.
 
 ## Local environment recipe (this sandbox)
 ```bash

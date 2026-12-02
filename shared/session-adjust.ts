@@ -52,6 +52,8 @@ export interface RowAdjustment {
   rpeTo: number | null;
   loadPct: number;
   role: ExerciseRole;
+  /** Set when a stricter cap than the directive's sets this exercise's load (shared/load-cap.ts). */
+  loadCapSource?: "pain";
 }
 
 export interface SessionAdjustmentSummary {

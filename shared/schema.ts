@@ -183,6 +183,12 @@ export const setLogs = pgTable("set_logs", {
   reps: integer("reps"),
   rpe: real("rpe"),
   completed: boolean("completed").notNull().default(false),
+  // Most restrictive load cap in effect when the set was logged (readiness,
+  // pain, rehab or forced deload; see shared/load-cap.ts). Set by the server,
+  // never the client. NULL = uncapped or logged before caps were recorded.
+  // Progression skips capped sessions so a lighter day never becomes the
+  // athlete's new normal.
+  loadCapPct: real("load_cap_pct"),
 });
 export const bodyComposition = pgTable("body_composition", {
   id: serial("id").primaryKey(),
@@ -321,7 +327,7 @@ export const subProgramTransitions = pgTable("sub_program_transitions", {
 });
 export const insertSubProgramTransitionSchema = createInsertSchema(subProgramTransitions)
   .omit({ id: true, evaluatedAt: true });
-export const insertSetLogSchema = createInsertSchema(setLogs).omit({ id: true });
+export const insertSetLogSchema = createInsertSchema(setLogs).omit({ id: true, loadCapPct: true });
 export const insertBodyCompositionSchema = createInsertSchema(bodyComposition).omit({ id: true, recordedAt: true });
 export const insertDailyCheckInSchema = createInsertSchema(dailyCheckIns).omit({ id: true, recordedAt: true });
 export type Exercise = typeof exercises.$inferSelect;

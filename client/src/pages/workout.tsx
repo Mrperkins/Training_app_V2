@@ -2862,7 +2862,7 @@ export default function Workout() {
                     {currentPE.adjustment.setsFrom !== currentPE.adjustment.setsTo ? `${currentPE.adjustment.setsFrom} → ${currentPE.adjustment.setsTo} sets` : null}
                     {currentPE.adjustment.setsFrom !== currentPE.adjustment.setsTo && currentPE.adjustment.rpeFrom !== currentPE.adjustment.rpeTo ? " · " : null}
                     {currentPE.adjustment.rpeFrom != null && currentPE.adjustment.rpeFrom !== currentPE.adjustment.rpeTo ? `RPE ${currentPE.adjustment.rpeFrom} → ${currentPE.adjustment.rpeTo}` : null}
-                    {` · ~${currentPE.adjustment.loadPct}% load`}
+                    {` · ~${currentPE.adjustment.loadPct}% load${currentPE.adjustment.loadCapSource === "pain" ? " (pain)" : ""}`}
                   </p>
                 )}
                 {currentPE?.circadianSwap && (
@@ -3299,7 +3299,6 @@ export default function Workout() {
             exerciseId={currentPE.exerciseId}
             targetReps={currentPE.reps}
             targetRpe={currentPE.rpe}
-            painLoadReductionPct={painImpactCurrent && !painImpactCurrent.avoid ? painImpactCurrent.pct : 0}
           />
 
           <div className="px-4 mt-4 space-y-3">
@@ -3487,16 +3486,17 @@ interface ProgressionData {
     reason: string;
   } | null;
   readinessCap?: { active: boolean; capPct: number; directive: string; reason: string } | null;
+  // Pain reduce_load cap for this exercise, resolved on the server together
+  // with every other cap (shared/load-cap.ts). suggestedWeight already
+  // includes it; never apply it again here.
+  painCap?: { active: boolean; capPct: number; reductionPct: number; locations: string[]; reason: string } | null;
+  uncappedSuggestedWeight?: number;
 }
 
-function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReductionPct = 0 }: {
+function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
   exerciseId: number;
   targetReps: string;
   targetRpe: number | null;
-  // Task #402 — When the active pain plan covers this exercise's muscle
-  // group with a reduce_load outcome, the workout displays the deloaded
-  // suggestion (rounded to nearest 2.5 lb). 0 means no reduction.
-  painLoadReductionPct?: number;
 }) {
   const { weightUnit } = useUnits();
   const progressionUrl = (() => {
@@ -3575,33 +3575,32 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
         </div>
 
         {(() => {
-          // Task #402 — When the active pain plan applies a reduce_load
-          // outcome to this exercise's muscle group, render the deloaded
-          // target instead of the algorithmic suggestion. We round to the
-          // nearest 2.5 lb so it matches plate math, and surface the
-          // strikethrough original so the athlete can see what changed.
-          const reduce = Math.max(0, Math.min(100, painLoadReductionPct || 0));
-          const reduced = reduce > 0
-            ? Math.max(0, Math.round(((progression.suggestedWeight * (1 - reduce / 100)) / 2.5)) * 2.5)
-            : progression.suggestedWeight;
+          // The server returns one prescription with the most restrictive
+          // cap already applied (pain, readiness, rehab, forced deload). When
+          // pain is the reason, show the pre-cap value struck through.
+          const painCap = progression.painCap?.active ? progression.painCap : null;
+          const shown = progression.suggestedWeight;
+          const original = progression.uncappedSuggestedWeight;
+          const showOriginal = !!painCap && typeof original === "number" && original > shown;
+          const fmt = (w: number) => (weightUnit === "kg" ? (w / 2.20462262185).toFixed(1) : w);
           return (
             <div className="flex items-center gap-3 flex-wrap">
-              <Ic n={config.iconName} sz={22} col={reduce > 0 ? C.crimson : config.color} sx={{ flexShrink: 0 } as any} />
+              <Ic n={config.iconName} sz={22} col={painCap ? C.crimson : config.color} sx={{ flexShrink: 0 } as any} />
               <div data-testid="icon-progression-direction" style={{ display: "none" }} />
               <div>
-                <span style={{ color: reduce > 0 ? C.crimson : config.color, fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
-                  {weightUnit === "kg" ? (reduced / 2.20462262185).toFixed(1) : reduced}
+                <span style={{ color: painCap ? C.crimson : config.color, fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
+                  {fmt(shown)}
                 </span>
                 <span style={{ color: C.t4, fontSize: 13, marginLeft: 4 }}>{weightUnit}</span>
-                {reduce > 0 && (
+                {showOriginal && (
                   <span
                     style={{ color: C.t4, fontSize: 12, marginLeft: 8, textDecoration: "line-through", fontVariantNumeric: "tabular-nums" }}
                     data-testid="text-suggested-weight-original"
                   >
-                    {weightUnit === "kg" ? (progression.suggestedWeight / 2.20462262185).toFixed(1) : progression.suggestedWeight} {weightUnit}
+                    {fmt(original!)} {weightUnit}
                   </span>
                 )}
-                {reduce > 0 && (
+                {painCap && (
                   <span
                     style={{
                       marginLeft: 8, padding: "2px 6px", fontSize: 9, fontWeight: 700,
@@ -3611,7 +3610,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
                     }}
                     data-testid="badge-pain-deload"
                   >
-                    Pain deload −{reduce}%
+                    Pain deload −{painCap.reductionPct}%
                   </span>
                 )}
               </div>
@@ -3620,11 +3619,11 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
         })()}
 
         <p style={{ color: C.t4, fontSize: 12 }} data-testid="text-progression-reason">
-          {painLoadReductionPct > 0
-            ? `Reduced ${painLoadReductionPct}% from ${progression.progressionReason.toLowerCase()} due to active pain modification.`
+          {progression.painCap?.active
+            ? `${progression.painCap.reason} ${progression.progressionReason}`
             : progression.progressionReason}
         </p>
-        {progression.readinessCap?.active && (
+        {progression.readinessCap?.active && !(progression.painCap?.active && progression.painCap.capPct <= progression.readinessCap.capPct) && (
           <p style={{ color: C.amber, fontSize: 12 }} data-testid="text-readiness-cap">
             Load capped at ~{Math.round(progression.readinessCap.capPct * 100)}% today. {progression.readinessCap.reason}
           </p>

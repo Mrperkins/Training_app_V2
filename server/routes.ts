@@ -62,6 +62,7 @@ import {
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
+import { combineLoadCaps, effectiveLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
 import {
   ensemble1RM,
@@ -2775,7 +2776,18 @@ export async function registerRoutes(
           const roleById = new Map(ordered.map((r, i) => [r.id, roleForExercise(defs[i], i)]));
           const adjusted = adjustSession(working.map(r => ({ ...r, role: roleById.get(r.id) })), directive, training?.note ?? "");
           if (adjusted.summary) {
-            working = adjusted.rows.map(r => ({ ...r, sessionAdjustment: adjusted.summary }));
+            // The per-exercise load label must match the weight the athlete
+            // is told to use: where a pain reduce_load cap is stricter than
+            // today's directive, show that cap (caps never multiply).
+            const painMods = await storage.getActivePainModifications(userId).catch(() => null);
+            const groupById = new Map(ordered.map((r, i) => [r.id, defs[i]?.muscleGroup ?? null]));
+            working = adjusted.rows.map(r => {
+              const painPct = Math.round(painLoadCap(groupById.get(r.id), painMods) * 100);
+              const adjustment = r.adjustment && painPct < r.adjustment.loadPct
+                ? { ...r.adjustment, loadPct: painPct, loadCapSource: "pain" as const }
+                : r.adjustment;
+              return { ...r, adjustment, sessionAdjustment: adjusted.summary };
+            });
           }
         }
       } catch (err) {
@@ -5289,7 +5301,20 @@ export async function registerRoutes(
       }
     }
 
-    const created = await storage.createSetLog(parsed.data);
+    // Record the load cap in effect for this exercise right now, so later
+    // progression can tell a deliberately lighter day from the athlete's
+    // normal working load (shared/load-cap.ts).
+    let loadCapPct: number | null = null;
+    try {
+      const ex = parsed.data.exerciseId ? await storage.getExercise(parsed.data.exerciseId) : undefined;
+      if (ex) {
+        const caps = await resolveTodayLoadCaps(ownerId, ex);
+        loadCapPct = caps.cap < 1 ? caps.cap : null;
+      }
+    } catch (capErr) {
+      console.warn("[set-logs/load-cap] lookup failed:", (capErr as Error).message);
+    }
+    const created = await storage.createSetLog({ ...parsed.data, loadCapPct });
     // If this set was logged against a programExercise that has an active
     // approved progression override, mark the override applied — this is the
     // moment the new target actually takes effect in the client's program.
@@ -5337,18 +5362,10 @@ export async function registerRoutes(
     res.json(sets);
   });
 
-  app.get("/api/exercises/:id/progression", isAuthenticated, async (req, res) => {
-    const userId = getUserId(req);
-    const exerciseId = Number(String(req.params.id));
-    const targetRpe = req.query.targetRpe ? parseFloat(req.query.targetRpe as string) : null;
-    const targetReps = req.query.targetReps ? parseInt(req.query.targetReps as string) : null;
-
-    const exercise = await storage.getExercise(exerciseId);
-    if (!exercise) return res.status(404).json({ message: "Exercise not found" });
-
-    // Today's Daily Synthesis intensity cap (reduce ≈ 85%, deload ≈ 70%).
-    // Without this the "train at ~85%" advice never reached the weight the
-    // athlete is told to load.
+  // Every deterministic cap on today's working load for one exercise. Used
+  // by the progression endpoint (what to load) and set logging (what cap the
+  // set was done under). Most restrictive wins; caps never multiply.
+  async function resolveTodayLoadCaps(userId: string, exercise: { muscleGroup: string }) {
     let readinessCapBlock: { active: boolean; capPct: number; directive: string; reason: string } | null = null;
     try {
       const synthRow = await storage.getDailySynthesis(userId, new Date().toLocaleDateString("en-CA"));
@@ -5358,8 +5375,87 @@ export async function registerRoutes(
         readinessCapBlock = { active: true, capPct, directive: directive!, reason: synthRow?.payload?.training?.note ?? "Today's plan calls for a lighter load." };
       }
     } catch (synthErr) {
-      console.warn("[progression/readiness-cap] lookup failed:", (synthErr as Error).message);
+      console.warn("[load-cap/readiness] lookup failed:", (synthErr as Error).message);
     }
+
+    // An active pain report's reduce_load plan cuts working weight on the
+    // affected muscle groups. Resolved here (not in the client) so it is one
+    // of the caps, not a second multiplication on top of them.
+    let painCapBlock: { active: boolean; capPct: number; reductionPct: number; locations: string[]; reason: string } | null = null;
+    try {
+      const mods = await storage.getActivePainModifications(userId);
+      const capPct = painLoadCap(exercise.muscleGroup, mods);
+      if (capPct < 1) {
+        const locations = mods.sources.filter(s => s.outcome === "reduce_load").map(s => s.location.replace(/_/g, " "));
+        painCapBlock = {
+          active: true, capPct, reductionPct: mods.loadReductionPct, locations,
+          reason: `Working weight cut ${mods.loadReductionPct}% while ${locations.join(", ") || "your reported pain"} settles.`,
+        };
+      }
+    } catch (painErr) {
+      console.warn("[load-cap/pain] lookup failed:", (painErr as Error).message);
+    }
+
+    // Rehab phase load-cap (Recovery Coach / PT support tooling). When an
+    // active recovery path is in its acute/subacute phase AND this exercise
+    // loads the affected region, cap the working load on that pattern.
+    let rehabCapBlock: { active: boolean; capPct: number; region: string; phase: string; reason: string } | null = null;
+    try {
+      const activeRehab = await storage.getActiveRehabProtocol(userId);
+      if (activeRehab) {
+        const { regionAffectsMuscleGroup, rehabPhaseLoadCap, REGION_LABELS } = await import("@shared/rehab-protocols");
+        const region = activeRehab.region as any;
+        const phase = activeRehab.phase as any;
+        const rehabCap = rehabPhaseLoadCap(phase);
+        if (rehabCap < 1 && regionAffectsMuscleGroup(region, exercise.muscleGroup)) {
+          rehabCapBlock = {
+            active: true, capPct: rehabCap, region, phase,
+            reason: `${REGION_LABELS[region as keyof typeof REGION_LABELS] ?? region} recovery (${phase}) — load on this pattern is capped while you rehab. Build it back in the return-to-train phase.`,
+          };
+        }
+      }
+    } catch (rehabErr) {
+      console.warn("[load-cap/rehab] lookup failed:", (rehabErr as Error).message);
+    }
+
+    // Task #280 — mandatory deload window (70%).
+    let forcedDeloadActiveUntil: Date | null = null;
+    try {
+      const profileForDeload = await storage.getUserProfile(userId);
+      const fdu = profileForDeload?.forcedDeloadUntil ?? null;
+      if (fdu) {
+        const fduDate = fdu instanceof Date ? fdu : new Date(fdu);
+        if (!Number.isNaN(fduDate.getTime()) && fduDate.getTime() > Date.now()) {
+          forcedDeloadActiveUntil = fduDate;
+        }
+      }
+    } catch (deloadErr) {
+      console.error("[load-cap/forced-deload] lookup failed:", (deloadErr as Error).message);
+    }
+
+    const cap = combineLoadCaps([
+      forcedDeloadActiveUntil ? 0.7 : null,
+      rehabCapBlock?.capPct,
+      painCapBlock?.capPct,
+      readinessCapBlock?.capPct,
+    ]);
+    return { cap, readinessCapBlock, painCapBlock, rehabCapBlock, forcedDeloadActiveUntil };
+  }
+
+  app.get("/api/exercises/:id/progression", isAuthenticated, async (req, res) => {
+    const userId = getUserId(req);
+    const exerciseId = Number(String(req.params.id));
+    const targetRpe = req.query.targetRpe ? parseFloat(req.query.targetRpe as string) : null;
+    const targetReps = req.query.targetReps ? parseInt(req.query.targetReps as string) : null;
+
+    const exercise = await storage.getExercise(exerciseId);
+    if (!exercise) return res.status(404).json({ message: "Exercise not found" });
+
+    // Every cap on today's load for this exercise (readiness, pain, rehab,
+    // forced deload). Applied once, most restrictive wins.
+    const todayCaps = await resolveTodayLoadCaps(userId, exercise);
+    const { readinessCapBlock, rehabCapBlock, painCapBlock, forcedDeloadActiveUntil } = todayCaps;
+    const anyCapToday = todayCaps.cap < 1;
 
     const allSets = await storage.getExerciseSetHistory(exerciseId, userId);
     if (allSets.length === 0) {
@@ -5368,10 +5464,11 @@ export async function registerRoutes(
         suggestedAction: "new" as const,
         plateauWeeks: 0,
         lastSessionSummary: null,
-        progressionReason: readinessCapBlock
+        progressionReason: anyCapToday
           ? "No previous data. Start lighter than you normally would today — leave plenty in the tank."
           : "No previous data. Start with a comfortable weight.",
         readinessCap: readinessCapBlock,
+        painCap: painCapBlock,
       });
     }
 
@@ -5382,15 +5479,25 @@ export async function registerRoutes(
       sessionMap.set(s.workoutLogId, arr);
     }
 
-    const sessions = Array.from(sessionMap.entries())
+    const recentSessions = Array.from(sessionMap.entries())
       .sort((a, b) => b[0] - a[0])
-      .slice(0, 4)
+      .slice(0, 8)
       .map(([workoutLogId, sets]) => {
         const bestWeight = Math.max(...sets.map(s => s.weight || 0));
         const avgRpe = sets.reduce((sum, s) => sum + (s.rpe || 0), 0) / sets.length;
         const totalReps = sets.reduce((sum, s) => sum + (s.reps || 0), 0);
-        return { workoutLogId, bestWeight, avgRpe, totalReps, sets };
+        const loadCap = sessionLoadCap(sets.map(s => s.loadCapPct));
+        return { workoutLogId, bestWeight, avgRpe, totalReps, sets, loadCap };
       });
+
+    // The most recent session is what the athlete last did (shown as "last
+    // session"). Progression builds from the most recent *uncapped* sessions,
+    // so a lighter day under a cap is never treated as the new normal.
+    const newest = recentSessions[0];
+    const newestBestSet = newest.sets.reduce((best, s) => (s.weight || 0) > (best.weight || 0) ? s : best, newest.sets[0]);
+    const baseline = progressionBaseline(recentSessions);
+    const sessions = baseline.sessions.slice(0, 4);
+    const baselineIsCapped = baseline.baselineCap < 1;
 
     const last = sessions[0];
     const lastBestSet = last.sets.reduce((best, s) => (s.weight || 0) > (best.weight || 0) ? s : best, last.sets[0]);
@@ -5409,7 +5516,7 @@ export async function registerRoutes(
     const repsPerSet = last.totalReps / last.sets.length;
     const repsHit = repsPerSet >= effectiveTargetReps;
 
-    if (sessions.length >= 2) {
+    if (!baselineIsCapped && sessions.length >= 2) {
       const prev = sessions[1];
       const bothHighRpe = last.avgRpe > effectiveTargetRpe + 2 && prev.avgRpe > effectiveTargetRpe + 2;
       if (bothHighRpe) {
@@ -5419,7 +5526,13 @@ export async function registerRoutes(
       }
     }
 
-    if (suggestedAction === "hold") {
+    if (baselineIsCapped) {
+      // Only lighter (capped) days on record: their RPE and reps say nothing
+      // about the athlete's normal load, so hold rather than progress.
+      suggestedWeight = last.bestWeight;
+      suggestedAction = "hold";
+      progressionReason = "Your recent sessions on this lift were lighter days. Holding that weight until you've trained it at full load.";
+    } else if (suggestedAction === "hold") {
       if (last.avgRpe < effectiveTargetRpe && repsHit) {
         suggestedWeight = roundWeight(last.bestWeight * 1.025);
         suggestedAction = "increase";
@@ -5464,19 +5577,6 @@ export async function registerRoutes(
     // VBT override would silently overwrite the capped value with an
     // un-capped one and the response would be inconsistent. The cap must
     // be the last word on prescribed weight in this endpoint.
-    let forcedDeloadActiveUntil: Date | null = null;
-    try {
-      const profileForDeload = await storage.getUserProfile(userId);
-      const fdu = profileForDeload?.forcedDeloadUntil ?? null;
-      if (fdu) {
-        const fduDate = fdu instanceof Date ? fdu : new Date(fdu);
-        if (!Number.isNaN(fduDate.getTime()) && fduDate.getTime() > Date.now()) {
-          forcedDeloadActiveUntil = fduDate;
-        }
-      }
-    } catch (deloadErr) {
-      console.error("[progression/forced-deload] lookup failed:", (deloadErr as Error).message);
-    }
 
     // Task #280 — VBT auto-rescale on Hypertrophy / Recomp pathways. When
     // the athlete has a fresh, confident load-velocity profile for this
@@ -5670,47 +5770,25 @@ export async function registerRoutes(
       reason: string;
     } | null = null;
 
-    // Rehab phase load-cap (Recovery Coach / PT). When an active recovery path
-    // is in its acute/subacute phase AND this exercise loads the affected
-    // region, cap the working load on that pattern so the athlete can keep
-    // training elsewhere without re-aggravating the injury.
-    let rehabCapBlock: { active: boolean; capPct: number; region: string; phase: string; reason: string } | null = null;
-    try {
-      const activeRehab = await storage.getActiveRehabProtocol(userId);
-      if (activeRehab) {
-        const { regionAffectsMuscleGroup, rehabPhaseLoadCap, REGION_LABELS } = await import("@shared/rehab-protocols");
-        const region = activeRehab.region as any;
-        const phase = activeRehab.phase as any;
-        const rehabCap = rehabPhaseLoadCap(phase);
-        if (rehabCap < 1 && regionAffectsMuscleGroup(region, exercise.muscleGroup)) {
-          rehabCapBlock = {
-            active: true, capPct: rehabCap, region, phase,
-            reason: `${REGION_LABELS[region as keyof typeof REGION_LABELS] ?? region} recovery (${phase}) — load on this pattern is capped while you rehab. Build it back in the return-to-train phase.`,
-          };
+    // Apply the single most-restrictive cap (forced deload, rehab phase,
+    // pain, today's readiness) once, so they never silently multiply. When
+    // progression had to build from a capped day, only the part of today's
+    // cap beyond that day's cap applies (shared/load-cap.ts).
+    const uncappedSuggestedWeight = suggestedWeight;
+    if (anyCapToday) {
+      const cap = effectiveLoadCap(todayCaps.cap, baseline.baselineCap);
+      if (cap < 1) {
+        if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
+          suggestedWeight = roundWeight(suggestedWeight * cap);
+        }
+        if (rpeBasedSuggestedWeight != null) {
+          rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
         }
       }
-    } catch (rehabErr) {
-      console.warn("[progression/rehab-cap] lookup failed:", (rehabErr as Error).message);
-    }
-
-    // Apply the single most-restrictive cap (forced-deload ∧ rehab phase ∧
-    // today's readiness) once, so they never silently multiply.
-    const caps: number[] = [];
-    if (forcedDeloadActiveUntil) caps.push(0.7);
-    if (rehabCapBlock) caps.push(rehabCapBlock.capPct);
-    if (readinessCapBlock) caps.push(readinessCapBlock.capPct);
-    if (caps.length > 0) {
-      const cap = Math.min(...caps);
-      if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
-        suggestedWeight = roundWeight(suggestedWeight * cap);
-      }
-      if (rpeBasedSuggestedWeight != null) {
-        rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
-      }
-      // A one-day "reduce" is a lighter day, not a deload — don't relabel
-      // the progression as a deload for it.
-      const onlyReduce = !forcedDeloadActiveUntil && !rehabCapBlock && readinessCapBlock?.directive === "reduce";
-      if (!onlyReduce) suggestedAction = "deload";
+      // A one-day "reduce" (readiness or a pain reduce_load) is a lighter
+      // day, not a deload — don't relabel the progression as a deload for it.
+      const onlyLighterDay = !forcedDeloadActiveUntil && !rehabCapBlock && (readinessCapBlock == null || readinessCapBlock.directive === "reduce");
+      if (!onlyLighterDay) suggestedAction = "deload";
       else if (suggestedAction === "increase") suggestedAction = "hold";
       if (forcedDeloadActiveUntil) {
         forcedDeloadBlock = {
@@ -5727,17 +5805,22 @@ export async function registerRoutes(
       suggestedAction,
       plateauWeeks,
       lastSessionSummary: {
-        weight: lastBestSet.weight || 0,
-        reps: lastBestSet.reps || 0,
-        rpe: lastBestSet.rpe || 0,
+        weight: newestBestSet.weight || 0,
+        reps: newestBestSet.reps || 0,
+        rpe: newestBestSet.rpe || 0,
         date: null,
       },
+      // The suggestion before today's caps, and how the baseline was chosen,
+      // so the UI can show "was X" once instead of re-applying a cap.
+      uncappedSuggestedWeight,
+      loadCap: { capPct: todayCaps.cap, baselineCap: baseline.baselineCap, skippedCappedSessions: baseline.skippedCapped },
       progressionReason,
       rpeBasedSuggestedWeight,
       vbt: vbtBlock,
       forcedDeload: forcedDeloadBlock,
       rehabCap: rehabCapBlock,
       readinessCap: readinessCapBlock,
+      painCap: painCapBlock,
       cycleLoadAdjustment,
       weddingPrepBlock: weddingPrepBlockOut,
     });
