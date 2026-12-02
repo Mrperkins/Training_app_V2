@@ -1,6 +1,6 @@
 # Release gates
 
-A gate passes only with recorded evidence (command + exit status, test run, screenshot or production check). Current evidence as of 2026-12-02, branch `feat/full-vision-wave-0-1` (see `DEVELOPMENT_STATE.md`).
+A gate passes only with recorded evidence (command + exit status, test run, screenshot or production check). Current evidence as of 2026-12-02, `main` `cf263e4` + `feat/capped-autofill-2026-12-02` (see `DEVELOPMENT_STATE.md`).
 
 | # | Gate | Status | Evidence |
 |---|---|---|---|
@@ -11,7 +11,7 @@ A gate passes only with recorded evidence (command + exit status, test run, scre
 | 5 | Migration drift check | **Pass (local)**; in CI via `e2e.yml` | `drizzle-kit generate` → "No schema changes", 2026-12-02 (0016 snapshot committed) |
 | 6 | Ownership / IDOR tests | Partial | `test/hardening.test.ts`, `test/portal-contract.test.ts`; E2E asserts athlete 403 on coach routes |
 | 7 | No-production-mock-data | Partial | Redesigned screens no longer import runtime mock constants (verified by grep 2026-12-01); no automated guard yet |
-| 8 | Athlete E2E | **Pass (local, 12/12, 2026-12-02)**; CI job pinned to ubuntu-24.04 | `e2e/athlete-journey.spec.ts`, `quick-workout.spec.ts`, `workout-reliability.spec.ts` |
+| 8 | Athlete E2E | **Pass (local, 13/13, 2026-12-02)**; CI job pinned to ubuntu-24.04 | `e2e/athlete-journey.spec.ts`, `quick-workout.spec.ts`, `workout-reliability.spec.ts` |
 | 9 | Coach E2E | Partial | Coach onboarding UI steps not driven yet |
 | 10 | Athlete↔coach round trip | **Pass (local)** | `e2e/coach-roundtrip.spec.ts` |
 | 11 | Cross-domain scenarios A–F | A, B, C pass (local); D, E-extended, F pending | `e2e/cross-domain.spec.ts`. A now asserts volume (−⅓), intensity (70% load cap) and the visible "what changed and why" banner. 2026-12-02: load caps proven non-compounding (lighter day not reused as baseline; pain + synthesis = one 70% cap) |

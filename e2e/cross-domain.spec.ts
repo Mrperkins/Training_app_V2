@@ -227,3 +227,32 @@ test("Load caps: a pain reduce_load and the synthesis it triggers apply once (70
   await expect(page.getByTestId("text-suggested-weight-original")).toContainText("100");
   await evidence(page, "load-cap-pain-single", { fullPage: true });
 });
+
+test("Load caps: on a capped day, Same weight and Log All Sets fill the capped load, not last session's", async ({ page }) => {
+  const { day1 } = await athleteWithProgram(page);
+  await json(page.request, "/api/daily-synthesis");
+  const [squat] = await json<ProgRow[]>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  await logSession(page, day1.id, squat, 100);
+  const report = await page.request.post("/api/pain-reports", {
+    data: { location: "knee_right", severity: 5, painType: "dull_ache", aggravators: ["squatting"], onset: "today", notes: "Ache on the descent" },
+  });
+  expect(report.status(), await report.text()).toBe(201);
+
+  await page.goto("/workout");
+  await expect(page.getByTestId("badge-pain-deload")).toBeVisible({ timeout: 20_000 });
+  // First set: "Same weight" falls back to today's capped prescription.
+  await page.getByTestId(`button-same-weight-${squat.id}-0`).click();
+  await expect(page.getByTestId(`input-weight-${squat.id}-0`)).toHaveValue("70");
+  await page.getByTestId(`input-weight-${squat.id}-0`).fill("");
+
+  // One tap logs every set at the capped load, recorded under the cap.
+  await page.getByTestId("button-log-all-sets").click();
+  const log = await json<{ id: number }>(page.request, "/api/workout-logs/in-progress");
+  await expect.poll(async () => (await json<Array<{ completed: boolean; exerciseId: number }>>(page.request, `/api/workout-logs/${log.id}/sets`))
+    .filter(s => s.completed && s.exerciseId === squat.exerciseId).length).toBe(3);
+  const sets = (await json<Array<{ weight: number; loadCapPct: number | null; exerciseId: number }>>(page.request, `/api/workout-logs/${log.id}/sets`))
+    .filter(s => s.exerciseId === squat.exerciseId);
+  expect(sets.map(s => s.weight)).toEqual([70, 70, 70]);
+  expect(sets.every(s => s.loadCapPct === 0.7)).toBeTruthy();
+  await evidence(page, "load-cap-log-all-capped", { fullPage: true });
+});
