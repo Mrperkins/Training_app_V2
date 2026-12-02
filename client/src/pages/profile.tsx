@@ -2282,9 +2282,10 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
         data-testid="card-goal"
         style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
           <VLabel>Goal</VLabel>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {/* Wraps on narrow phones: pathway + goal labels can be long ("Gain Lean Muscle"). */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 8, minWidth: 0 }}>
             {profile.pathway && PATHWAYS[profile.pathway] && (
               <span
                 data-testid="badge-pathway"
@@ -2328,7 +2329,8 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
             <button
               onClick={() => setEditOpen(true)}
               data-testid="button-edit-goal"
-              style={{ background: "transparent", border: "none", cursor: "pointer", padding: 4 }}
+              aria-label="Edit goal"
+              style={{ background: "transparent", border: "none", cursor: "pointer", padding: 6, minWidth: 28, minHeight: 28 }}
             >
               <Ic n="pencil" sz={13} col={C.t4} />
             </button>

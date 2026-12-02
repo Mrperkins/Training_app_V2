@@ -818,8 +818,11 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
         {items.map((item, i) => {
           const isChecked = checkedSet.has(item);
           return (
-            <div key={i} className="flex items-center gap-2">
+            // The whole row is the label: it names the checkbox for screen
+            // readers and makes the text a tap target, not just the 16px box.
+            <label key={i} htmlFor={`${type}-item-${i}`} className="flex items-center gap-2 cursor-pointer" style={{ minHeight: 32 }} data-testid={`label-${type}-${i}`}>
               <Checkbox
+                id={`${type}-item-${i}`}
                 checked={isChecked}
                 onCheckedChange={(v) => onToggleItem(item, !!v)}
                 data-testid={`checkbox-${type}-${i}`}
@@ -827,7 +830,7 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
               <span style={{ fontSize: 13, color: isChecked ? C.t4 : C.t2, textDecoration: isChecked ? "line-through" : "none" }}>
                 {item}
               </span>
-            </div>
+            </label>
           );
         })}
       </div>
@@ -2645,6 +2648,8 @@ export default function Workout() {
             size="icon"
             className={`h-8 w-8 toggle-elevate ${voiceCoachEnabled ? "toggle-elevated" : ""}`}
             onClick={() => setVoiceCoachEnabled(prev => !prev)}
+            aria-label={voiceCoachEnabled ? "Turn voice coach off" : "Turn voice coach on"}
+            aria-pressed={voiceCoachEnabled}
             data-testid="button-toggle-voice"
           >
             <span data-testid={voiceCoachEnabled ? "icon-voice-on" : "icon-voice-off"}>
