@@ -2,7 +2,7 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-02 (Session A, scheduled)_
+_Last updated: 2026-12-02 (Session B, scheduled evaluation)_
 
 ## Repository
 - `main`: `cf263e4` (#34 merged 2026-12-02: governance docs, E2E harness, session adjustment, goal identity, single load cap).
@@ -19,6 +19,13 @@ _Last updated: 2026-12-02 (Session A, scheduled)_
 - Gates: tsc 0 · `npm test` 242/242 · build 0 · migrate 17/17 on empty DB · drift "No schema changes" · `test:e2e` 12/12. **Merged to main as #34 (`cf263e4`).**
 - **Fixed (P2 logger, safety):** on a capped day, "Same weight" (first set) and "Log All Sets" filled last session's uncapped weight, so one tap could log 100 lb under a 30% pain cut. Autofill now uses the server's capped prescription and today's adjusted RPE. The suggestion card now uses the swapped exercise's id, matching the last-set lookup. E2E fails on main (100) and passes on the branch (70 × 3, cap 0.7 recorded). `test:e2e` 13/13. Branch `feat/capped-autofill-2026-12-02` (PR #35).
 - **Fixed (P1 auth):** new email sign-ups intermittently landed on the role picker. A session-save race in `/api/auth/register` sat behind the CI flake on #35. Reproduced at 7–11/80; 0/400 after the fix. Spec: `e2e/auth-signup.spec.ts`. `test:e2e` 14/14.
+
+## 2026-12-02 Session B — independent evaluation of #32–#35
+- Every gate re-run on `main` `6a8838f`, with my own run and not the PR numbers: tsc 0 · `npm test` 242/242 · build 0 · migrate 17/17 (empty DB) · drift clean · `test:e2e` 14/14. A's claims held.
+- **Fixed (P1 integrity), PR #36:** wedding post-event Transition compounded (100 → 85 → 70; 50 with pain). Now a cap source in `shared/load-cap.ts`, recorded on sets.
+- **Fixed (P2 mobile/a11y), PR #37:** Profile goal row overflowed at 320px; goal edit, warm-up checkboxes and voice toggle had no accessible names; warm-up rows are now the tap target.
+- **Fixed (P2 test reliability), PR #37:** E2E `register()` helper raced the first render (Scenario B 2-minute timeout); now waits for whichever sign-up screen appears. `e2e/harness-register.spec.ts`.
+- Details and unfixed findings: `docs/engineering-log/2026-12-02.md` → Evaluation.
 
 ## Verified this session (local, isolated PG 16, production build)
 - `npx tsc --noEmit` exit 0 · `npm test` 221/221 · `npm run build` exit 0 · `npm run db:migrate` 15/15
@@ -38,7 +45,10 @@ _Last updated: 2026-12-02 (Session A, scheduled)_
 9. Quick workouts only appeared in history if a program was active, and then were labelled as program day 1; unfinished logs could appear in "recent sessions".
 
 ## Open defects / observations (not yet fixed)
-- **P3** Wedding-prep "Transition" multiplier and menstrual-cycle load adjustment are separate multipliers outside `shared/load-cap.ts`; review whether they should join the single cap.
+- **P2 truthful UI** Profile "Creatine status" shows red "0% · DEPLETED" for athletes who never logged creatine (`server/creatine-engine.ts:getCreatineStatus`, `client/src/pages/profile.tsx` `card-creatine-summary`). Needs an honest empty state ("Not tracking creatine").
+- **P3** Menstrual-cycle ±3% load nudge still multiplies outside `shared/load-cap.ts` and isn't recorded (stacks on a capped day: 0.7 × 1.03). The wedding Transition was moved into the cap in #36.
+- **P3** Workout "Last Best Set" (heaviest of the last 10 sets) can disagree with "Last Session" after a capped day; label is ambiguous. Suggestion card uses an upward trend icon for Deload.
+- **P3** 320px sweep: 1–3 small/unnamed controls each on Recovery, Programs, Quick Workout, Profile, not yet itemised (WP1.3 axe pass).
 - **P3** Sets logged before 2026-12-02 have no recorded cap, so capped days in older history still count as baseline.
 - **P2** Main client chunk > 500 kB (Vite warning) — perf WP6.2.
 - **P3** Workout logger: a set's reps placeholder shows target ("8-12") as the input value hint; fine, but RPE/weight defaults untested on resume.
@@ -51,9 +61,10 @@ _Last updated: 2026-12-02 (Session A, scheduled)_
 ```bash
 su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /home/claude/pg/data -o '-p 5433 -k /tmp' start"
 export DATABASE_URL=postgresql://postgres:x@127.0.0.1:5433/aithos_test
-npm run build && NODE_ENV=production PORT=5055 SESSION_SECRET=local node dist/index.cjs &
+npm run build && NODE_ENV=production PORT=5055 RATE_LIMIT_AUTH_PER_15MIN=500 SESSION_SECRET=local-e2e-session-secret-0001 node dist/index.cjs &
 CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
+**First (small, P2 truthful UI):** the Creatine-status honest empty state above, with an E2E for a new athlete. Then:
 **WP3.4 Scenario D (low EA)** — create an EA snapshot in the `low_clinical` band (via the energy-availability endpoints), assert synthesis +400 kcal reaches the Nutrition tab target, Low-EA set cap applies to the session, and fat-loss deficit pauses — no contradiction between training and nutrition. Then **WP5.1 coach onboarding UI E2E**. Then WP1.2 responsive matrix (add WebKit + 320/768/1440 projects).
