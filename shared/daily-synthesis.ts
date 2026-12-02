@@ -79,6 +79,16 @@ export interface DailySynthesis {
   flags: string[];
   /** The signals that drove this synthesis, echoed for transparency/debug. */
   drivers: string[];
+  /**
+   * What the athlete has told us today (set by the server service, not by
+   * `synthesize()`): lets Today ask for the one input that would change the
+   * plan instead of guessing.
+   */
+  inputs?: {
+    checkedInToday: boolean;
+    /** True when HRV/ACWR produced a verdict (wearable or logged HRV). */
+    objectiveReadiness: boolean;
+  };
 }
 
 export interface RecoverySessionItem {
@@ -322,9 +332,12 @@ function buildHeadline(directive: TrainingDirective, s: DailySynthesisSignals, k
   // Nothing was measured (only the "readiness:unknown" placeholder driver):
   // say so rather than declaring the athlete green.
   if (drivers.length === 1 && drivers[0] === "readiness:unknown" && kcalDelta === 0) {
-    return "Not enough data yet — log sleep, HRV or a workout for a personalised read.";
+    // A logged workout alone does not change readiness, so do not tell the
+    // athlete it will — only recovery inputs move this.
+    return "Not enough recovery data yet — log sleep or a daily check-in (or connect a wearable) for a personalised read.";
   }
   if (kcalDelta >= 400) return "Green to train — but eat more, your energy is running low.";
   if (s.cyclePhase === "follicular" || s.cyclePhase === "ovulatory") return "Green across the board — great day to push for PRs.";
   return "All systems go — train as programmed.";
 }
+

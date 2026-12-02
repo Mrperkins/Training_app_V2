@@ -454,6 +454,118 @@ function Frame({ active, kicker, title, sub, children }) {
 }
 const kcal = (n) => Math.round(n).toLocaleString("en-US");
 
+// The plan for today, as the one card that answers "what do I do now?":
+// the directive in plain words, what the session costs in time, what the
+// Daily Synthesis changed and why, and — when it would change the plan —
+// the 30-second check-in. On a rest directive the recovery session replaces
+// the lift (the server's forced-rest gate refuses the workout anyway).
+const DIRECTIVE_COPY = {
+  full: { label: "Full session", tone: "pos" },
+  reduce: { label: "Lighter today", tone: "warn" },
+  deload: { label: "Deload", tone: "warn" },
+  rest: { label: "Rest day", tone: "alert" },
+};
+function DirectiveChip({ directive }) {
+  const { K, T } = useKit();
+  const d = DIRECTIVE_COPY[directive];
+  if (!d) return null;
+  const color = d.tone === "pos" ? T.pos : d.tone === "alert" ? T.alert : (T.warn || T.accent);
+  return (
+    <span data-testid="chip-today-directive" style={{
+      display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 99,
+      border: `1px solid ${color}`, color, fontFamily: K.font.mono, fontSize: 10, letterSpacing: "0.12em",
+      textTransform: "uppercase", whiteSpace: "nowrap",
+    }}>
+      <span aria-hidden style={{ width: 6, height: 6, borderRadius: 99, background: color }} />
+      {d.label}
+    </span>
+  );
+}
+function TodayPlan({ wk, go }) {
+  const D = useAithosData();
+  const { K, T } = useKit();
+  const directive = D.directive;
+  const adj = wk.adjustment;
+  const rest = directive === "rest";
+  const recoverySession = D.synthesis?.recovery?.session ?? [];
+  const meta = [
+    wk.block,
+    `${wk.exercises.length} exercise${wk.exercises.length === 1 ? "" : "s"}`,
+    wk.totalSets ? `${wk.totalSets} sets` : null,
+    wk.duration ? `~${wk.duration} min` : null,
+  ].filter(Boolean).join(" · ");
+  const why = adj?.reason || D.synthesis?.training?.note;
+  return (
+    <Panel pad={20} testId="card-today-session">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <Label>Today's plan</Label>
+        <DirectiveChip directive={directive} />
+      </div>
+      <div style={{ fontSize: 22, fontWeight: 500, color: T.t1, marginTop: 8, lineHeight: 1.2, ...(K.titleStyle || {}) }}>
+        {rest ? "Recover today" : wk.name}
+      </div>
+      <Body size={12} style={{ marginTop: 4 }}>
+        <span data-testid="text-today-session-meta">{rest ? `${wk.name} moves to your next training day` : meta}</span>
+      </Body>
+
+      {!rest && adj && (
+        <div data-testid="text-today-adjustment" style={{
+          marginTop: 14, padding: "10px 12px", borderRadius: Math.min(K.radius, 10),
+          borderLeft: `3px solid ${T.warn || T.accent}`, background: T.chip,
+        }}>
+          <Body size={13} color={T.t1}>{adj.headline}</Body>
+          {why && <Body size={12} style={{ marginTop: 4 }}>Why: {why}</Body>}
+        </div>
+      )}
+
+      {rest && recoverySession.length > 0 && (
+        <div style={{ marginTop: 12 }} data-testid="list-today-recovery">
+          {recoverySession.slice(0, 4).map((r, i, arr) => (
+            <div key={r.modality} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0",
+              borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : "none" }}>
+              <span style={{ color: T.t1, fontSize: 13 }}>{r.label}</span>
+              {r.durationMin ? <span style={{ fontFamily: K.font.mono, fontSize: 11, color: T.t3 }}>{r.durationMin} min</span> : null}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {D.checkedInToday === false && (
+        <div data-testid="card-today-checkin" style={{
+          marginTop: 14, paddingTop: 14, borderTop: `1px solid ${T.line2}`,
+          display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap",
+        }}>
+          <div style={{ flex: "1 1 160px", minWidth: 0 }}>
+            <div style={{ color: T.t1, fontSize: 14, fontWeight: 500 }}>How are you today?</div>
+            <Body size={12}>
+              {D.objectiveReadiness
+                ? "Your wearable covers the numbers — 30 seconds on how you feel completes the picture."
+                : "30 seconds on sleep, stress and soreness sets today's load."}
+            </Body>
+          </div>
+          <Btn onClick={() => go("/recovery")} testId="button-today-checkin">Check in</Btn>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+        {rest ? (
+          <>
+            <Btn onClick={() => go("/train")}>See the plan</Btn>
+            <Btn primary style={{ flex: 1 }} onClick={() => go("/recovery/tools")} testId="button-start-recovery">Start recovery</Btn>
+          </>
+        ) : (
+          <>
+            <Btn onClick={() => go("/train")}>Preview</Btn>
+            <Btn primary style={{ flex: 1 }} onClick={() => go("/workout")} testId="button-begin-session">
+              {directive === "deload" ? "Begin deload session" : directive === "reduce" ? "Begin lighter session" : "Begin session"}
+            </Btn>
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 function FuelSummary({ onLog }) {
   const D = useAithosData();
   const { T } = useKit();
@@ -485,6 +597,15 @@ export function HomeScreen() {
     <Frame active="home" kicker={D.kickerShort}
       title={D.firstName ? `${D.greeting}, ${D.firstName}.` : `${D.greeting}.`}
       sub={D.live.anyData ? (D.synthesis?.headline ?? undefined) : "Your day fills in as you train, eat and log recovery."}>
+      {wk ? (
+        <TodayPlan wk={wk} go={go} />
+      ) : (
+        <>
+          <NoProgram testId="empty-session" go={go} body={noProgramCopy(tenant, hasFeature("ai_programs"), "home")} />
+          <Btn onClick={() => go("/quick-workout")} testId="button-today-quick-workout">Just train now — quick workout</Btn>
+        </>
+      )}
+
       {D.live.recovery ? (
         <Panel pad={20}>
           <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
@@ -496,25 +617,12 @@ export function HomeScreen() {
             </div>
           </div>
         </Panel>
-      ) : (
+      ) : wk && D.checkedInToday != null ? null : (
         <Empty testId="empty-recovery" title="Recovery isn't tracked yet"
           body="Log last night's sleep or connect a wearable and your readiness shows up here — until then, train as programmed."
           actions={[{ label: "Daily check-in", to: "/recovery", onClick: () => go("/recovery") }, { label: "Log sleep", to: "/sleep", onClick: () => go("/sleep") }, { label: "Connect a wearable", to: "/connections", onClick: () => go("/connections") }]} />
       )}
 
-      {wk ? (
-        <Panel pad={18} testId="card-today-session">
-          <Label>Today's session</Label>
-          <div style={{ fontSize: 20, fontWeight: 500, color: T.t1, marginTop: 6, ...(K.titleStyle || {}) }}>{wk.name}</div>
-          <Body size={12} style={{ marginTop: 4 }}>{wk.block} · {wk.exercises.length} exercise{wk.exercises.length === 1 ? "" : "s"}</Body>
-          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-            <Btn onClick={() => go("/train")}>Preview</Btn>
-            <Btn primary style={{ flex: 1 }} onClick={() => go("/workout")} testId="button-begin-session">Begin session</Btn>
-          </div>
-        </Panel>
-      ) : (
-        <NoProgram testId="empty-session" go={go} body={noProgramCopy(tenant, hasFeature("ai_programs"), "home")} />
-      )}
 
       {!tenant && <TrainWithTodayCard />}
       {hasFeature("community") && <BuddiesTodayStrip />}
@@ -701,7 +809,10 @@ export function TrainScreen() {
                   <Body size={11}>{new Date(w.completedAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</Body>
                 </div>
                 <Body size={11} style={{ textAlign: "right" }}>
-                  {w.duration ? `${w.duration > 600 ? Math.round(w.duration / 60) : w.duration} min` : ""}{w.volume ? ` · ${kcal(w.volume)} ${D.weightUnit}` : ""}
+                  {[
+                    w.duration ? `${w.duration > 600 ? Math.round(w.duration / 60) : w.duration} min` : null,
+                    w.volume ? `${kcal(w.volume)} ${D.weightUnit}` : null,
+                  ].filter(Boolean).join(" · ")}
                 </Body>
               </div>
             ))}
@@ -860,6 +971,15 @@ export function NutritionScreen() {
           <Body size={13}>{D.kcalTarget ? `/ ${kcal(D.kcalTarget)} kcal` : "kcal today"}</Body>
         </div>
         {D.kcalTarget ? <div style={{ marginTop: 12 }}><Bar pct={(D.kcalConsumed / D.kcalTarget) * 100} /></div> : null}
+        {(D.nutritionShift || D.nutritionDayType) && (
+          <div data-testid="text-nutrition-shift" style={{ marginTop: 12 }}><Body size={12}>
+            {D.nutritionDayType && <span style={{ color: T.t1, fontWeight: 600 }}>{D.nutritionDayType}. </span>}
+            {D.nutritionShift && <>
+              <span style={{ color: T.t1, fontWeight: 600 }}>{D.nutritionShift.delta > 0 ? "+" : "−"}{kcal(Math.abs(D.nutritionShift.delta))} kcal today </span>
+              (from carbs) — {D.nutritionShift.note || "adjusted by today's plan."}
+            </>}
+          </Body></div>
+        )}
         {D.deficitPaused ? (
           <div data-testid="text-deficit-paused" style={{ marginTop: 12 }}><Body size={12}>
             <span style={{ color: T.t1, fontWeight: 600 }}>Deficit paused. </span>{D.deficitPaused.reason}

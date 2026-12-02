@@ -30,8 +30,14 @@ import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile, WorkoutLog } from "@shared/schema";
 import type { CircadianSwap } from "@shared/circadian";
+import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-adjust";
 
-type ProgramExerciseWithCircadian = ProgramExercise & { circadianSwap?: CircadianSwap | null };
+type ProgramExerciseWithCircadian = ProgramExercise & {
+  circadianSwap?: CircadianSwap | null;
+  // Today's Daily Synthesis adjustment (shared/session-adjust.ts).
+  adjustment?: RowAdjustment | null;
+  sessionAdjustment?: SessionAdjustmentSummary | null;
+};
 import { ADAPTED_SESSION_LABELS, type AdaptedSessionType, PATHWAYS, type PathwayKey, exerciseConflictsWithPathway } from "@shared/pathways";
 import { isDomingPromptCandidate } from "@shared/postpartum";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1569,7 +1575,7 @@ export default function Workout() {
   }, [workoutLogId, hydrationLog]);
 
   // Resume: hydrate per-set state once per log id from saved set logs.
-  const { data: existingSetLogsForResume } = useQuery<SetLog[]>({
+  const { data: existingSetLogsForResume, isFetched: setLogsForResumeFetched } = useQuery<SetLog[]>({
     queryKey: ["/api/workout-logs", workoutLogId, "sets"],
     enabled: !!workoutLogId && setsHydratedRef.current !== workoutLogId,
   });
@@ -1583,7 +1589,15 @@ export default function Workout() {
     // exercises with no set rows. Waiting for template init ensures
     // every exercise has its template arrays before we overlay
     // server-saved values onto matching (peId, setNumber) slots.
-    if (Object.keys(sets).length === 0 && sorted.length > 0) return;
+    // Also wait while the exercise list itself is still loading: overlaying
+    // saved sets onto an empty map built a partial set table (only logged
+    // rows), which then blocked template init for the whole session.
+    if (sorted.length === 0 || Object.keys(sets).length === 0) return;
+    // Wait for the saved sets to actually load. Treating "still loading" as
+    // "no saved sets" marked the log hydrated before the response arrived,
+    // so a reload mid-session showed every logged set as undone (and
+    // re-logging them duplicated work).
+    if (!setLogsForResumeFetched) return;
     const noSetsYet = !existingSetLogsForResume || existingSetLogsForResume.length === 0;
     if (noSetsYet) {
       // Even with zero saved sets, apply persisted currentExerciseIndex so
@@ -1644,7 +1658,7 @@ export default function Workout() {
       exerciseIndexHydratedRef.current = workoutLogId;
     }
     setsHydratedRef.current = workoutLogId;
-  }, [workoutLogId, existingSetLogsForResume, sets, sorted, inProgressLog]);
+  }, [workoutLogId, existingSetLogsForResume, setLogsForResumeFetched, sets, sorted, inProgressLog]);
 
   // Per-kind serialized PATCH queue. Without serialization, two rapid
   // toggles can land out-of-order on the server (last-arrival wins instead
@@ -2753,6 +2767,23 @@ export default function Workout() {
         // longer need a hardcoded `pb-40` here — that double-padded the page
         // and produced a large empty band beneath the workout content.
         <div className="flex-1 overflow-y-auto">
+          {/* Session-level: what today's Daily Synthesis changed and why —
+              first thing in the session, before the warm-up. */}
+          {currentPE?.sessionAdjustment && !focusMode && (
+            <SessionBanner
+              tone="warning"
+              testid="banner-session-adjusted"
+              className="mx-3 mt-3"
+              title={currentPE.sessionAdjustment.directive === "deload" ? "Deload today" : "Lighter today"}
+            >
+              <span style={{ display: "block" }}>{currentPE.sessionAdjustment.headline}</span>
+              {currentPE.sessionAdjustment.reason && (
+                <span className="text-[11px]" style={{ color: C.t3, display: "block", marginTop: 3 }}>
+                  Why: {currentPE.sessionAdjustment.reason}
+                </span>
+              )}
+            </SessionBanner>
+          )}
           {!focusMode && showWarmup && currentExerciseIndex === 0 && (
             <WarmupCooldown
               type="warmup"
@@ -2825,6 +2856,15 @@ export default function Workout() {
               <div className={`min-w-0 ${focusMode ? "w-full" : "flex-1"}`}>
                 <h2 className={`font-black tracking-tight ${focusMode ? "text-3xl" : "text-xl"}`} data-testid="text-current-exercise">{currentExercise.name}</h2>
                 <p className={`text-muted-foreground mt-0.5 ${focusMode ? "text-sm" : "text-xs"}`}>{currentPE.sets} sets x {currentPE.reps} reps{currentPE.rpe ? ` @ RPE ${currentPE.rpe}` : ""}</p>
+                {currentPE?.adjustment && (currentPE.adjustment.setsFrom !== currentPE.adjustment.setsTo || currentPE.adjustment.rpeFrom !== currentPE.adjustment.rpeTo) && (
+                  <p className="text-[11px] mt-0.5" style={{ color: C.amber }} data-testid="text-exercise-adjustment">
+                    Adjusted today:{" "}
+                    {currentPE.adjustment.setsFrom !== currentPE.adjustment.setsTo ? `${currentPE.adjustment.setsFrom} → ${currentPE.adjustment.setsTo} sets` : null}
+                    {currentPE.adjustment.setsFrom !== currentPE.adjustment.setsTo && currentPE.adjustment.rpeFrom !== currentPE.adjustment.rpeTo ? " · " : null}
+                    {currentPE.adjustment.rpeFrom != null && currentPE.adjustment.rpeFrom !== currentPE.adjustment.rpeTo ? `RPE ${currentPE.adjustment.rpeFrom} → ${currentPE.adjustment.rpeTo}` : null}
+                    {` · ~${currentPE.adjustment.loadPct}% load${currentPE.adjustment.loadCapSource === "pain" ? " (pain)" : ""}`}
+                  </p>
+                )}
                 {currentPE?.circadianSwap && (
                   <SessionBanner
                     tone="warning"
@@ -3259,7 +3299,6 @@ export default function Workout() {
             exerciseId={currentPE.exerciseId}
             targetReps={currentPE.reps}
             targetRpe={currentPE.rpe}
-            painLoadReductionPct={painImpactCurrent && !painImpactCurrent.avoid ? painImpactCurrent.pct : 0}
           />
 
           <div className="px-4 mt-4 space-y-3">
@@ -3446,16 +3485,18 @@ interface ProgressionData {
     source: "vbt" | "rep_estimate";
     reason: string;
   } | null;
+  readinessCap?: { active: boolean; capPct: number; directive: string; reason: string } | null;
+  // Pain reduce_load cap for this exercise, resolved on the server together
+  // with every other cap (shared/load-cap.ts). suggestedWeight already
+  // includes it; never apply it again here.
+  painCap?: { active: boolean; capPct: number; reductionPct: number; locations: string[]; reason: string } | null;
+  uncappedSuggestedWeight?: number;
 }
 
-function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReductionPct = 0 }: {
+function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
   exerciseId: number;
   targetReps: string;
   targetRpe: number | null;
-  // Task #402 — When the active pain plan covers this exercise's muscle
-  // group with a reduce_load outcome, the workout displays the deloaded
-  // suggestion (rounded to nearest 2.5 lb). 0 means no reduction.
-  painLoadReductionPct?: number;
 }) {
   const { weightUnit } = useUnits();
   const progressionUrl = (() => {
@@ -3485,6 +3526,11 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
           <p style={{ color: C.t4, fontSize: 12, fontStyle: "italic" }} data-testid="text-progression-reason">
             {progression?.progressionReason || "No previous data available."}
           </p>
+          {progression?.readinessCap?.active && (
+            <p style={{ color: C.amber, fontSize: 12, marginTop: 4 }} data-testid="text-readiness-cap">
+              Aim for ~{Math.round(progression.readinessCap.capPct * 100)}% of your usual load today. {progression.readinessCap.reason}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -3529,33 +3575,32 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
         </div>
 
         {(() => {
-          // Task #402 — When the active pain plan applies a reduce_load
-          // outcome to this exercise's muscle group, render the deloaded
-          // target instead of the algorithmic suggestion. We round to the
-          // nearest 2.5 lb so it matches plate math, and surface the
-          // strikethrough original so the athlete can see what changed.
-          const reduce = Math.max(0, Math.min(100, painLoadReductionPct || 0));
-          const reduced = reduce > 0
-            ? Math.max(0, Math.round(((progression.suggestedWeight * (1 - reduce / 100)) / 2.5)) * 2.5)
-            : progression.suggestedWeight;
+          // The server returns one prescription with the most restrictive
+          // cap already applied (pain, readiness, rehab, forced deload). When
+          // pain is the reason, show the pre-cap value struck through.
+          const painCap = progression.painCap?.active ? progression.painCap : null;
+          const shown = progression.suggestedWeight;
+          const original = progression.uncappedSuggestedWeight;
+          const showOriginal = !!painCap && typeof original === "number" && original > shown;
+          const fmt = (w: number) => (weightUnit === "kg" ? (w / 2.20462262185).toFixed(1) : w);
           return (
             <div className="flex items-center gap-3 flex-wrap">
-              <Ic n={config.iconName} sz={22} col={reduce > 0 ? C.crimson : config.color} sx={{ flexShrink: 0 } as any} />
+              <Ic n={config.iconName} sz={22} col={painCap ? C.crimson : config.color} sx={{ flexShrink: 0 } as any} />
               <div data-testid="icon-progression-direction" style={{ display: "none" }} />
               <div>
-                <span style={{ color: reduce > 0 ? C.crimson : config.color, fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
-                  {weightUnit === "kg" ? (reduced / 2.20462262185).toFixed(1) : reduced}
+                <span style={{ color: painCap ? C.crimson : config.color, fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
+                  {fmt(shown)}
                 </span>
                 <span style={{ color: C.t4, fontSize: 13, marginLeft: 4 }}>{weightUnit}</span>
-                {reduce > 0 && (
+                {showOriginal && (
                   <span
                     style={{ color: C.t4, fontSize: 12, marginLeft: 8, textDecoration: "line-through", fontVariantNumeric: "tabular-nums" }}
                     data-testid="text-suggested-weight-original"
                   >
-                    {weightUnit === "kg" ? (progression.suggestedWeight / 2.20462262185).toFixed(1) : progression.suggestedWeight} {weightUnit}
+                    {fmt(original!)} {weightUnit}
                   </span>
                 )}
-                {reduce > 0 && (
+                {painCap && (
                   <span
                     style={{
                       marginLeft: 8, padding: "2px 6px", fontSize: 9, fontWeight: 700,
@@ -3565,7 +3610,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
                     }}
                     data-testid="badge-pain-deload"
                   >
-                    Pain deload −{reduce}%
+                    Pain deload −{painCap.reductionPct}%
                   </span>
                 )}
               </div>
@@ -3574,10 +3619,15 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe, painLoadReduction
         })()}
 
         <p style={{ color: C.t4, fontSize: 12 }} data-testid="text-progression-reason">
-          {painLoadReductionPct > 0
-            ? `Reduced ${painLoadReductionPct}% from ${progression.progressionReason.toLowerCase()} due to active pain modification.`
+          {progression.painCap?.active
+            ? `${progression.painCap.reason} ${progression.progressionReason}`
             : progression.progressionReason}
         </p>
+        {progression.readinessCap?.active && !(progression.painCap?.active && progression.painCap.capPct <= progression.readinessCap.capPct) && (
+          <p style={{ color: C.amber, fontSize: 12 }} data-testid="text-readiness-cap">
+            Load capped at ~{Math.round(progression.readinessCap.capPct * 100)}% today. {progression.readinessCap.reason}
+          </p>
+        )}
 
         {progression.lastSessionSummary && (
           <div style={{ paddingTop: 8, borderTop: `1px solid ${C.seam}` }}>

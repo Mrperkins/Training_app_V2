@@ -183,6 +183,12 @@ export const setLogs = pgTable("set_logs", {
   reps: integer("reps"),
   rpe: real("rpe"),
   completed: boolean("completed").notNull().default(false),
+  // Most restrictive load cap in effect when the set was logged (readiness,
+  // pain, rehab or forced deload; see shared/load-cap.ts). Set by the server,
+  // never the client. NULL = uncapped or logged before caps were recorded.
+  // Progression skips capped sessions so a lighter day never becomes the
+  // athlete's new normal.
+  loadCapPct: real("load_cap_pct"),
 });
 export const bodyComposition = pgTable("body_composition", {
   id: serial("id").primaryKey(),
@@ -321,7 +327,7 @@ export const subProgramTransitions = pgTable("sub_program_transitions", {
 });
 export const insertSubProgramTransitionSchema = createInsertSchema(subProgramTransitions)
   .omit({ id: true, evaluatedAt: true });
-export const insertSetLogSchema = createInsertSchema(setLogs).omit({ id: true });
+export const insertSetLogSchema = createInsertSchema(setLogs).omit({ id: true, loadCapPct: true });
 export const insertBodyCompositionSchema = createInsertSchema(bodyComposition).omit({ id: true, recordedAt: true });
 export const insertDailyCheckInSchema = createInsertSchema(dailyCheckIns).omit({ id: true, recordedAt: true });
 export type Exercise = typeof exercises.$inferSelect;
@@ -363,6 +369,12 @@ export const userProfiles = pgTable("user_profiles", {
   bodyFatPercent: real("body_fat_percent"),
   activityLevel: text("activity_level"),
   goalType: text("goal_type"),
+  // Canonical goal identity (shared/training-goals.ts TRAINING_GOAL_KEYS).
+  // goalType stays as the calorie-math input; trainingGoal is what training,
+  // AI, synthesis, progress and the coach view read. Null on legacy rows
+  // until backfilled — read through goalOfProfile().
+  trainingGoal: text("training_goal"),
+  secondaryGoal: text("secondary_goal"),
   pathway: text("pathway"),
   targetWeightLb: real("target_weight_lb"),
   targetTimelineWeeks: integer("target_timeline_weeks"),

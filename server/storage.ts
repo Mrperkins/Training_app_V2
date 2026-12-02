@@ -229,7 +229,7 @@ export interface IStorage {
   getSetLog(id: number): Promise<SetLog | undefined>;
   getSetLogs(workoutLogId: number): Promise<SetLog[]>;
   getAllSetLogs(userId: string): Promise<SetLog[]>;
-  createSetLog(log: InsertSetLog): Promise<SetLog>;
+  createSetLog(log: InsertSetLog & { loadCapPct?: number | null }): Promise<SetLog>;
   updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog>;
   getLastSetLogs(exerciseId: number, userId: string): Promise<SetLog[]>;
   getExerciseSetHistory(exerciseId: number, userId: string): Promise<SetLog[]>;
@@ -1324,7 +1324,7 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(setLogs).where(inArray(setLogs.workoutLogId, workoutLogIds));
   }
 
-  async createSetLog(log: InsertSetLog): Promise<SetLog> {
+  async createSetLog(log: InsertSetLog & { loadCapPct?: number | null }): Promise<SetLog> {
     const [created] = await db.insert(setLogs).values(log).returning();
     return created;
   }

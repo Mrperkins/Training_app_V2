@@ -10,6 +10,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PATHWAYS } from "@shared/pathways";
+import { resolveNutritionTarget } from "@shared/nutrition-target";
 
 // Keyed by what each photo actually shows (the file names are historical):
 // a lift is only illustrated by a photo of that movement pattern, otherwise
@@ -117,11 +118,19 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   const hasRecovery = readiness != null || hrvNow != null || sleepH != null;
 
   // ── Training ──────────────────────────────────────────────────────
+  // Session length from what's actually prescribed: ~2.5 min per working
+  // set (set + rest), ~1 min changeover per exercise, 6 min warm-up.
+  const todaySets = (dashboard?.todayExercises ?? []).reduce((a: number, ex: any) => a + (Number(ex.sets) || 0), 0);
+  const todayExerciseCount = dashboard?.todayExercises?.length ?? 0;
   const todayWorkout = dashboard?.activeProgram && dashboard?.program
     ? {
         name: dashboard.program.name,
         block: `Week ${dashboard.activeProgram.currentWeek} · Day ${dashboard.activeProgram.currentDay}`,
-        duration: Math.max(30, (dashboard.todayExercises?.length ?? 4) * 12),
+        duration: todaySets ? Math.round((6 + todaySets * 2.5 + todayExerciseCount) / 5) * 5 : null,
+        totalSets: todaySets,
+        // What today's Daily Synthesis changed in this session, and why
+        // (shared/session-adjust.ts) — null on a normal day.
+        adjustment: dashboard.sessionAdjustment ?? null,
         exercises: (dashboard.todayExercises ?? []).map((ex: any) => ({
           id: ex.id,
           name: ex.name,
@@ -159,16 +168,17 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     kcal: l.calories ?? 0,
     p: Math.round(l.proteinG ?? 0), c: Math.round(l.carbsG ?? 0), f: Math.round(l.fatG ?? 0),
   }));
-  const TARGET_KEY: Record<string, string> = { postpartum_lactating: "postpartum" };
-  // Pick the first target block that actually carries a calorie number
-  // (fat-loss > mode-specific > standard); never invent one.
-  const tgt = [targets?.fatLoss, targets?.[TARGET_KEY[targets?.mode] ?? targets?.mode], targets?.standard]
-    .find((b: any) => b && typeof b.calories === "number" && b.calories > 0) ?? {};
-  const targetsConfigured = typeof tgt.calories === "number" && tgt.calories > 0;
+  // One shared calculation with the nutrition tools page: mode/day plan →
+  // fat-loss → standard, then today's Daily Synthesis kcal delta.
+  const resolved = resolveNutritionTarget(targets, { synthesis });
+  const targetsConfigured = !!resolved;
+  const tgt = resolved ?? ({} as Partial<NonNullable<typeof resolved>>);
   const kcalConsumed = logs.reduce((a, l) => a + (l.calories ?? 0), 0);
   // No invented 2,400 kcal / 180-250-70 split: until the athlete has real
   // targets these are null and the screens ask them to set them.
-  const kcalTarget: number | null = targetsConfigured ? Math.round(tgt.calories) : null;
+  const kcalTarget: number | null = resolved ? resolved.calories : null;
+  const nutritionShift = resolved?.shift ?? null;
+  const nutritionDayType = resolved?.dayTypeLabel ?? null;
   // Why the target is what it is: a safety pause, or expenditure measured
   // from the athlete's own food log and weight trend.
   const deficitPaused: { reason: string } | null = targets?.fatLoss?.deficitPaused ?? null;
@@ -346,6 +356,12 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
       : [],
     aiRead,
     synthesis,
+    // full | reduce | deload | rest — null until a synthesis exists.
+    directive: synthesis?.training?.directive ?? null,
+    // Only a synthesis computed with the new `inputs` block can answer this;
+    // older rows say nothing rather than guessing "not checked in".
+    checkedInToday: synthesis?.inputs ? !!synthesis.inputs.checkedInToday : null,
+    objectiveReadiness: synthesis?.inputs ? !!synthesis.inputs.objectiveReadiness : hasRecovery,
     // training
     todayWorkout,
     streak: adherence?.currentStreak ?? 0,
@@ -354,7 +370,7 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     recentWorkouts,
     completionRate: adherence?.completionRate ?? null,
     // nutrition
-    meals, kcalConsumed, kcalTarget, macros, targetsConfigured, supplements, logSupplement, deficitPaused, measuredTdee,
+    meals, kcalConsumed, kcalTarget, macros, targetsConfigured, nutritionShift, nutritionDayType, supplements, logSupplement, deficitPaused, measuredTdee,
     logMeal: logMealMutation.mutateAsync, logMealPending: logMealMutation.isPending,
     deleteMeal: (id: number) => deleteMealMutation.mutate(id),
     addSupplement: addSupplementMutation.mutateAsync, addSupplementPending: addSupplementMutation.isPending,

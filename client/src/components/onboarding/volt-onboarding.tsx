@@ -4,11 +4,13 @@
 // of the Aithōs design tokens (see ../../lib/volt.tsx); inline styles are used
 // for the more bespoke pieces (display headers, neon buttons, generating arc).
 import { todayKey } from "@/lib/dates";
+import { ONBOARDING_GOAL_TO_TRAINING_GOAL } from "@shared/training-goals";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
 import { C, tint } from "@/lib/volt";
 import {
   ChevronLeft, ChevronRight, Check, Plus, Minus,
@@ -780,6 +782,11 @@ const DEFAULTS: FormState = {
   skinPreference: "signature" as SkinId,
 };
 
+function coreAlreadySaved(p: VoltOnboardingProfile | null): boolean {
+  if (!p || p.onboardingCompleted) return false;
+  return !!(p.name && p.sex && p.age && (p.goalType || p.pathway) && p.trainingExperience && p.daysPerWeek && p.equipment?.length);
+}
+
 function fromExisting(p: VoltOnboardingProfile | null): FormState {
   if (!p) return { ...DEFAULTS };
   return {
@@ -847,36 +854,52 @@ function toggleArrayValue(arr: string[], v: string, cap?: number): string[] {
 export default function VoltOnboarding({ existingProfile }: Props) {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const [phase, setPhase] = useState<Phase>("core");
+  // Resume at the bridge when the core answers were already saved (the
+  // partial save fires on reaching the bridge). Without this, closing the
+  // app on the "core profile complete" screen restarted onboarding at
+  // step 1 on the next open.
+  const [phase, setPhase] = useState<Phase>(() => (coreAlreadySaved(existingProfile) ? "bridge" : "core"));
   const [coreStep, setCoreStep] = useState(0);
   const [deepStep, setDeepStep] = useState(0);
+  const { user: authUser } = useAuth();
   const [form, setForm] = useState<FormState>(() => fromExisting(existingProfile));
   const [saveError, setSaveError] = useState<string | null>(null);
   const generatingPathRef = useRef<"core" | "deep">("core");
 
-  // Persist core state to localStorage so a refresh during deep doesn't lose it.
+  // Local draft so a refresh mid-onboarding keeps unsaved answers. Keyed
+  // per account: the old global key leaked one person's answers (name,
+  // injuries, body stats) into the next account signed in on the device.
+  const draftKey = authUser?.id ? `volt-onboarding-draft:${authUser.id}` : null;
+  const [draftHydrated, setDraftHydrated] = useState(false);
   useEffect(() => {
+    if (!draftKey || draftHydrated) return;
     try {
-      localStorage.setItem("volt-onboarding-draft", JSON.stringify(form));
-    } catch { /* quota / private mode → ignore */ }
-  }, [form]);
+      localStorage.removeItem("volt-onboarding-draft");
+      const raw = localStorage.getItem(draftKey);
+      const parsed = raw ? (JSON.parse(raw) as Partial<FormState>) : null;
+      setForm(prev => {
+        const next = { ...prev };
+        if (parsed && typeof parsed === "object") {
+          // Fill gaps only — never blank out a value with an empty draft field.
+          for (const [k, v] of Object.entries(parsed)) {
+            const empty = v === "" || v == null || (Array.isArray(v) && v.length === 0);
+            if (!empty) (next as Record<string, unknown>)[k] = v;
+          }
+        }
+        // Sign-up already asked for a first name — don't ask twice.
+        if (!next.name && authUser?.firstName) next.name = authUser.firstName;
+        return next;
+      });
+    } catch { /* corrupt draft / private mode → ignore */ }
+    setDraftHydrated(true);
+  }, [draftKey, draftHydrated, authUser?.firstName]);
 
   useEffect(() => {
-    // Always re-hydrate from the local draft so a refresh during deep
-    // profile preserves both core *and* deep answers. Server-persisted
-    // fields take precedence when present, but the draft fills in any
-    // unsaved deep selections that haven't been POSTed yet.
+    if (!draftKey || !draftHydrated) return;
     try {
-      const raw = localStorage.getItem("volt-onboarding-draft");
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<FormState>;
-        if (parsed && typeof parsed === "object") {
-          setForm(prev => ({ ...prev, ...parsed }));
-        }
-      }
-    } catch { /* corrupt draft → ignore */ }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      localStorage.setItem(draftKey, JSON.stringify(form));
+    } catch { /* quota / private mode → ignore */ }
+  }, [form, draftKey, draftHydrated]);
 
   // Build the dynamic core step list. Pathway extras are slotted in after
   // the goal step (index 3) when the chosen goal maps to a pathway needing
@@ -966,6 +989,10 @@ export default function VoltOnboarding({ existingProfile }: Props) {
           goalType,
           targetWeightLb: path === "deep" && form.targetWeightLb > 0 ? form.targetWeightLb : undefined,
           aggressiveness: 3,
+          equipment: form.equipment,
+          daysPerWeek: form.daysPerWeek,
+          trainingExperience: form.experience || undefined,
+          pathway: GOAL_TO_PATHWAY[form.goal] ?? null,
         });
         macroResult = await macroRes.json();
       } catch (err) {
@@ -984,6 +1011,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         currentWeightLb: form.weightLb,
         activityLevel,
         goalType,
+        trainingGoal: ONBOARDING_GOAL_TO_TRAINING_GOAL[form.goal] ?? null,
         pathway,
         trainingExperience: form.experience || null,
         daysPerWeek: form.daysPerWeek,
@@ -1045,7 +1073,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       return result;
     },
     onSuccess: () => {
-      try { localStorage.removeItem("volt-onboarding-draft"); } catch { /* ignore */ }
+      try { if (draftKey) localStorage.removeItem(draftKey); } catch { /* ignore */ }
       queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
       queryClient.invalidateQueries({ queryKey: ["/api/me/preferences"] });
       const skinLabel = SKINS.find(s => s.id === form.skinPreference)?.label ?? "Aithōs";
@@ -1073,6 +1101,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         heightInches: form.heightInches,
         currentWeightLb: form.weightLb,
         goalType,
+        trainingGoal: ONBOARDING_GOAL_TO_TRAINING_GOAL[form.goal] ?? null,
         pathway,
         trainingExperience: form.experience || null,
         daysPerWeek: form.daysPerWeek,

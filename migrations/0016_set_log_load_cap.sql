@@ -1,0 +1,1 @@
+ALTER TABLE "set_logs" ADD COLUMN "load_cap_pct" real;

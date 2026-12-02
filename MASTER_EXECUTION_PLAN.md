@@ -1,0 +1,65 @@
+# Master execution plan
+
+Dependency-ordered work packages (WP). Each WP ships a user-facing or engineering outcome with an acceptance test. Status: ☐ todo · ◐ in progress · ☑ done (with evidence in `REQUIREMENTS_TRACEABILITY.md`).
+
+QA, security, accessibility and reliability run in every wave; they are not deferred to Wave 7.
+
+## Wave 0 — Baseline and triage
+- ☑ **WP0.1 Reproducible local stack** — isolated PG 16, `db:migrate`, production build, server with local auth. *Accept:* `/readyz` ok, seed counts match catalog. (2026-12-01)
+- ☑ **WP0.2 Real-backend E2E harness** — `e2e/`, `npm run test:e2e`, `.github/workflows/e2e.yml`. *Accept:* athlete + round-trip specs green locally; CI job green on PR.
+- ◐ **WP0.3 Traceability walk** — fill §7–§13 rows by walking each capability in the browser against the real backend.
+
+## Wave 1 — Product experience foundation
+- ☐ **WP1.1 Design system doc → code** — reconcile `DESIGN_SYSTEM.md` with `lib/volt.tsx`, skin tokens and `aithos/honest.tsx` primitives; one Button/Chip/Panel/Section set used by new screens. *Accept:* Quick Workout, Programs, Today use shared primitives; no inline one-off colours outside tokens.
+- ☐ **WP1.2 Responsive matrix** — Playwright projects at 320/390/430/768/1024/1440, Chromium + WebKit; screenshot baselines for Today, Train, Programs, Workout, Nutrition, Coach roster. *Accept:* no horizontal overflow; nav reachable; baselines committed.
+- ☐ **WP1.3 Accessibility pass** — axe in E2E + manual keyboard/focus on the five tabs and workout logger. *Accept:* zero serious/critical axe violations on primary routes.
+
+## Wave 2 — Athlete core and reliability
+- ☑ **WP2.1 Equipment-aware onboarding recommendation** (2026-12-01)
+- ☑ **WP2.2 Onboarding resilience** — resume at bridge, per-account draft, name prefill (2026-12-01)
+- ☑ **WP2.3 Workout reliability** (2026-12-01: reload resume + double-tap; offline queue + timer still open) — duplicate-set prevention, refresh/resume mid-session, offline queue flush, timer consistency. *Accept:* E2E: log sets → reload → resume with sets intact; double-tap logs once.
+- ☑ **WP2.4 Quick Workout on real backend** (2026-12-01) — E2E instant generate → run → complete → history + log notes.
+- ☐ **WP2.5 Progress truthfulness** — e1RM/PR/volume charts from real sets; honest empty states. *Accept:* E2E after two sessions shows correct e1RM.
+
+## Wave 3 — Cross-domain completion
+- ☑ **WP3.1 Scenario A** check-in → reduced session (2026-12-01)
+- ☑ **WP3.2 Scenario B** pain → triage → session (2026-12-01)
+- ☑ **WP3.3 Scenario C** pathway cascade (2026-12-01; stale swaps/overrides still to assert)
+- ☐ **WP3.4 Scenario D** low EA → training + nutrition never contradict.
+- ☐ **WP3.5 Scenario E (extended)** coach edits a custom workout → athlete completes → progression suggestion uses it.
+- ☐ **WP3.6 Scenario F** conflicting wearable observations → dedupe + attribution.
+- ☑ **WP3.7 Nutrition actuation** (2026-12-01; shared resolver; E2E meal/water/supplement on primary tab. Barcode/photo need provider keys) — synthesis kcal delta reaches the target the Nutrition tab shows; log meal/hydration/supplement from the primary tab (E2E).
+- ☐ **WP3.8 Recovery session launch** — prescribed session launchable and completable from Recovery.
+
+## Wave 4 — Unified intelligence
+- ☐ **WP4.1 AI eval suite** — fixtures of representative athletes; deterministic checks (no invented data, pathway/injury awareness, coherence across specialists), run against a recorded or live model in staging.
+- ☐ **WP4.2 Context freshness** — memory invalidation on pain/pathway/coach changes asserted.
+
+## Wave 5 — Coach platform
+- ☐ **WP5.1 Coach onboarding UI E2E** (brand → photo → pricing → … → command center).
+- ☐ **WP5.2 Messaging, scheduling, approvals** round trips.
+- ☐ **WP5.3 Billing in Stripe test mode** (no live charges).
+
+## Wave 6 — Production hardening
+- ◐ **WP6.0 Rate limit per user** ☑ (2026-12-01)
+- ☐ **WP6.1 IDOR sweep** — table-driven ownership tests over every `:id` route.
+- ☐ **WP6.2 Performance budget** — code-split the >500 kB chunk; Lighthouse CI on preview + local prod build.
+- ☐ **WP6.3 Staging** — needs founder infra decision (GCP billing). Blocked.
+
+## Waves 7–8 — Refinement and launch certification
+Visual critique cycles against `DESIGN_SYSTEM.md` acceptance criteria; production smoke; founder acceptance.
+
+## Founder priority order (2026-12-01, supersedes wave order where they differ)
+| P | Work | Status |
+|---|---|---|
+| P0 | Consolidate PRs onto main (#32 → #33; preserve #30's drift gate) | #32 merged. #33 re-opened as **#34**. 2026-12-02: #34's two review findings (compounding load caps) fixed with tests; merge after green CI. #30's drift gate is in #34's CI; #30 can close once #34 lands (founder) |
+| P1 | Integrity, safety, auth: explainable session adjustment; pre-auth rate limits | ☑ 2026-12-01 (`shared/session-adjust.ts`, `server/hardening.ts`); 2026-12-02 single non-compounding load cap (`shared/load-cap.ts`); account recovery missing (founder: email provider) |
+| P2 | Flagship Today + Active Workout, before/after screenshots | ◐ Today plan-first card, check-in prompt, adjustment + why, rest-day path; workout banner overflow fixed (docs/evidence/2026-12-01-today). Next: logger ergonomics, warm-up collapse, rest timer polish |
+| P3 | Distinct goal pathways + primary/secondary goals, migration, coach view | ◐ Identity, profiles, migration + backfill, onboarding, coach view, AI context done (`shared/training-goals.ts`). Next: drive program generation, quick workout, synthesis, nutrition and Progress from the goal profile; goal-change cascade + stale-recommendation invalidation; secondary-goal picker in Profile |
+| P4 | Personalised wellness baselines, cold start, anti-oscillation | ☐ |
+| P5 | Typed AI action system per `AI_AUTONOMY_POLICY.md` + scenario tests | ☐ (policy written) |
+| P6 | Scenario D (low EA) and E-extended, F | ☐ |
+| P7 | Browser matrix (Chromium/WebKit/Firefox, 320–1440), a11y (axe), bundle/perf | ☐ |
+| P8 | Remaining athlete features | ☐ |
+| P9 | Athlete operations readiness (monitoring, backups, support) | ☐ |
+| P10 | Coach platform | ☐ |

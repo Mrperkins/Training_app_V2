@@ -56,7 +56,12 @@ export function SessionBanner({
     display: "flex",
     alignItems: "center",
     gap: 10,
-    width: "100%",
+    // Callers pass margins via className (e.g. "mx-4"); width:100% plus a
+    // margin pushed the banner 2×margin past the viewport (12–32px of
+    // horizontal scroll on the workout screen). The block div fills its
+    // container on its own; the button variant is wrapped instead.
+    boxSizing: "border-box",
+    maxWidth: "100%",
     textAlign: "left",
     lineHeight: 1.45,
     ...(onClick ? { cursor: "pointer" } : {}),
@@ -113,9 +118,11 @@ export function SessionBanner({
 
   if (onClick) {
     return (
-      <button onClick={onClick} data-testid={testid} className={className} style={containerStyle}>
-        {body}
-      </button>
+      <div className={className}>
+        <button onClick={onClick} data-testid={testid} style={{ ...containerStyle, width: "100%" }}>
+          {body}
+        </button>
+      </div>
     );
   }
   return (

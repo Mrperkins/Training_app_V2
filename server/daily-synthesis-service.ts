@@ -11,6 +11,7 @@ import { storage } from "./storage";
 import { db } from "./db";
 import { buildUserContext } from "./user-context";
 import { labelForLocation } from "./pain-triage";
+import { isCheckInForDate, mergeReadiness, subjectiveWellness } from "@shared/subjective-wellness";
 import {
   synthesize,
   type DailySynthesis,
@@ -52,9 +53,18 @@ export async function computeDailySynthesisForUser(
   const profile = ctx.profile;
 
   // ── Readiness (canonical unified-context result) ───────────────────────
-  const readinessVerdict: DailySynthesisSignals["readinessVerdict"] =
+  // Today's check-in is the athlete's own report of how they slept and
+  // feel. It feeds readiness alongside HRV/ACWR (worse verdict wins), so a
+  // rough morning changes the plan even without a wearable.
+  const objectiveVerdict: DailySynthesisSignals["readinessVerdict"] =
     ctx.readiness?.verdict ?? "unknown";
-  const readinessReasons: string[] = ctx.readiness?.reasons ?? [];
+  const todaysCheckIn = isCheckInForDate(ctx.latestCheckIn?.recordedAt, date, localDateKey) ? ctx.latestCheckIn : null;
+  const wellness = subjectiveWellness(todaysCheckIn);
+  const readinessVerdict = mergeReadiness(objectiveVerdict, wellness.verdict);
+  const readinessReasons: string[] = [
+    ...(ctx.readiness?.reasons ?? []),
+    ...(wellness.verdict === "caution" || wellness.verdict === "stop" ? [`Check-in: ${wellness.reasons.join(", ")}`] : []),
+  ];
   const acwr: number | null = ctx.readiness?.acwr ?? null;
 
   // ── Energy availability (latest persisted snapshot) ───────────────────
@@ -149,7 +159,10 @@ export async function computeDailySynthesisForUser(
     hydrationPct,
   };
 
-  const result = synthesize(signals, date);
+  const result: DailySynthesis = {
+    ...synthesize(signals, date),
+    inputs: { checkedInToday: !!todaysCheckIn, objectiveReadiness: objectiveVerdict !== "unknown" },
+  };
 
   try {
     await storage.upsertDailySynthesis({
