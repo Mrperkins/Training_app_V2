@@ -1931,9 +1931,14 @@ export default function Workout() {
         Math.abs((a.setNumber ?? 0) - targetSetNum) - Math.abs((b.setNumber ?? 0) - targetSetNum)
       )[0];
     }
-    const weight = match?.weight != null ? String(match.weight) : "";
+    // On a capped day (readiness, pain, rehab, forced deload) the server's
+    // capped prescription replaces last session's weight, and today's
+    // adjusted RPE target replaces last session's RPE.
+    const prog = pe.id === currentPE?.id ? currentProgression : undefined;
+    const capped = !!prog && (prog.loadCap?.capPct ?? 1) < 1 && prog.suggestedWeight > 0;
+    const weight = capped ? String(prog!.suggestedWeight) : match?.weight != null ? String(match.weight) : "";
     const reps = match?.reps != null ? String(match.reps) : (pe.reps ? String(pe.reps).split("-")[0] : "");
-    const rpe = match?.rpe != null ? String(match.rpe) : (pe.rpe != null ? String(pe.rpe) : "");
+    const rpe = capped && pe.rpe != null ? String(pe.rpe) : match?.rpe != null ? String(match.rpe) : (pe.rpe != null ? String(pe.rpe) : "");
     return { weight, reps, rpe };
   };
 
@@ -1995,6 +2000,14 @@ export default function Workout() {
   const { data: lastSessionSetsRaw } = useQuery<SetLog[]>({
     queryKey: ["/api/exercises", currentExerciseId, "last-sets"],
     enabled: !!currentExerciseId,
+  });
+  // Today's prescription for the active exercise (same query as the
+  // suggestion card). When a load cap is active, autofill uses it instead
+  // of last session's weight, so "Same weight" / "Log All Sets" can't log
+  // an uncapped load on a capped day.
+  const { data: currentProgression } = useQuery<ProgressionData>({
+    queryKey: [currentExerciseId && currentPE ? progressionUrlFor(currentExerciseId, currentPE.reps, currentPE.rpe) : "/api/exercises/none/progression"],
+    enabled: !!currentExerciseId && !!currentPE,
   });
   const lastSessionSets = useMemo(() => {
     if (!lastSessionSetsRaw || lastSessionSetsRaw.length === 0) return [] as SetLog[];
@@ -3296,7 +3309,7 @@ export default function Workout() {
           </div>
 
           <SuggestedSection
-            exerciseId={currentPE.exerciseId}
+            exerciseId={currentExerciseId ?? currentPE.exerciseId}
             targetReps={currentPE.reps}
             targetRpe={currentPE.rpe}
           />
@@ -3463,6 +3476,15 @@ export default function Workout() {
   );
 }
 
+/** One URL per (exercise, target) so the suggestion card and the set autofill share a cached prescription. */
+function progressionUrlFor(exerciseId: number, targetReps: string | null | undefined, targetRpe: number | null | undefined): string {
+  const params = new URLSearchParams();
+  if (targetRpe != null) params.set("targetRpe", String(targetRpe));
+  if (targetReps) params.set("targetReps", targetReps);
+  const qs = params.toString();
+  return `/api/exercises/${exerciseId}/progression${qs ? `?${qs}` : ""}`;
+}
+
 interface ProgressionData {
   suggestedWeight: number;
   suggestedAction: "increase" | "hold" | "deload" | "new";
@@ -3491,6 +3513,7 @@ interface ProgressionData {
   // includes it; never apply it again here.
   painCap?: { active: boolean; capPct: number; reductionPct: number; locations: string[]; reason: string } | null;
   uncappedSuggestedWeight?: number;
+  loadCap?: { capPct: number; baselineCap: number; skippedCappedSessions: number };
 }
 
 function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
@@ -3499,13 +3522,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
   targetRpe: number | null;
 }) {
   const { weightUnit } = useUnits();
-  const progressionUrl = (() => {
-    const params = new URLSearchParams();
-    if (targetRpe !== null) params.set("targetRpe", String(targetRpe));
-    if (targetReps) params.set("targetReps", targetReps);
-    const qs = params.toString();
-    return `/api/exercises/${exerciseId}/progression${qs ? `?${qs}` : ""}`;
-  })();
+  const progressionUrl = progressionUrlFor(exerciseId, targetReps, targetRpe);
 
   const { data: progression, isLoading } = useQuery<ProgressionData>({
     queryKey: [progressionUrl],
