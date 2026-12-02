@@ -256,3 +256,49 @@ test("Load caps: on a capped day, Same weight and Log All Sets fill the capped l
   expect(sets.every(s => s.loadCapPct === 0.7)).toBeTruthy();
   await evidence(page, "load-cap-log-all-capped", { fullPage: true });
 });
+
+test("Load caps: the wedding post-event Transition is one recorded cap and never compounds across sessions", async ({ page }) => {
+  const { day1 } = await athleteWithProgram(page);
+  const [squat] = await json<ProgRow[]>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  const progUrl = `/api/exercises/${squat.exerciseId}/progression?targetRpe=7&targetReps=10`;
+
+  // A normal session before the switch: 3 × 10 @ 100 lb, RPE on target → hold 100.
+  await logSession(page, day1.id, squat, 100);
+  expect((await json<Progression>(page.request, progUrl)).suggestedWeight).toBe(100);
+
+  // Wedding pathway, event 30 days ago → open-ended fade-out Transition (85% load).
+  const past = new Date(Date.now() - 30 * 86_400_000).toLocaleDateString("en-CA");
+  const prof = await page.request.post("/api/profile", { data: { pathway: "wedding", weddingEventDate: past } });
+  expect(prof.ok(), await prof.text()).toBeTruthy();
+  const first = await json<Progression & { weddingPrepBlock?: { block: string } | null }>(page.request, progUrl);
+  expect(first.weddingPrepBlock?.block).toBe("Transition");
+  expect(first.suggestedWeight).toBe(85);
+  expect(first.suggestedAction).toBe("deload");
+  // The UI's capped-day autofill keys off loadCap, so the Transition must show up there.
+  expect(first.loadCap?.capPct).toBe(0.85);
+
+  // The athlete trains the prescribed 85. That lighter session records its cap…
+  const lighter = await logSession(page, day1.id, squat, 85);
+  const sets = await json<Array<{ loadCapPct: number | null }>>(page.request, `/api/workout-logs/${lighter}/sets`);
+  expect(sets.map(s => s.loadCapPct)).toEqual([0.85, 0.85, 0.85]);
+
+  // …so the next post-event session is still 85% of the normal 100, not 85% of 85 (≈72).
+  const next = await json<Progression>(page.request, progUrl);
+  expect(next.suggestedWeight).toBe(85);
+  expect(next.loadCap?.skippedCappedSessions).toBe(1);
+
+  // The workout shows that same 85 under the post-event banner.
+  await page.goto("/workout");
+  await expect(page.getByTestId("card-wedding-prep-banner-transition")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("text-suggested-weight")).toHaveText("85", { timeout: 20_000 });
+  await evidence(page, "load-cap-wedding-transition", { fullPage: true });
+
+  // And it combines with other caps as one: a knee pain reduce_load (70%) wins outright, not 0.85 × 0.7 ≈ 60%.
+  const report = await page.request.post("/api/pain-reports", {
+    data: { location: "knee_right", severity: 5, painType: "dull_ache", aggravators: ["squatting"], onset: "today", notes: "Ache on the descent" },
+  });
+  expect(report.status(), await report.text()).toBe(201);
+  const withPain = await json<Progression>(page.request, progUrl);
+  expect(withPain.loadCap?.capPct).toBe(0.7);
+  expect(withPain.suggestedWeight).toBe(70);
+});

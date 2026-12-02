@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { combineLoadCaps, effectiveLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "../shared/load-cap";
+import { combineLoadCaps, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "../shared/load-cap";
 import { synthesisLoadCap } from "../shared/session-adjust";
 
 const mods = (over: Partial<{ reduceLoadMuscleGroups: string[]; avoidMuscleGroups: string[]; loadReductionPct: number }> = {}) => ({
@@ -60,4 +60,17 @@ test("a session's cap is the most restrictive recorded on its sets; legacy rows 
   assert.equal(sessionLoadCap([null, 0.85, 0.7]), 0.7);
   assert.equal(sessionLoadCap([null, null]), 1);
   assert.equal(sessionLoadCap([]), 1);
+});
+
+test("wedding post-event Transition is a cap (maintenance 85%); Realization keeps load", () => {
+  assert.equal(eventTransitionLoadCap({ block: "Transition", intensityMultiplier: 0.85 }), 0.85);
+  assert.equal(eventTransitionLoadCap({ block: "Realization", intensityMultiplier: 1 }), 1);
+  assert.equal(eventTransitionLoadCap({ block: "Accumulation", intensityMultiplier: 1 }), 1);
+  assert.equal(eventTransitionLoadCap(null), 1);
+  assert.equal(eventTransitionLoadCap({ block: "Transition", intensityMultiplier: Number.NaN }), 1, "invalid multipliers are ignored");
+  // Combined once with pain (70%), not 0.85 × 0.70 ≈ 0.595.
+  assert.equal(combineLoadCaps([eventTransitionLoadCap({ block: "Transition", intensityMultiplier: 0.85 }), painLoadCap("quads", mods())]), 0.7);
+  // A maintenance session recorded at 0.85 is skipped as baseline, so the next session is 85% of normal again.
+  const pick = progressionBaseline([{ loadCap: 0.85, w: 85 }, { loadCap: null, w: 100 }]);
+  assert.equal(pick.sessions[0].w, 100);
 });
