@@ -5,7 +5,7 @@ Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION
 _Last updated: 2026-12-02 (Session B, scheduled evaluation)_
 
 ## Repository
-- `main`: `cf263e4` (#34 merged 2026-12-02: governance docs, E2E harness, session adjustment, goal identity, single load cap).
+- `main`: `f0514dc` (2026-12-02: #34 single load cap → #35 capped autofill + sign-up race → Session B #36 wedding Transition cap, #37 320px/a11y + E2E helper race).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
 ## 2026-12-02 Session A — load caps (PR #34 review findings)
