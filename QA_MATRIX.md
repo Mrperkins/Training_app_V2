@@ -7,11 +7,11 @@ What each layer must prove, where it lives, and how to run it.
 | Types | whole repo (client, server, shared) | `tsconfig.json` | `npm run check` | Release Gate |
 | Unit / engine | pure engines: synthesis, readiness, nutrition, strength, rehab, athletic testing, quick workout, recommendation, wellness, metering | `test/*.test.ts` | `npm test` | Release Gate |
 | Architecture contracts | interconnection + portal contracts | `test/interconnection-architecture.test.ts`, `test/portal-contract.test.ts` | `npm test` | Release Gate |
-| Real-backend E2E | athlete journey, coach round trip, cross-domain scenarios | `e2e/*.spec.ts` | `npm run test:e2e` (see `e2e/README.md`) | `e2e.yml` |
-| Migrations | apply to empty DB; drift | `migrations/`, `scripts/ci-migrate.mjs` | `npm run db:migrate` | `e2e.yml` (apply); drift: PR #30 |
+| Real-backend E2E | athlete journey, coach round trip, cross-domain scenarios + load caps (incl. wedding Transition), sign-up race, Today, nutrition, quick workout, workout reliability, 320px/a11y (`mobile-a11y.spec.ts`), helper timing (`harness-register.spec.ts`) | `e2e/*.spec.ts` | `npm run test:e2e` (see `e2e/README.md`) | `e2e.yml` |
+| Migrations | apply to empty DB; drift | `migrations/`, `scripts/ci-migrate.mjs` | `npm run db:migrate` | `e2e.yml` (apply + drift check) |
 | Static preview | Pages build + base path + sample-data label | `vite.preview.config.ts`, `client/src/preview/` | `PAGES_BASE=/Training_app_V2/ npx vite build --config vite.preview.config.ts` | `pages-preview.yml` |
-| Visual / responsive | 320–1440px, Chromium + WebKit | planned (WP1.2) | — | — |
-| Accessibility | axe + keyboard | planned (WP1.3) | — | — |
+| Visual / responsive | 320–1440px, Chromium + WebKit | planned (WP1.2); interim: `e2e/mobile-a11y.spec.ts` (Profile, Workout at 320px) | `npm run test:e2e` | `e2e.yml` (partial) |
+| Accessibility | axe + keyboard | planned (WP1.3); interim: accessible-name assertions in `e2e/mobile-a11y.spec.ts` | `npm run test:e2e` | `e2e.yml` (partial) |
 | Performance | bundle, LCP/INP/CLS lab | planned (WP6.2) | — | — |
 | Security | ownership/IDOR, auth, rate limits | `test/hardening.test.ts` + E2E 403 checks; sweep planned (WP6.1) | `npm test` | partial |
 
@@ -19,6 +19,7 @@ What each layer must prove, where it lives, and how to run it.
 Requirements alignment · functional correctness · real data · persistence · authorization · error handling · responsive · visual consistency · accessibility · regression test · cross-domain effects. Record the commands and results in the day's engineering log.
 
 ## Known test-environment notes
+- Production mode needs `SESSION_SECRET` ≥ 16 characters, otherwise `/readyz` returns `failed`.
 - The production cookie is `secure`; E2E sends `X-Forwarded-Proto: https` (app trusts one proxy hop).
 - No third-party keys in E2E: AI, Stripe, email, SMS, wearables run their fallback/disabled paths. Live-integration tests belong in staging.
 - Sandbox here blocks outbound HTTP (fonts, wger images); harmless console errors.
