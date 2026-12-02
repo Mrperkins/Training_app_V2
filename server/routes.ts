@@ -62,7 +62,7 @@ import {
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
-import { combineLoadCaps, effectiveLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
+import { combineLoadCaps, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
 import {
   ensemble1RM,
@@ -5420,17 +5420,29 @@ export async function registerRoutes(
 
     // Task #280 — mandatory deload window (70%).
     let forcedDeloadActiveUntil: Date | null = null;
+    // Task #278 — wedding-prep post-event Transition (maintenance load).
+    // One of the caps, so the sets done under it record it and a
+    // maintenance session never becomes the next session's baseline.
+    let transitionCapBlock: { active: boolean; capPct: number; daysToEvent: number; reason: string } | null = null;
     try {
-      const profileForDeload = await storage.getUserProfile(userId);
-      const fdu = profileForDeload?.forcedDeloadUntil ?? null;
+      const profileForCaps = await storage.getUserProfile(userId);
+      const fdu = profileForCaps?.forcedDeloadUntil ?? null;
       if (fdu) {
         const fduDate = fdu instanceof Date ? fdu : new Date(fdu);
         if (!Number.isNaN(fduDate.getTime()) && fduDate.getTime() > Date.now()) {
           forcedDeloadActiveUntil = fduDate;
         }
       }
+      if (profileForCaps?.pathway === "wedding" && profileForCaps.weddingEventDate) {
+        const { computeWeddingPrepBlock } = await import("@shared/wedding-prep");
+        const wp = computeWeddingPrepBlock({ eventDateISO: profileForCaps.weddingEventDate, today: new Date() });
+        const capPct = eventTransitionLoadCap(wp);
+        if (wp && capPct < 1) {
+          transitionCapBlock = { active: true, capPct, daysToEvent: wp.daysToEvent, reason: wp.blockSummary };
+        }
+      }
     } catch (deloadErr) {
-      console.error("[load-cap/forced-deload] lookup failed:", (deloadErr as Error).message);
+      console.error("[load-cap/profile] lookup failed:", (deloadErr as Error).message);
     }
 
     const cap = combineLoadCaps([
@@ -5438,8 +5450,9 @@ export async function registerRoutes(
       rehabCapBlock?.capPct,
       painCapBlock?.capPct,
       readinessCapBlock?.capPct,
+      transitionCapBlock?.capPct,
     ]);
-    return { cap, readinessCapBlock, painCapBlock, rehabCapBlock, forcedDeloadActiveUntil };
+    return { cap, readinessCapBlock, painCapBlock, rehabCapBlock, forcedDeloadActiveUntil, transitionCapBlock };
   }
 
   app.get("/api/exercises/:id/progression", isAuthenticated, async (req, res) => {
@@ -5721,13 +5734,10 @@ export async function registerRoutes(
         });
         if (wp && (wp.block === "Realization" || wp.block === "Transition")) {
           if (wp.block === "Transition") {
-            // Post-event recovery: cap working load and flip the action.
-            if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
-              suggestedWeight = roundWeight(suggestedWeight * wp.intensityMultiplier);
-            }
-            if (rpeBasedSuggestedWeight != null) {
-              rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * wp.intensityMultiplier);
-            }
+            // Post-event recovery: the working-load cut is one of today's
+            // caps (resolveTodayLoadCaps → applied once below, recorded on
+            // the sets), so it never compounds across sessions or with a
+            // pain/readiness cap. Here we only flip the action.
             suggestedAction = "deload";
             progressionReason = wp.blockSummary;
           } else {
@@ -5787,7 +5797,7 @@ export async function registerRoutes(
       }
       // A one-day "reduce" (readiness or a pain reduce_load) is a lighter
       // day, not a deload — don't relabel the progression as a deload for it.
-      const onlyLighterDay = !forcedDeloadActiveUntil && !rehabCapBlock && (readinessCapBlock == null || readinessCapBlock.directive === "reduce");
+      const onlyLighterDay = !forcedDeloadActiveUntil && !rehabCapBlock && !todayCaps.transitionCapBlock && (readinessCapBlock == null || readinessCapBlock.directive === "reduce");
       if (!onlyLighterDay) suggestedAction = "deload";
       else if (suggestedAction === "increase") suggestedAction = "hold";
       if (forcedDeloadActiveUntil) {

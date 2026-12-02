@@ -5,7 +5,8 @@
  *
  * Caps come from several deterministic sources (Daily Synthesis directive,
  * an active pain report's reduce_load plan, a rehab phase, a forced-deload
- * window). They never multiply: the single most restrictive cap applies.
+ * window, a wedding-prep post-event Transition). They never multiply: the
+ * single most restrictive cap applies.
  *
  * Every set logged under a cap records that cap (`set_logs.load_cap_pct`).
  * Progression then builds from the most recent *uncapped* sessions, so a
@@ -14,7 +15,7 @@
  * as the cap lifts.
  */
 
-export type LoadCapSource = "readiness" | "pain" | "rehab" | "forced_deload";
+export type LoadCapSource = "readiness" | "pain" | "rehab" | "forced_deload" | "event_transition";
 
 export interface LoadCap {
   source: LoadCapSource;
@@ -43,6 +44,19 @@ export function painLoadCap(
   if (!mods.reduceLoadMuscleGroups.some(m => m.toLowerCase() === mg)) return 1;
   const pct = Math.max(0, Math.min(100, mods.loadReductionPct || 0));
   return pct > 0 ? 1 - pct / 100 : 1;
+}
+
+/**
+ * Wedding-prep post-event Transition: a maintenance load (intensityMultiplier,
+ * 0.85) until the athlete picks a new pathway. It is a cap like the others:
+ * recorded on the sets done under it, so a maintenance session is never the
+ * next session's baseline (otherwise 100 → 85 → 72 → … every session).
+ * Realization keeps load (volume only), so it is not a cap.
+ */
+export function eventTransitionLoadCap(block: { block: string; intensityMultiplier: number } | null | undefined): number {
+  if (!block || block.block !== "Transition") return 1;
+  const m = block.intensityMultiplier;
+  return Number.isFinite(m) && m > 0 && m < 1 ? m : 1;
 }
 
 export interface CappedSession {
