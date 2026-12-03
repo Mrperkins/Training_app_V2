@@ -46,7 +46,7 @@ import {
   prescribeCardio, safetyGuardrails, summarizeWeeklyAerobic,
   MICT_MIN_PER_WEEK_FLOOR, MICT_MIN_PER_WEEK_CEIL,
 } from "./cardio-engine";
-import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus } from "./creatine-engine";
+import { simulateCreatineSaturation, buildDailyDosesFromLogs, makeLoadingPlan, getCreatineStatus, creatineTrackingState } from "./creatine-engine";
 import { classifyCreatinePhase } from "@shared/creatine-phase";
 import { defaultApreProtocolForExercise, isMainCompoundLift } from "@shared/apre-defaults";
 import { computeDosing, lbToKg, loadingDaysElapsedFromDate, SUPPLEMENT_CATALOG, type SupplementKey } from "@shared/supplement-dosing";
@@ -62,7 +62,7 @@ import {
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
-import { combineLoadCaps, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
+import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
 import {
   ensemble1RM,
@@ -5638,68 +5638,75 @@ export async function registerRoutes(
       console.error("[vbt/auto-rescale] lookup failed:", (err as Error).message);
     }
 
-    // Task #280 — Cycle-phase training intensity modifier (server-side
-    // companion to the nutrition/cycleAdjustment intensityBias). Applied
-    // after VBT auto-rescale but BEFORE the forced-deload cap so the
-    // deload always wins. Only fires for athletes who have opted into
-    // cycle tracking; phase=unknown is a no-op so coachless tracking-off
-    // athletes are never modulated. Multipliers are intentionally small
-    // (±3%) to nudge load within a single session — periodisation across
-    // weeks remains the coach's job. The phase is never surfaced to the
-    // coach; the response only carries the resulting multiplier and a
-    // generic bias label so this endpoint cannot leak cycle context.
+    // Task #280 — Cycle-phase training intensity nudge (server-side
+    // companion to the nutrition/cycleAdjustment intensityBias): ±3% for
+    // athletes who opted into cycle tracking; phase=unknown is a no-op.
+    // It is resolved here but applied together with today's caps below,
+    // once (shared/load-cap.ts → cycleNudgeFactor): never on top of a cap,
+    // and taken back out of a baseline session that was itself nudged, so
+    // same-phase sessions don't compound. The phase is never surfaced to
+    // the coach and never recorded on set logs.
     let cycleLoadAdjustment: {
       phase: "follicular" | "ovulatory" | "luteal" | "menstrual";
       intensityBias: "increase" | "reduce";
       multiplier: number;
+      effectiveMultiplier: number;
     } | null = null;
+    let cycleFactor = 1;
+    let cycleFactorUncapped = 1;
     try {
       const profileForCycle = await storage.getUserProfile(userId);
       const trackingOn = !!profileForCycle?.cycleTrackingOptIn && profileForCycle?.sex !== "male";
       if (trackingOn) {
+        const { computeCyclePhase } = await import("@shared/cycle-phase");
         // Use the dedicated period-start lookup so phase still resolves on
         // days when today's log carries flow/symptoms but no period start
         // (the latest non-null start can be many days back). Matches the
         // pattern used by /api/check-in/adapt and /api/nutrition/targets.
         const latestStart = await storage.getLatestMenstrualPeriodStart(userId);
-        if (latestStart?.periodStartDate) {
-          const { computeCyclePhase } = await import("@shared/cycle-phase");
-          const phaseResult = computeCyclePhase({
-            periodStartDate: latestStart.periodStartDate,
-            cycleLengthDays: latestStart.cycleLengthDays ?? 28,
-            today: new Date(),
-          });
-          const phase = phaseResult.phase;
-          let mult: number | null = null;
-          let bias: "increase" | "reduce" | null = null;
-          if (phase === "follicular" || phase === "ovulatory") {
-            mult = 1.03;
-            bias = "increase";
-          } else if (phase === "luteal" || phase === "menstrual") {
-            mult = 0.97;
-            bias = "reduce";
-          }
-          if (mult != null && bias) {
-            if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
-              suggestedWeight = roundWeight(suggestedWeight * mult);
+        const phase = latestStart?.periodStartDate
+          ? computeCyclePhase({ periodStartDate: latestStart.periodStartDate, cycleLengthDays: latestStart.cycleLengthDays ?? 28, today: new Date() }).phase
+          : "unknown";
+        const todayNudge = cycleLoadNudge(phase);
+
+        // The nudge the baseline session was lifted under: its phase on the
+        // day it was done, from the period start that preceded it. A capped
+        // session had no nudge (the cap was the ceiling).
+        let baselineNudge = 1;
+        if (!baselineIsCapped) {
+          const baseLog = await storage.getWorkoutLog(last.workoutLogId);
+          const doneAt = baseLog?.completedAt ? new Date(baseLog.completedAt) : null;
+          if (doneAt && !Number.isNaN(doneAt.getTime())) {
+            const doneKey = doneAt.toISOString().slice(0, 10);
+            const starts = (await storage.getMenstrualCycleLogs(userId, { limit: 180 }))
+              .filter(l => !!l.periodStartDate && l.periodStartDate <= doneKey)
+              .sort((a, b) => (a.periodStartDate! < b.periodStartDate! ? 1 : -1));
+            const anchor = starts[0];
+            if (anchor?.periodStartDate) {
+              baselineNudge = cycleLoadNudge(computeCyclePhase({ periodStartDate: anchor.periodStartDate, cycleLengthDays: anchor.cycleLengthDays ?? 28, today: doneAt }).phase);
             }
-            if (rpeBasedSuggestedWeight != null) {
-              rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * mult);
-            }
-            cycleLoadAdjustment = {
-              phase: phase as "follicular" | "ovulatory" | "luteal" | "menstrual",
-              intensityBias: bias,
-              multiplier: mult,
-            };
           }
+        }
+
+        cycleFactor = cycleNudgeFactor({ todayNudge, baselineNudge, cappedToday: anyCapToday });
+        cycleFactorUncapped = cycleNudgeFactor({ todayNudge, baselineNudge, cappedToday: false });
+        if (!anyCapToday && todayNudge !== 1 && phase !== "unknown") {
+          cycleLoadAdjustment = {
+            phase,
+            intensityBias: todayNudge > 1 ? "increase" : "reduce",
+            multiplier: todayNudge,
+            effectiveMultiplier: Math.round(cycleFactor * 10000) / 10000,
+          };
         }
       }
     } catch (cycleErr) {
+      cycleFactor = 1;
+      cycleFactorUncapped = 1;
       console.error("[progression/cycle-load] modulator failed:", (cycleErr as Error).message);
     }
 
     // Task #278 — Wedding Prep peaking-mesocycle modulator. Runs after
-    // VBT auto-rescale and the cycle-phase nudge, but BEFORE the forced
+    // VBT auto-rescale and the cycle-phase lookup, but BEFORE the forced
     // deload cap so an emergency cap always wins. Pure date math; the
     // helper is recomputed per request, so a date change rebases the
     // whole timeline automatically.
@@ -5784,17 +5791,23 @@ export async function registerRoutes(
     // pain, today's readiness) once, so they never silently multiply. When
     // progression had to build from a capped day, only the part of today's
     // cap beyond that day's cap applies (shared/load-cap.ts).
-    const uncappedSuggestedWeight = suggestedWeight;
-    if (anyCapToday) {
-      const cap = effectiveLoadCap(todayCaps.cap, baseline.baselineCap);
-      if (cap < 1) {
-        if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
-          suggestedWeight = roundWeight(suggestedWeight * cap);
-        }
-        if (rpeBasedSuggestedWeight != null) {
-          rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * cap);
-        }
+    // The cycle nudge is applied in the same step (cycleFactor is 1 on a
+    // capped day, or only takes a nudged baseline back to normal), and the
+    // weight is rounded once.
+    const uncappedSuggestedWeight = typeof suggestedWeight === "number" && suggestedWeight > 0 && cycleFactorUncapped !== 1
+      ? roundWeight(suggestedWeight * cycleFactorUncapped)
+      : suggestedWeight;
+    const capFactor = anyCapToday ? effectiveLoadCap(todayCaps.cap, baseline.baselineCap) : 1;
+    const loadFactor = capFactor * cycleFactor;
+    if (loadFactor !== 1) {
+      if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
+        suggestedWeight = roundWeight(suggestedWeight * loadFactor);
       }
+      if (rpeBasedSuggestedWeight != null) {
+        rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * loadFactor);
+      }
+    }
+    if (anyCapToday) {
       // A one-day "reduce" (readiness or a pain reduce_load) is a lighter
       // day, not a deload — don't relabel the progression as a deload for it.
       const onlyLighterDay = !forcedDeloadActiveUntil && !rehabCapBlock && !todayCaps.transitionCapBlock && (readinessCapBlock == null || readinessCapBlock.directive === "reduce");
@@ -7682,9 +7695,15 @@ export async function registerRoutes(
     const logs = await storage.getCreatineLogs(userId);
     const dailyDoses = buildDailyDosesFromLogs(logs, 90);
     const simulation = simulateCreatineSaturation(dailyDoses);
+    const tracking = creatineTrackingState(dailyDoses, logs.length > 0);
+    if (!tracking.tracking) {
+      // Nothing logged in the window: no modelled percentage, no "Depleted".
+      return res.json({ tracking: false, current: null, status: tracking.status, history: [], totalDays: logs.length });
+    }
     const current = simulation[simulation.length - 1] || { muscle: 0, brain: 0, doseG: 0, date: "", day: 0 };
     const status = getCreatineStatus(current.muscle);
     res.json({
+      tracking: true,
       current,
       status,
       history: simulation.slice(-30),

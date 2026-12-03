@@ -2,11 +2,24 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-02 (Session B, scheduled evaluation)_
+_Last updated: 2026-12-03 (Session A, scheduled engineering)_
 
 ## Repository
-- `main`: `f0514dc` (2026-12-02: #34 single load cap → #35 capped autofill + sign-up race → Session B #36 wedding Transition cap, #37 320px/a11y + E2E helper race).
+- `main`: `3adbcd9` (2026-12-02: #34 single load cap → #35 capped autofill + sign-up race → Session B #36 wedding Transition cap, #37 320px/a11y + E2E helper race, #38 docs).
+- **Open:** `feat/truthful-loads-2026-12-03` (2026-12-03 Session A, below).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-03 Session A — cycle nudge into the single cap; truthful creatine + workout labels
+- **Fixed (P1 integrity):** the ±3% cycle-phase nudge multiplied before the cap and was never taken back out.
+  - On `main`, a pain-capped (70%) follicular day prescribed 75 lb to a 100 lb lifter.
+  - Same-phase sessions ratcheted 100 → 105 → ….
+  - Now `cycleLoadNudge`/`cycleNudgeFactor` in `shared/load-cap.ts`: no nudge on a capped day, a nudged baseline is de-nudged, nudge and cap are applied once and rounded once.
+  - The nudge is not written to `set_logs` (that would disclose cycle phase to coaches).
+- **Fixed (P2 truthful UI):** Profile/creatine showed "0% · Depleted" for athletes who never logged creatine. Now `tracking: false` gives a "Not tracking" (or "No recent doses") empty state with no percentage.
+- **Fixed (P2 workout):**
+  - Previous performance now shows the last session's best set, the same session as "Last Session", flagged "lighter day (~70%)" when it was capped. An earlier heavier set is labelled as such.
+  - The Deload chip uses a downward icon.
+- Gates: tsc 0 · `npm test` 253/253 · build 0 · migrate 17/17 on an empty DB · drift clean · `test:e2e` 21/21. The 3 new E2E specs fail on a `main` build. Details: `docs/engineering-log/2026-12-03.md`.
 
 ## 2026-12-02 Session A — load caps (PR #34 review findings)
 - **Fixed (P1 integrity):** load caps compounded. A set logged under a cap became the next day's baseline (deload 100 → 70 → 50 lb), and full load never came back. And a pain reduce_load stacked on the synthesis "reduce" caused by the same pain report (server 85%, then the client applied another 30% ≈ 60%, against the prescribed 70%).
@@ -45,9 +58,8 @@ _Last updated: 2026-12-02 (Session B, scheduled evaluation)_
 9. Quick workouts only appeared in history if a program was active, and then were labelled as program day 1; unfinished logs could appear in "recent sessions".
 
 ## Open defects / observations (not yet fixed)
-- **P2 truthful UI** Profile "Creatine status" shows red "0% · DEPLETED" for athletes who never logged creatine (`server/creatine-engine.ts:getCreatineStatus`, `client/src/pages/profile.tsx` `card-creatine-summary`). Needs an honest empty state ("Not tracking creatine").
-- **P3** Menstrual-cycle ±3% load nudge still multiplies outside `shared/load-cap.ts` and isn't recorded (stacks on a capped day: 0.7 × 1.03). The wedding Transition was moved into the cap in #36.
-- **P3** Workout "Last Best Set" (heaviest of the last 10 sets) can disagree with "Last Session" after a capped day; label is ambiguous. Suggestion card uses an upward trend icon for Deload.
+- ~~P2 creatine "0% · Depleted"~~, ~~P3 cycle nudge outside the cap~~, ~~P3 "Last Best Set" ambiguity + Deload up-arrow~~: fixed 2026-12-03 (branch `feat/truthful-loads-2026-12-03`).
+- **P3** On a capped day the suggestion reason can read "RPE was high (7.0). Hold weight until RPE comes down" (the day's adjusted target RPE is 5). True, but it reads as criticism of a session done as prescribed.
 - **P3** 320px sweep: 1–3 small/unnamed controls each on Recovery, Programs, Quick Workout, Profile, not yet itemised (WP1.3 axe pass).
 - **P3** Sets logged before 2026-12-02 have no recorded cap, so capped days in older history still count as baseline.
 - **P2** Main client chunk > 500 kB (Vite warning) — perf WP6.2.
@@ -66,5 +78,4 @@ CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**First (small, P2 truthful UI):** the Creatine-status honest empty state above, with an E2E for a new athlete. Then:
 **WP3.4 Scenario D (low EA)** — create an EA snapshot in the `low_clinical` band (via the energy-availability endpoints), assert synthesis +400 kcal reaches the Nutrition tab target, Low-EA set cap applies to the session, and fat-loss deficit pauses — no contradiction between training and nutrition. Then **WP5.1 coach onboarding UI E2E**. Then WP1.2 responsive matrix (add WebKit + 320/768/1440 projects).

@@ -302,3 +302,44 @@ test("Load caps: the wedding post-event Transition is one recorded cap and never
   expect(withPain.loadCap?.capPct).toBe(0.7);
   expect(withPain.suggestedWeight).toBe(70);
 });
+
+test("Load caps: the cycle nudge never stacks on a cap and doesn't compound within a phase", async ({ page }) => {
+  const { day1 } = await athleteWithProgram(page);
+  // A cycle-tracking athlete on day 9 of a 28-day cycle (follicular → +3% nudge).
+  expect((await page.request.post("/api/profile", { data: { sex: "female" } })).ok()).toBeTruthy();
+  const opt = await page.request.patch("/api/cycle/opt-ins", { data: { trackingOptIn: true } });
+  expect(opt.ok(), await opt.text()).toBeTruthy();
+  const start = new Date(Date.now() - 8 * 86_400_000).toISOString().slice(0, 10);
+  const cyc = await page.request.post("/api/cycle/logs", { data: { logDate: start, periodStartDate: start, cycleLengthDays: 28 } });
+  expect(cyc.status(), await cyc.text()).toBe(201);
+  await json(page.request, "/api/daily-synthesis");
+
+  const [squat] = await json<ProgRow[]>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  const progUrl = `/api/exercises/${squat.exerciseId}/progression?targetRpe=7&targetReps=10`;
+  type CycleProg = Progression & { cycleLoadAdjustment: { multiplier: number; effectiveMultiplier: number } | null };
+
+  // She lifts 100 today, in the same follicular phase, at the target RPE.
+  await logSession(page, day1.id, squat, 100);
+  const same = await json<CycleProg>(page.request, progUrl);
+  // That 100 already carried today's +3%: hold it. Before the fix it became 100 × 1.03 (and 1.03 again each session).
+  expect(same.suggestedWeight).toBe(100);
+  expect(same.cycleLoadAdjustment?.multiplier).toBe(1.03);
+  expect(same.cycleLoadAdjustment?.effectiveMultiplier).toBe(1);
+
+  // Knee pain → a 70% cap on squats. The cap is the ceiling: no +3% on top of it.
+  const report = await page.request.post("/api/pain-reports", {
+    data: { location: "knee_right", severity: 5, painType: "dull_ache", aggravators: ["squatting"], onset: "today", notes: "Ache on the descent" },
+  });
+  expect(report.status(), await report.text()).toBe(201);
+  const capped = await json<CycleProg>(page.request, progUrl);
+  expect(capped.painCap?.capPct).toBe(0.7);
+  expect(capped.cycleLoadAdjustment).toBeNull();
+  // 70% of her normal load (100 lifted under +3% ≈ 97 normal → 68, rounded to the bar): never above 70.
+  expect(capped.suggestedWeight).toBeLessThanOrEqual(70);
+  expect(capped.suggestedWeight).toBeGreaterThanOrEqual(65);
+
+  // Nothing about her cycle is written to the set log a coach can read.
+  const log = await logSession(page, day1.id, squat, capped.suggestedWeight);
+  const sets = await json<Array<{ loadCapPct: number | null }>>(page.request, `/api/workout-logs/${log}/sets`);
+  expect(sets.map(s => s.loadCapPct)).toEqual([0.7, 0.7, 0.7]);
+});

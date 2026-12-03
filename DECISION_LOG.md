@@ -23,6 +23,8 @@ Newest first. "Founder?" = needs founder approval before it is treated as settle
 | 2026-12-01 | Real-backend Playwright E2E (`e2e/`) + CI workflow with a throwaway Postgres service. | Static preview and source-string guards can't prove the full-vision gates. | No |
 | 2026-12-01 | Exercise/program catalog moved to `shared/catalog`; `ensureCatalog()` adds missing rows by name on boot, never edits existing rows. | One source for seed, generator and preview; deployed DBs pick up new templates safely. | No |
 | 2026-12-01 | Instant (catalog) quick workouts are unmetered; the space scan costs 2 credits. | Non-AI features shouldn't consume AI allowance. | Pricing: yes (credit cost) |
+| 2026-12-03 | The menstrual-cycle ±3% load nudge sits under the single cap (`shared/load-cap.ts`). It never applies on a capped day, and a baseline session lifted under a nudge is de-nudged from its date and the athlete's period logs. The nudge is **not** recorded on `set_logs`. | A 70% pain cap was breached (75 lb from 100) and same-phase sessions compounded. `load_cap_pct` is visible wherever set logs are (coach views), so a 0.97 there would disclose cycle phase without the coach-share opt-in. | No (constrains an existing rule; the ±3% values remain under "professional review" below) |
+| 2026-12-03 | Creatine saturation reports "Not tracking" (no percentage) when no dose is logged in the 90-day window. | The model starts everyone at 0%; "0% · Depleted" was a fabricated number about the athlete. | No |
 
 ## Settled by founder (2026-12-01)
 - Licensed-PT persona → **no**; rehab is advanced support tooling, never marketed as licensed PT.

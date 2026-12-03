@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { combineLoadCaps, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "../shared/load-cap";
+import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "../shared/load-cap";
 import { synthesisLoadCap } from "../shared/session-adjust";
 
 const mods = (over: Partial<{ reduceLoadMuscleGroups: string[]; avoidMuscleGroups: string[]; loadReductionPct: number }> = {}) => ({
@@ -73,4 +73,45 @@ test("wedding post-event Transition is a cap (maintenance 85%); Realization keep
   // A maintenance session recorded at 0.85 is skipped as baseline, so the next session is 85% of normal again.
   const pick = progressionBaseline([{ loadCap: 0.85, w: 85 }, { loadCap: null, w: 100 }]);
   assert.equal(pick.sessions[0].w, 100);
+});
+
+test("cycle nudge: ±3% by phase, nothing when the phase is unknown", () => {
+  assert.equal(cycleLoadNudge("follicular"), 1.03);
+  assert.equal(cycleLoadNudge("ovulatory"), 1.03);
+  assert.equal(cycleLoadNudge("luteal"), 0.97);
+  assert.equal(cycleLoadNudge("menstrual"), 0.97);
+  assert.equal(cycleLoadNudge("unknown"), 1);
+  assert.equal(cycleLoadNudge(null), 1);
+});
+
+test("cycle nudge never stacks on a cap: on a capped day the cap is the ceiling", () => {
+  // Normal 100, follicular day, pain cap 70% → at most 70, never 0.7 × 1.03 ≈ 72.
+  const normal = 100;
+  const f = cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 1, cappedToday: true });
+  assert.equal(f, 1);
+  assert.ok(normal * f * 0.7 <= 70);
+  // The baseline was lifted under a follicular nudge (103 = normal 100 × 1.03): the cap is 70% of normal, not of 103.
+  const g = cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 1.03, cappedToday: true });
+  assert.ok(Math.abs(103 * g * 0.7 - 70) < 1e-9);
+});
+
+test("cycle nudge doesn't snowball across sessions in the same phase", () => {
+  // Two luteal sessions: 97 lifted under the nudge → hold 97, not 97 × 0.97 ≈ 94.
+  assert.equal(cycleNudgeFactor({ todayNudge: 0.97, baselineNudge: 0.97, cappedToday: false }), 1);
+  // Two follicular sessions: 103 → hold 103, not 106.
+  assert.equal(cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 1.03, cappedToday: false }), 1);
+  // Follicular baseline, luteal today: normal 100 × 0.97.
+  assert.ok(Math.abs(103 * cycleNudgeFactor({ todayNudge: 0.97, baselineNudge: 1.03, cappedToday: false }) - 97) < 1e-9);
+  // Untracked baseline, follicular today: the plain nudge.
+  assert.equal(cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 1, cappedToday: false }), 1.03);
+});
+
+test("cycle nudge never estimates upward from a reduced day beyond today's nudge", () => {
+  // Luteal baseline (97), follicular today: at most ×1.03 of what was lifted, not ×1.062.
+  assert.equal(cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 0.97, cappedToday: false }), 1.03);
+  // Luteal baseline, no nudge today (phase unknown) or a capped day: hold what was lifted.
+  assert.equal(cycleNudgeFactor({ todayNudge: 1, baselineNudge: 0.97, cappedToday: false }), 1);
+  assert.equal(cycleNudgeFactor({ todayNudge: 0.97, baselineNudge: 0.97, cappedToday: true }), 1);
+  // Bad input is ignored.
+  assert.equal(cycleNudgeFactor({ todayNudge: Number.NaN, baselineNudge: 0, cappedToday: false }), 1);
 });

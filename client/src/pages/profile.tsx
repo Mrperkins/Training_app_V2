@@ -3071,7 +3071,33 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         </button>
       )}
 
-      {saturation && saturation.current && (() => {
+      {saturation && saturation.tracking === false && (
+        // Nothing logged: no modelled percentage and no red "Depleted" badge
+        // for an athlete who simply doesn't take creatine.
+        <button
+          onClick={() => setLocation("/creatine")}
+          data-testid="card-creatine-summary"
+          aria-label="Creatine: not tracking. Open the creatine tracker"
+          style={{
+            display: "block", width: "100%", textAlign: "left",
+            background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.t5}`,
+            padding: 16, cursor: "pointer",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <VLabel>Creatine</VLabel>
+            <Ic n="chevR" sz={14} col={C.t4} />
+          </div>
+          <div data-testid="text-creatine-not-tracking" style={{ color: C.t2, fontSize: 14, fontWeight: 600 }}>
+            {saturation.status?.label ?? "Not tracking"}
+          </div>
+          <div style={{ color: C.t4, fontSize: 12, marginTop: 4, lineHeight: 1.4 }}>
+            {saturation.status?.description ?? "Log a dose if you take creatine, and saturation tracking starts from there."}
+          </div>
+        </button>
+      )}
+
+      {saturation && saturation.tracking !== false && saturation.current && (() => {
         const colorStr: string = saturation.status?.color || "";
         const statusColor =
           /green|emerald/i.test(colorStr) ? C.emerald

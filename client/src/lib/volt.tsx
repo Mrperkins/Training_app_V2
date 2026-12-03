@@ -49,6 +49,7 @@ export const PATHS: Record<string, string> = {
   scale: "M12 3a9 9 0 100 18A9 9 0 0012 3zM8 12h8",
   bar: "M18 20V10M12 20V4M6 20v-6",
   trend: "M23 6L13.5 15.5l-5-5L1 18M17 6h6v6",
+  trendDown: "M23 18l-9.5-9.5-5 5L1 6M17 18h6v-6",
   cpu: "M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2zM9 9h6v6H9z",
   pencil: "M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z",
   check: "M20 6L9 17l-5-5",
