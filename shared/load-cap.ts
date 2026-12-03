@@ -95,3 +95,42 @@ export function effectiveLoadCap(todayCap: number, baselineCap: number): number 
   const base = baselineCap > 0 && baselineCap < 1 ? baselineCap : 1;
   return Math.min(1, today / base);
 }
+
+/**
+ * Menstrual-cycle load nudge (athletes who opted into cycle tracking):
+ * ±3% on today's working load by phase. It is autoregulation, not a cap,
+ * and it follows two rules so it can never undo a cap or snowball:
+ *
+ *  1. On a capped day the cap is the ceiling; the nudge does not apply on
+ *     top of it (0.7 × 1.03 would exceed a pain or rehab cap).
+ *  2. Progression builds from what the athlete actually lifted. A session
+ *     done under a nudge already carries it, so it is taken back out
+ *     (today ÷ baseline), just as `effectiveLoadCap` does for caps.
+ *     Otherwise two luteal sessions compound (×0.97 ×0.97 …) and two
+ *     follicular ones ratchet up (×1.03 ×1.03 …).
+ *
+ * The nudge is never recorded on sets: `load_cap_pct` is visible wherever
+ * set logs are, including to a coach, and a 0.97 there would disclose the
+ * athlete's cycle phase without their coach-share opt-in. The baseline
+ * session's nudge is recomputed from its date and the athlete's own period
+ * logs instead.
+ */
+export type CyclePhaseForLoad = "menstrual" | "follicular" | "ovulatory" | "luteal" | "unknown" | null | undefined;
+
+export function cycleLoadNudge(phase: CyclePhaseForLoad): number {
+  if (phase === "follicular" || phase === "ovulatory") return 1.03;
+  if (phase === "luteal" || phase === "menstrual") return 0.97;
+  return 1;
+}
+
+/**
+ * Factor to apply to a weight derived from the baseline session, for the
+ * cycle nudge alone (caps are applied separately, once). Like caps, never
+ * estimates upward from a lighter (reduced) day beyond today's own nudge.
+ */
+export function cycleNudgeFactor(opts: { todayNudge: number; baselineNudge: number; cappedToday: boolean }): number {
+  const valid = (n: number) => Number.isFinite(n) && n > 0;
+  const today = opts.cappedToday || !valid(opts.todayNudge) ? 1 : opts.todayNudge;
+  const base = valid(opts.baselineNudge) ? opts.baselineNudge : 1;
+  return Math.min(today / base, Math.max(1, today));
+}

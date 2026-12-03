@@ -149,6 +149,26 @@ export function buildDailyDosesFromLogs(
 
   return result;
 }
+/**
+ * Whether there is anything to report. The saturation model starts every
+ * athlete at 0%, so with no dose in the window it would label someone who
+ * simply doesn't take creatine "0% · Depleted" — a number about them that
+ * nobody measured. With no dose logged in the window, report "not tracking"
+ * instead of a percentage.
+ */
+export function creatineTrackingState(dailyDoses: { doseG: number }[], loggedEver: boolean): {
+  tracking: boolean;
+  status: { label: string; color: string; description: string } | null;
+} {
+  if (dailyDoses.some(d => (Number(d.doseG) || 0) > 0)) return { tracking: true, status: null };
+  return {
+    tracking: false,
+    status: loggedEver
+      ? { label: "No recent doses", color: "text-muted-foreground", description: "No creatine logged in the last 90 days. Log a dose to resume tracking saturation." }
+      : { label: "Not tracking", color: "text-muted-foreground", description: "You haven't logged any creatine. Log a dose if you take it, and saturation tracking starts from there." },
+  };
+}
+
 export function getCreatineStatus(musclePct: number): { label: string; color: string; description: string } {
   if (musclePct >= 90) return { label: "Fully Saturated", color: "text-green-500", description: "Muscle creatine stores are maximally loaded. Maintain with 3-5g daily." };
   if (musclePct >= 70) return { label: "Well Loaded", color: "text-emerald-500", description: "Approaching full saturation. Continue your current dose." };

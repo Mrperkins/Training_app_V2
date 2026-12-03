@@ -24,7 +24,9 @@ import {
 } from "recharts";
 
 interface SaturationData {
-  current: { day: number; date: string; doseG: number; muscle: number; brain: number };
+  /** false when no dose is logged in the 90-day window: then there is no modelled percentage. */
+  tracking?: boolean;
+  current: { day: number; date: string; doseG: number; muscle: number; brain: number } | null;
   status: { label: string; color: string; description: string };
   history: { day: number; date: string; doseG: number; muscle: number; brain: number }[];
   totalDays: number;
@@ -259,7 +261,7 @@ export default function Creatine() {
     "text-red-500": "hsl(0, 84%, 60%)",
   };
 
-  const muscleColor = saturation ? (statusColorMap[saturation.status.color] || "hsl(var(--primary))") : "hsl(var(--primary))";
+  const muscleColor = saturation?.status ? (statusColorMap[saturation.status.color] || "hsl(var(--primary))") : "hsl(var(--primary))";
 
   return (
     <div className="max-w-lg mx-auto px-4 py-6 space-y-4">
@@ -365,7 +367,18 @@ export default function Creatine() {
           <Skeleton className="h-40 w-full" />
           <Skeleton className="h-24 w-full" />
         </div>
-      ) : saturation ? (
+      ) : saturation && (saturation.tracking === false || !saturation.current) ? (
+        <Card data-testid="card-saturation-not-tracking">
+          <CardContent className="pt-5 pb-4 text-center">
+            <Badge variant="secondary" className="text-xs" data-testid="badge-saturation-status">
+              {saturation.status?.label ?? "Not tracking"}
+            </Badge>
+            <p className="text-xs text-muted-foreground mt-2" data-testid="text-status-description">
+              {saturation.status?.description ?? "Log a dose if you take creatine, and saturation tracking starts from there."}
+            </p>
+          </CardContent>
+        </Card>
+      ) : saturation && saturation.current ? (
         <>
           <Card>
             <CardContent className="pt-5 pb-4">

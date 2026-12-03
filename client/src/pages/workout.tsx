@@ -31,6 +31,7 @@ import { useUnits } from "@/hooks/use-units";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile, WorkoutLog } from "@shared/schema";
 import type { CircadianSwap } from "@shared/circadian";
 import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-adjust";
+import { previousPerformance } from "@shared/previous-performance";
 
 type ProgramExerciseWithCircadian = ProgramExercise & {
   circadianSwap?: CircadianSwap | null;
@@ -3561,7 +3562,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
   const actionConfig: Record<string, { iconName: string; color: string; label: string; accent: string }> = {
     increase: { iconName: "trend", color: C.emerald, label: "Increase", accent: C.emerald },
     hold: { iconName: "activity", color: C.amber, label: "Hold", accent: C.amber },
-    deload: { iconName: "trend", color: C.crimson, label: "Deload", accent: C.crimson },
+    deload: { iconName: "trendDown", color: C.crimson, label: "Deload", accent: C.crimson },
     new: { iconName: "activity", color: C.t4, label: "New", accent: C.t4 },
   };
 
@@ -3607,8 +3608,9 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
           const fmt = (w: number) => (weightUnit === "kg" ? (w / 2.20462262185).toFixed(1) : w);
           return (
             <div className="flex items-center gap-3 flex-wrap">
-              <Ic n={config.iconName} sz={22} col={painCap ? C.crimson : config.color} sx={{ flexShrink: 0 } as any} />
-              <div data-testid="icon-progression-direction" style={{ display: "none" }} />
+              <span data-testid="icon-progression-direction" data-icon={config.iconName} aria-hidden="true" style={{ flexShrink: 0 }}>
+                <Ic n={config.iconName} sz={22} col={painCap ? C.crimson : config.color} />
+              </span>
               <div>
                 <span style={{ color: painCap ? C.crimson : config.color, fontFamily: "var(--font-display)", fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }} data-testid="text-suggested-weight">
                   {fmt(shown)}
@@ -3670,18 +3672,28 @@ function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
     queryKey: ["/api/exercises", exerciseId, "last-sets"],
   });
 
-  if (!lastSets || lastSets.length === 0) return null;
-
-  const best = lastSets.reduce((max, s) => (s.weight || 0) > (max.weight || 0) ? s : max, lastSets[0]);
-  const lastWeight = best.weight || 0;
-  const lastReps = best.reps || 0;
-  const lastRpe = best.rpe || 0;
+  // The latest session's best set (same session as the suggestion card's
+  // "Last Session"); a heavier set from an earlier session is labelled as such.
+  const prev = previousPerformance(lastSets ?? []);
+  if (!prev) return null;
+  const fmt = (w: number | null) => (weightUnit === "kg" ? ((w || 0) / 2.20462262185).toFixed(1) : (w || 0));
+  const { lastSession, lastSessionCapPct, heaviestRecent } = prev;
 
   return (
     <div className="mt-2 text-xs text-muted-foreground" data-testid="text-max-weight">
-      <p className="font-medium text-foreground text-xs">Last Best Set</p>
-      <p data-testid="text-prev-weight">{weightUnit === "kg" ? (lastWeight / 2.20462262185).toFixed(1) : lastWeight} {weightUnit} x {lastReps} reps</p>
-      {lastRpe > 0 && <p data-testid="text-prev-rpe">RPE {lastRpe}</p>}
+      <p className="font-medium text-foreground text-xs">Last session · best set</p>
+      <p data-testid="text-prev-weight">
+        {fmt(lastSession.weight)} {weightUnit} x {lastSession.reps || 0} reps
+        {lastSessionCapPct != null && (
+          <span data-testid="text-prev-lighter-day"> · lighter day (~{Math.round(lastSessionCapPct * 100)}%)</span>
+        )}
+      </p>
+      {(lastSession.rpe || 0) > 0 && <p data-testid="text-prev-rpe">RPE {lastSession.rpe}</p>}
+      {heaviestRecent && (
+        <p data-testid="text-prev-heaviest">
+          Heaviest recent: {fmt(heaviestRecent.weight)} {weightUnit} x {heaviestRecent.reps || 0} reps (earlier session)
+        </p>
+      )}
     </div>
   );
 }
