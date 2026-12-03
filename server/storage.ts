@@ -163,6 +163,15 @@ function currentMonthCycleStart(d: Date = new Date()): string {
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   return `${y}-${m}-01`;
 }
+/**
+ * Set-history reads. `finishedOnly` leaves out sets from workouts that are
+ * still in progress (`workout_logs.is_finished = false`): sets are saved as
+ * they are logged, so without it today's unfinished session reads as the
+ * athlete's "last session" and progression builds today's suggestion from
+ * today's own first set.
+ */
+export interface SetHistoryOpts { finishedOnly?: boolean }
+
 export interface IStorage {
   getExercises(): Promise<Exercise[]>;
   getExercise(id: number): Promise<Exercise | undefined>;
@@ -231,8 +240,8 @@ export interface IStorage {
   getAllSetLogs(userId: string): Promise<SetLog[]>;
   createSetLog(log: InsertSetLog & { loadCapPct?: number | null }): Promise<SetLog>;
   updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog>;
-  getLastSetLogs(exerciseId: number, userId: string): Promise<SetLog[]>;
-  getExerciseSetHistory(exerciseId: number, userId: string): Promise<SetLog[]>;
+  getLastSetLogs(exerciseId: number, userId: string, opts?: SetHistoryOpts): Promise<SetLog[]>;
+  getExerciseSetHistory(exerciseId: number, userId: string, opts?: SetHistoryOpts): Promise<SetLog[]>;
   getSetLogsByWorkoutLogIds(exerciseId: number, workoutLogIds: number[]): Promise<SetLog[]>;
 
   getBodyCompositionEntries(userId: string): Promise<BodyComposition[]>;
@@ -1334,12 +1343,12 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async getLastSetLogs(exerciseId: number, userId: string): Promise<SetLog[]> {
+  async getLastSetLogs(exerciseId: number, userId: string, opts?: SetHistoryOpts): Promise<SetLog[]> {
     const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
     const userProgramIds = userProgramsList.map(up => up.id);
     if (userProgramIds.length === 0) return [];
     const userWorkoutLogs = await db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds));
-    const workoutLogIds = userWorkoutLogs.map(wl => wl.id);
+    const workoutLogIds = userWorkoutLogs.filter(wl => !opts?.finishedOnly || wl.isFinished === true).map(wl => wl.id);
     if (workoutLogIds.length === 0) return [];
     return db.select().from(setLogs)
       .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true), inArray(setLogs.workoutLogId, workoutLogIds)))
@@ -1347,12 +1356,12 @@ export class DatabaseStorage implements IStorage {
       .limit(10);
   }
 
-  async getExerciseSetHistory(exerciseId: number, userId: string): Promise<SetLog[]> {
+  async getExerciseSetHistory(exerciseId: number, userId: string, opts?: SetHistoryOpts): Promise<SetLog[]> {
     const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
     const userProgramIds = userProgramsList.map(up => up.id);
     if (userProgramIds.length === 0) return [];
     const userWorkoutLogs = await db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds));
-    const workoutLogIds = userWorkoutLogs.map(wl => wl.id);
+    const workoutLogIds = userWorkoutLogs.filter(wl => !opts?.finishedOnly || wl.isFinished === true).map(wl => wl.id);
     if (workoutLogIds.length === 0) return [];
     return db.select().from(setLogs)
       .where(and(eq(setLogs.exerciseId, exerciseId), eq(setLogs.completed, true), inArray(setLogs.workoutLogId, workoutLogIds)))

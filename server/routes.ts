@@ -5358,7 +5358,8 @@ export async function registerRoutes(
 
   app.get("/api/exercises/:id/last-sets", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const sets = await storage.getLastSetLogs(Number(String(req.params.id)), userId);
+    // Previous performance: finished sessions only, never today's in-progress sets.
+    const sets = await storage.getLastSetLogs(Number(String(req.params.id)), userId, { finishedOnly: true });
     res.json(sets);
   });
 
@@ -5470,7 +5471,9 @@ export async function registerRoutes(
     const { readinessCapBlock, rehabCapBlock, painCapBlock, forcedDeloadActiveUntil } = todayCaps;
     const anyCapToday = todayCaps.cap < 1;
 
-    const allSets = await storage.getExerciseSetHistory(exerciseId, userId);
+    // Finished sessions only: today's in-progress sets are not "last session"
+    // and must not become the baseline for today's own suggestion.
+    const allSets = await storage.getExerciseSetHistory(exerciseId, userId, { finishedOnly: true });
     if (allSets.length === 0) {
       return res.json({
         suggestedWeight: 0,
