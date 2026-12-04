@@ -2523,16 +2523,14 @@ export class DatabaseStorage implements IStorage {
   }
 
   async upsertCoachProfile(data: InsertCoachProfile): Promise<CoachProfile> {
-    const existing = await this.getCoachProfile(data.coachUserId);
-    if (existing) {
-      const [updated] = await db.update(coachProfiles)
-        .set({ ...data, updatedAt: new Date() })
-        .where(eq(coachProfiles.id, existing.id))
-        .returning();
-      return updated;
-    }
-    const [created] = await db.insert(coachProfiles).values(data).returning();
-    return created;
+    // One atomic statement on the unique coach_user_id. A check-then-insert
+    // raced GET /api/coach/profile (which creates the row lazily) and a new
+    // coach's first PATCH: the loser got a duplicate-key 500.
+    const { coachUserId: _key, ...changes } = data as InsertCoachProfile & Record<string, unknown>;
+    const [row] = await db.insert(coachProfiles).values(data)
+      .onConflictDoUpdate({ target: coachProfiles.coachUserId, set: { ...changes, updatedAt: new Date() } })
+      .returning();
+    return row;
   }
 
   // Flip onboardingComplete from false→true atomically. Returns the profile

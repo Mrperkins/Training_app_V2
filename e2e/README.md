@@ -9,6 +9,9 @@ isolated, throwaway database. `playwright.config.ts` refuses `aithos.fit`.
 |---|---|
 | `athlete-journey.spec.ts` | Sign-up UI → 10-step onboarding → equipment-fit recommendation → program from library → workout with persisted sets → program advances → history |
 | `coach-roundtrip.spec.ts` | Coach invite → athlete joins → coach assigns program with note → athlete sees it and trains it → coach sees the session on the same athlete; athlete gets 403 on coach routes |
+| `cycle-ratchet.spec.ts` | Cycle nudge across cycles on the real backend with backdated sessions: no ~3% loss per cycle, high-volume history, no ~6% jump when a luteal nudge was ignored, conservative clamp without evidence |
+| `discard-workout.spec.ts` | Discarding an unfinished workout posts nothing to the feed; owner-only, unfinished-only discard endpoint; a creator's live session on it ends |
+| `coach-profile-race.spec.ts` | A new coach's concurrent first profile load and first save never 500 |
 | `cross-domain.spec.ts` | Scenario A (poor check-in → fewer sets), B (knee pain → triage, persisted, session reshaped / rest gate), C (pathway change → fat-loss targets, cleared recommendation) |
 
 ## Run locally
@@ -27,6 +30,8 @@ RATE_LIMIT_AUTH_PER_15MIN=500 NODE_ENV=production PORT=5055 SESSION_SECRET=local
 
 # 3. Browsers + tests (CHROME_PATH optional: use an installed Chrome instead of downloading)
 npx playwright install chromium
+# DATABASE_URL must be exported here too: cycle-ratchet.spec.ts backdates its own rows
+# in this throwaway DB (it refuses any non-local host)
 npm run test:e2e
 E2E_EVIDENCE=/tmp/shots npm run test:e2e   # also saves review screenshots
 ```

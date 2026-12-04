@@ -1519,7 +1519,8 @@ export default function Workout() {
   const discardConflictMutation = useMutation({
     mutationFn: async () => {
       if (!resumeConflict) return;
-      await apiRequest("PATCH", `/api/workout-logs/${resumeConflict.id}`, { isFinished: true });
+      // Not the Finish PATCH: a discarded workout must not post "completed" to the feed.
+      await apiRequest("POST", `/api/workout-logs/${resumeConflict.id}/discard`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
