@@ -226,7 +226,8 @@ export function BuddyJoin() {
 export function BuddiesTodayStrip() {
   const { data } = useQuery<BuddiesData>({ queryKey: KEY });
   const [, setLocation] = useLocation();
-  if (!data?.buddies.length) return null;
+  // The strip sits on Today: a malformed payload must hide it, not take the whole screen down.
+  if (!Array.isArray(data?.buddies) || data.buddies.length === 0) return null;
   const trained = data.buddies.filter((b) => b.trainedToday).length;
   return (
     <button onClick={() => setLocation("/buddies")} data-testid="strip-buddies-today" style={{

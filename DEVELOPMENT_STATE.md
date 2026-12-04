@@ -18,6 +18,10 @@ _Last updated: 2026-12-04 (Session B)_
 - **Fixed (P2 reliability):** a new coach's first profile save raced the lazy profile create → 500 (20/36 in a concurrent repro; it also made the coach PR-alert spec flaky). Atomic upsert. `e2e/coach-profile-race.spec.ts`.
 - Branch `fix/discard-and-cycle-e2e-2026-12-04`: E2E 31/31. Details: `docs/engineering-log/2026-12-04.md` → Evaluation.
 
+## 2026-12-04 — Pages preview crashes (founder report)
+- 17 of 345 role × route preview views crashed (Today, Activity, Buddies, Schedule, Clean sport). Causes: stale fixtures (`/api/buddies`, `/api/adherence`), plus 6 hand-written query functions that fed error bodies to list code. That second cause was a **production** crash on any 401/429/500. Fixed with `fetchJson`, correct fixtures, and a guarded Today strip.
+- New guards: `scripts/preview-smoke.mjs` in the Pages workflow (fails before deploy) and `e2e/error-responses.spec.ts`.
+
 ## 2026-12-04 Session A — cycle ratchet, cycle reason, in-progress callers
 - **Fixed (P1 integrity): the cycle nudge lost ~3% every cycle.** `cycleNudgeFactor` never took a luteal/menstrual baseline fully back up, and every cycle passes menstrual → follicular.
   - Real backend, `main`: follicular 205 lb last cycle, luteal 195 lb → this follicular day prescribed **200**. Fix: **205**.

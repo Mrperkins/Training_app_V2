@@ -26,6 +26,12 @@ jobs:
           mv dist/preview/preview.html dist/preview/index.html
           touch dist/preview/.nojekyll
           test -s dist/preview/index.html
+      # Every route as athlete, coach and affiliate must render without the
+      # error screen. A fixture that drifts from the real API shape fails here
+      # instead of crashing the deployed preview.
+      - run: npx playwright install --with-deps chromium
+      - name: Preview smoke (all routes × roles)
+        run: node scripts/preview-smoke.mjs dist/preview "/${GITHUB_REPOSITORY#*/}/"
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
