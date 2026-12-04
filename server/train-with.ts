@@ -318,6 +318,28 @@ export async function onWorkoutFinishedForTrainWith(userId: string, workoutLogId
   }
 }
 
+/**
+ * Called when an unfinished workout is discarded (not finished). A creator's
+ * live session that was broadcasting this workout ends, so followers aren't
+ * left on a workout that no longer exists (and a later go-live isn't stuck
+ * pointing at it). Unlike the finish hook: no drop is published and no
+ * completion is recorded. A live session not tied to this workout is left alone.
+ */
+export async function onWorkoutDiscardedForTrainWith(userId: string, workoutLogId: number): Promise<void> {
+  try {
+    const c = await creatorByUser(userId);
+    if (!c) return;
+    // Every open session on this workout, not just the newest: the start
+    // hook (fire-and-forget) and a manual go-live can both insert one.
+    const ended = await db.update(creatorLiveSessions).set({ endedAt: new Date() })
+      .where(and(eq(creatorLiveSessions.creatorId, c.id), eq(creatorLiveSessions.workoutLogId, workoutLogId), sql`${creatorLiveSessions.endedAt} IS NULL`))
+      .returning({ id: creatorLiveSessions.id });
+    if (ended.length) publishLive(c.id, "end").catch(() => {});
+  } catch (e) {
+    console.error("[train-with] discard hook failed:", (e as Error).message);
+  }
+}
+
 /** A drop as a given viewer sees it: scaled loads, readiness-trimmed sets. */
 async function personalizeDrop(c: Creator, drop: typeof creatorDrops.$inferSelect, viewerId: string, readiness: number | null) {
   const exs = (drop.exercises as DropExercise[]) ?? [];

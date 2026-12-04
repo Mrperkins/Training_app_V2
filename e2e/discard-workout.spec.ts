@@ -80,3 +80,26 @@ test("The discard endpoint only discards the caller's own unfinished workout", a
   expect(await json<unknown>(owner.request, "/api/workout-logs/in-progress")).toBeNull();
   expect((await owner.request.post(`/api/workout-logs/${id}/discard`)).status()).toBe(409);
 });
+
+test("A creator who discards the workout she is live with ends that live session (no drop, no completion)", async ({ page }) => {
+  const { program, day1 } = await athleteWithProgram(page);
+  const slug = `b-live-${Date.now().toString(36)}`;
+  const setup = await page.request.put("/api/creators/me", { data: { displayName: "Kai Trains", slug, programId: program.id, autoPublish: true } });
+  expect(setup.ok(), await setup.text()).toBeTruthy();
+  const status = await page.request.post("/api/creators/me/status", { data: { status: "live" } });
+  expect(status.ok(), await status.text()).toBeTruthy();
+
+  const active = await json<{ id: number }>(page.request, "/api/active-program");
+  const { id } = await (await page.request.post("/api/workout-logs", { data: { userProgramId: active.id, programWorkoutId: day1.id } })).json() as { id: number };
+  const go = await page.request.post("/api/creators/me/live/start");
+  expect(go.ok(), await go.text()).toBeTruthy();
+  expect((await json<{ live: { id: number } | null }>(page.request, "/api/creators/me/live")).live).not.toBeNull();
+
+  expect((await page.request.post(`/api/workout-logs/${id}/discard`)).status()).toBe(200);
+  // Followers aren't left watching a workout that no longer exists...
+  await expect.poll(async () => (await json<{ live: unknown }>(page.request, "/api/creators/me/live")).live).toBeNull();
+  // ...and the discarded workout isn't published as a drop.
+  const me = await json<{ channel: { drops?: Array<{ workoutLogId?: number }> } | null; drops?: Array<{ workoutLogId?: number }> }>(page.request, "/api/creators/me");
+  const drops = me.drops ?? me.channel?.drops ?? [];
+  expect(drops).toEqual([]);
+});

@@ -17,7 +17,7 @@ import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
-import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise } from "./train-with";
+import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutDiscardedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise } from "./train-with";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -3205,7 +3205,9 @@ export async function registerRoutes(
   // is NOT a finish: none of the completion side effects above run. Through
   // the PATCH it posted a public "workout_completed" feed event (with the
   // discarded session's volume and top set, plus PR/streak events), generated
-  // AI inbox insights and recorded creator-drop completions. Only the athlete
+  // AI inbox insights and recorded creator-drop completions (or auto-published
+  // the discarded session as a creator drop). A creator's live session tied to
+  // this workout still ends, as it would on finish. Only the athlete
   // herself may discard, and only while the workout is still in progress.
   app.post("/api/workout-logs/:id/discard", isAuthenticated, async (req, res) => {
     const id = Number(String(req.params.id));
@@ -3214,6 +3216,8 @@ export async function registerRoutes(
     if (auth.ownerId !== getUserId(req)) return res.status(403).json({ message: "Only the athlete can discard her workout" });
     if (auth.log.isFinished) return res.status(409).json({ message: "This workout is already finished" });
     const updated = await storage.updateWorkoutLog(id, { isFinished: true });
+    // A creator live with this workout stops broadcasting it (no drop, no completion).
+    await onWorkoutDiscardedForTrainWith(auth.ownerId, id);
     res.json(updated);
   });
 

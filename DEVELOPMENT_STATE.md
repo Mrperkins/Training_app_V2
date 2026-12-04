@@ -14,7 +14,9 @@ _Last updated: 2026-12-04 (Session B)_
 - All gates re-run on `main` `cad78f3` (my run): tsc 0 · 258/258 · build 0 · migrate 17/17 (empty DB) · drift clean · E2E 23/23. A's claims held.
 - **Committed** the ratchet regression A had only as a scratch script: `e2e/cycle-ratchet.spec.ts` (sessions backdated directly in the throwaway DB, local hosts only). It fails on pre-#41 (200 ≠ 205), on #41-before-Codex (high-volume case), and on an unbounded de-nudge mutation (210).
 - **Fixed (P2 truthful data / privacy):** "Discard" on the resume prompt sent the Finish PATCH, so a discarded session posted a public `workout_completed` feed event (volume, top set), AI inbox insights and creator-drop completions. Now `POST /api/workout-logs/:id/discard` (owner only, unfinished only) with no side effects. `e2e/discard-workout.spec.ts`.
-- Branch `fix/discard-and-cycle-e2e-2026-12-04`: E2E 29/29. Details: `docs/engineering-log/2026-12-04.md` → Evaluation.
+- Codex review on #42: discarding also ends a creator's live session on that workout (no drop, no completion).
+- **Fixed (P2 reliability):** a new coach's first profile save raced the lazy profile create → 500 (20/36 in a concurrent repro; it also made the coach PR-alert spec flaky). Atomic upsert. `e2e/coach-profile-race.spec.ts`.
+- Branch `fix/discard-and-cycle-e2e-2026-12-04`: E2E 31/31. Details: `docs/engineering-log/2026-12-04.md` → Evaluation.
 
 ## 2026-12-04 Session A — cycle ratchet, cycle reason, in-progress callers
 - **Fixed (P1 integrity): the cycle nudge lost ~3% every cycle.** `cycleNudgeFactor` never took a luteal/menstrual baseline fully back up, and every cycle passes menstrual → follicular.
@@ -86,6 +88,7 @@ _Last updated: 2026-12-04 (Session B)_
 - **P3** Unknown-phase day (period log > 75 days old): a luteal baseline is still de-nudged up to +3% with no reason shown (`cycleLoadAdjustment` null).
 - **P3** `demonstratedNormal` takes the heaviest set regardless of reps; heavy/volume-day athletes can over-credit evidence (bounded by the de-nudge).
 - **P3** `/api/workout/chat` "last performance" takes the 5 newest sets, which can mix two sessions; endpoint UNVERIFIED (no model key).
+- **P3** `startLive` race can open two live sessions for one workout; the finish hook ends only the newest.
 - **P3** Discard prompt body text is low-contrast (axe pass).
 - **P3** `/creatine` header says "TODAY 20g" (generic loading) while "Your weight-based dose" says 24.5 g/day loading for the same athlete: two different numbers for today's dose.
 - **P3** On a capped day the suggestion reason can read "RPE was high (7.0). Hold weight until RPE comes down" (the day's adjusted target RPE is 5). True, but it reads as criticism of a session done as prescribed.
