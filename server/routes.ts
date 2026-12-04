@@ -3200,6 +3200,23 @@ export async function registerRoutes(
     res.json(updated);
   });
 
+  // Discard an unfinished workout (the resume-conflict prompt's "Discard and
+  // start today's"). It closes the log so it is no longer in progress, but it
+  // is NOT a finish: none of the completion side effects above run. Through
+  // the PATCH it posted a public "workout_completed" feed event (with the
+  // discarded session's volume and top set, plus PR/streak events), generated
+  // AI inbox insights and recorded creator-drop completions. Only the athlete
+  // herself may discard, and only while the workout is still in progress.
+  app.post("/api/workout-logs/:id/discard", isAuthenticated, async (req, res) => {
+    const id = Number(String(req.params.id));
+    const auth = await authorizeWorkoutLogAccess(req, res, id);
+    if (!auth) return;
+    if (auth.ownerId !== getUserId(req)) return res.status(403).json({ message: "Only the athlete can discard her workout" });
+    if (auth.log.isFinished) return res.status(409).json({ message: "This workout is already finished" });
+    const updated = await storage.updateWorkoutLog(id, { isFinished: true });
+    res.json(updated);
+  });
+
   // Task #357 — Resume / pause-and-resume support. Returns the most recent
   // unfinished workout log owned by the caller, or `null` when there is
   // nothing to resume. Powers the dashboard "Resume Workout" CTA and the
