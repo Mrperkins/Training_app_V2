@@ -128,7 +128,7 @@ test("Goal identity: legacy goal fields re-derive the canonical goal; invalid go
 
 type ProgRow = { id: number; exerciseId: number; sets: number };
 type Progression = {
-  suggestedWeight: number; uncappedSuggestedWeight?: number; suggestedAction: string;
+  suggestedWeight: number; uncappedSuggestedWeight?: number; suggestedAction: string; progressionReason: string;
   readinessCap: { capPct: number } | null; painCap: { capPct: number; reductionPct: number } | null;
   loadCap?: { capPct: number; baselineCap: number; skippedCappedSessions: number };
 };
@@ -325,6 +325,8 @@ test("Load caps: the cycle nudge never stacks on a cap and doesn't compound with
   expect(same.suggestedWeight).toBe(100);
   expect(same.cycleLoadAdjustment?.multiplier).toBe(1.03);
   expect(same.cycleLoadAdjustment?.effectiveMultiplier).toBe(1);
+  // The athlete is told why the number is what it is.
+  expect(same.progressionReason).toContain("Follicular phase: today's weight is set about 3% above your usual working load.");
 
   // Knee pain → a 70% cap on squats. The cap is the ceiling: no +3% on top of it.
   const report = await page.request.post("/api/pain-reports", {

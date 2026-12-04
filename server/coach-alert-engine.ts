@@ -224,7 +224,11 @@ async function ruleNutritionGap(clientUserId: string): Promise<RuleResult | null
 
 async function rulePersonalRecord(clientUserId: string): Promise<RuleResult | null> {
   const logs = await storage.getAllWorkoutLogs(clientUserId);
-  const lastLog = logs[0];
+  // The newest *finished* session. A workout still in progress is partial:
+  // a "PR" read from its first heavy set understates the session, and the
+  // open alert would then block the real one (emitIfNew is one open alert
+  // per type per client).
+  const lastLog = logs.find(l => l.isFinished === true);
   if (!lastLog?.completedAt) return null;
   const ageMs = Date.now() - new Date(lastLog.completedAt).getTime();
   if (ageMs > 3 * DAY_MS) return null;
@@ -236,7 +240,8 @@ async function rulePersonalRecord(clientUserId: string): Promise<RuleResult | nu
   for (const exId of exerciseIds) {
     const recentForEx = completedSets.filter(s => s.exerciseId === exId);
     const recentMax = Math.max(...recentForEx.map(s => epley(s.weight!, s.reps!)));
-    const history = await storage.getExerciseSetHistory(exId, clientUserId);
+    // Prior bests come from finished sessions; today's unfinished workout isn't history yet.
+    const history = await storage.getExerciseSetHistory(exId, clientUserId, { finishedOnly: true });
     const priorOnly = history.filter(s => s.workoutLogId !== lastLog.id && s.weight && s.reps);
     if (priorOnly.length < 3) continue;
     const priorMax = Math.max(...priorOnly.map(s => epley(s.weight!, s.reps!)));
