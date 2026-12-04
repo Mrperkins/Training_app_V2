@@ -9,7 +9,7 @@
 import { useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import type { Program, ProgramWorkout, UserProgram, TrainingRescheduleOverride, WorkoutLog } from "@shared/schema";
-import { apiRequest, queryClient } from "./queryClient";
+import { apiRequest, fetchJson, queryClient } from "./queryClient";
 
 export const V = {
   bg: "var(--ink)", card: "var(--ink-3)", card2: "var(--ink-4)",
@@ -341,18 +341,12 @@ export function useTrainingProgram(): {
   const workoutsQ = useQuery<ProgramWorkout[]>({
     queryKey: ["/api/programs", programId, "workouts"],
     enabled: programId != null,
-    queryFn: async () => {
-      const res = await fetch(`/api/programs/${programId}/workouts`);
-      return res.json();
-    },
+    queryFn: () => fetchJson(`/api/programs/${programId}/workouts`),
   });
   const overridesQ = useQuery<TrainingRescheduleOverride[]>({
     queryKey: ["/api/training-reschedule-overrides", activeQ.data?.id],
     enabled: activeQ.data?.id != null,
-    queryFn: async () => {
-      const res = await fetch(`/api/training-reschedule-overrides?userProgramId=${activeQ.data!.id}`);
-      return res.json();
-    },
+    queryFn: () => fetchJson(`/api/training-reschedule-overrides?userProgramId=${activeQ.data!.id}`),
   });
   // Task #391 — Real workout logs for this user-program. Used to mark
   // past calendar cells completed/skipped, drive the hero "Sessions Done"
@@ -361,10 +355,7 @@ export function useTrainingProgram(): {
   const logsQ = useQuery<WorkoutLog[]>({
     queryKey: ["/api/user-programs", activeQ.data?.id, "workout-logs"],
     enabled: activeQ.data?.id != null,
-    queryFn: async () => {
-      const res = await fetch(`/api/user-programs/${activeQ.data!.id}/workout-logs`);
-      return res.json();
-    },
+    queryFn: () => fetchJson(`/api/user-programs/${activeQ.data!.id}/workout-logs`),
   });
 
   const isLoading = activeQ.isLoading || (programId != null && (programQ.isLoading || workoutsQ.isLoading));

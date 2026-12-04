@@ -26,6 +26,18 @@ export async function apiRequest(
   return res;
 }
 
+/**
+ * GET a JSON resource and throw on an error status. Use this in hand-written
+ * query functions: a bare `fetch(...).then(r => r.json())` hands an error body
+ * like `{ message }` to code that expects a list, and the screen crashes
+ * ("x.map is not a function", "object is not iterable") on any 401/429/500.
+ */
+export async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, { credentials: "include", headers: tzHeaders() });
+  await throwIfResNotOk(res);
+  return (await res.json()) as T;
+}
+
 type UnauthorizedBehavior = "returnNull" | "throw";
 export const getQueryFn: <T>(options: {
   on401: UnauthorizedBehavior;

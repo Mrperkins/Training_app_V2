@@ -12,6 +12,7 @@
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
+import { fetchJson } from "@/lib/queryClient";
 import type { ProgramExercise, Exercise, SetLog } from "@shared/schema";
 import {
   V, Ico, PhaseProgressBar,
@@ -491,10 +492,7 @@ function SessionDetailCard({
   const exQ = useQuery<ProgramExercise[]>({
     queryKey: ["/api/program-workouts", workoutId, "exercises"],
     enabled: workoutId != null,
-    queryFn: async () => {
-      const res = await fetch(`/api/program-workouts/${workoutId}/exercises`);
-      return res.json();
-    },
+    queryFn: () => fetchJson(`/api/program-workouts/${workoutId}/exercises`),
   });
   const exsListQ = useQuery<Exercise[]>({ queryKey: ["/api/exercises"] });
   const exNameById = useMemo(() => {
@@ -511,10 +509,7 @@ function SessionDetailCard({
   const setsQ = useQuery<SetLog[]>({
     queryKey: ["/api/workout-logs", log?.id, "sets"],
     enabled: isPast && log?.id != null,
-    queryFn: async () => {
-      const res = await fetch(`/api/workout-logs/${log!.id}/sets`);
-      return res.json();
-    },
+    queryFn: () => fetchJson(`/api/workout-logs/${log!.id}/sets`),
   });
   const loggedByExercise = useMemo(() => {
     const m = new Map<number, SetLog[]>();

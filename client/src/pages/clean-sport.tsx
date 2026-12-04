@@ -7,6 +7,7 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { fetchJson } from "@/lib/queryClient";
 import { C, Ic, tint, Label, Dots } from "@/lib/volt";
 import { useToast } from "@/hooks/use-toast";
 
@@ -33,7 +34,7 @@ export default function CleanSportPage() {
 
   const { data: checks = [], isLoading } = useQuery<WadaCheck[]>({
     queryKey: ["/api/supplements/wada-checks"],
-    queryFn: () => fetch("/api/supplements/wada-checks", { credentials: "include" }).then(r => r.json()),
+    queryFn: () => fetchJson<WadaCheck[]>("/api/supplements/wada-checks"),
   });
 
   const checkMut = useMutation({
