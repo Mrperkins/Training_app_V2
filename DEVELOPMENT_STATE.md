@@ -2,12 +2,26 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-03 (Session B, independent evaluation)_
+_Last updated: 2026-12-04 (Session A)_
 
 ## Repository
-- `main`: `a2d5031` (2026-12-03: Session A #39 cycle nudge under the single cap + truthful creatine/workout labels; before that `3adbcd9`: #34–#38).
+- `main`: `208c430` (2026-12-03: Session B #40 in-progress sets not "last session"; before that `a2d5031` #39, `3adbcd9` #34–#38).
+- **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-04 Session A — cycle ratchet, cycle reason, in-progress callers
+- **Fixed (P1 integrity): the cycle nudge lost ~3% every cycle.** `cycleNudgeFactor` never took a luteal/menstrual baseline fully back up, and every cycle passes menstrual → follicular.
+  - Real backend, `main`: follicular 205 lb last cycle, luteal 195 lb → this follicular day prescribed **200**. Fix: **205**.
+  - Now the upward de-nudge may go as far as the normal load she has actually shown in full-load sessions in the last 42 days (`demonstratedNormal`), and no further. Ignoring a luteal nudge still can't turn into a ~6% jump.
+  - Pure helpers `cycleNudgeOn` / `demonstratedNormal` in `shared/load-cap.ts`; the route only gathers data. Evidence reads this exercise's sets from every finished session in the window, not the 50-set history (Codex review: a 6-sets-every-2-days athlete otherwise still ratcheted, 200 vs 205 on the real backend). A six-cycle simulation (sessions every 2–5 days, with and without plate rounding) holds 103/97 exactly.
+- **Fixed (P2 truthful UI):** the nudge changed the number with no reason given ("Hold" at 205 under "Last session 195"). `progressionReason` now ends "Follicular phase: today's weight is set about 3% above your usual working load." (athlete-only endpoint).
+- **Callers audit (B's P3):** unfinished logs are at most one per user (single-open invariant; legacy rows backfilled).
+  - Coach PR alert read the in-progress session: a mid-workout first set opened a partial "PR" alert, which then blocked the real one (one open alert per type). **Fixed**: newest *finished* session, finished-only priors.
+  - AI in-workout coach "last performance" fell back to history incl. today's sets. **Fixed** (`finishedOnly`). Endpoint-level test UNVERIFIED (needs a model key); storage flag is covered by B's E2E.
+  - Equipment-swap e1RM: today's completed set is real evidence for today's swap. **Kept**, comment added.
+  - NSV: runs at finish and excludes the finishing log, the only unfinished one. **No change.**
+- Gates: tsc 0 · `npm test` 258/258 · build 0 · migrate 17/17 on an empty DB (151 tables) · drift clean · `test:e2e` 23/23. New/extended specs fail on a `main` build.
 
 ## 2026-12-03 Session A — cycle nudge into the single cap; truthful creatine + workout labels
 - **Fixed (P1 integrity):** the ±3% cycle-phase nudge multiplied before the cap and was never taken back out.
@@ -59,9 +73,9 @@ _Last updated: 2026-12-03 (Session B, independent evaluation)_
 
 ## Open defects / observations (not yet fixed)
 - ~~P2 creatine "0% · Depleted"~~, ~~P3 cycle nudge outside the cap~~, ~~P3 "Last Best Set" ambiguity + Deload up-arrow~~: fixed 2026-12-03 (#39).
-- ~~P1 mid-workout "last session" was today's own in-progress sets~~: fixed 2026-12-03 Session B (`fix/in-progress-history-2026-12-03`). `GET /api/exercises/:id/last-sets` and `/progression` now read finished workouts only (`finishedOnly`). Other `getExerciseSetHistory` callers (coach alerts, NSV engine, AI coach context, 1RM estimate at ~L14296) still include unfinished logs: review each (some, like NSV on set log, may intend it).
-- **P2 (cycle nudge, design call for A):** `cycleNudgeFactor` clamps at `max(1, today)`, so a luteal/menstrual baseline is never fully de-nudged into a follicular day. With RPE on target and one session per phase, the prescription loses ~3% per cycle: 103 → 99.9 → 96.9 → … → 88.4 lb over 6 cycles (Session B simulation in the 2026-12-03 log). The clamp is A's deliberate guard against a ~6% jump when she ignored the luteal nudge, so B did not reverse it. Suggested fix: de-nudge against what was actually lifted vs. what was prescribed, or allow the upward de-nudge up to the heaviest recent non-reduced session. Same drift when today's phase is `unknown` after a luteal baseline.
-- **P3** Cycle de-nudge dates the baseline by `completedAt.toISOString()` (UTC) but compares with local `periodStartDate`; an evening session in the Americas can anchor to the next day's period start. `completedAt` is also the insert time, not the finish time.
+- ~~P1 mid-workout "last session" was today's own in-progress sets~~: fixed 2026-12-03 Session B (`fix/in-progress-history-2026-12-03`). `GET /api/exercises/:id/last-sets` and `/progression` now read finished workouts only (`finishedOnly`). Remaining callers reviewed 2026-12-04 Session A: coach PR alert and AI coach context fixed; swap e1RM and NSV correct as is.
+- ~~P2 cycle-nudge ratchet across cycles~~: fixed 2026-12-04 Session A (evidence-bounded upward de-nudge).
+- **P3 (by design, documented)** Cycle phases use UTC calendar days throughout (`computeCyclePhase` does the same for "today"); there is no per-user timezone. An evening session in the Americas can fall on the next UTC day. `completedAt` is the insert (start) time. Fix needs a user timezone field (product change).
 - **P3** `/creatine` header says "TODAY 20g" (generic loading) while "Your weight-based dose" says 24.5 g/day loading for the same athlete: two different numbers for today's dose.
 - **P3** On a capped day the suggestion reason can read "RPE was high (7.0). Hold weight until RPE comes down" (the day's adjusted target RPE is 5). True, but it reads as criticism of a session done as prescribed.
 - **P3** 320px sweep: 1–3 small/unnamed controls each on Recovery, Programs, Quick Workout, Profile, not yet itemised (WP1.3 axe pass).

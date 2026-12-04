@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "../shared/load-cap";
+import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap, type PeriodAnchor } from "../shared/load-cap";
 import { synthesisLoadCap } from "../shared/session-adjust";
 
 const mods = (over: Partial<{ reduceLoadMuscleGroups: string[]; avoidMuscleGroups: string[]; loadReductionPct: number }> = {}) => ({
@@ -114,4 +114,102 @@ test("cycle nudge never estimates upward from a reduced day beyond today's nudge
   assert.equal(cycleNudgeFactor({ todayNudge: 0.97, baselineNudge: 0.97, cappedToday: true }), 1);
   // Bad input is ignored.
   assert.equal(cycleNudgeFactor({ todayNudge: Number.NaN, baselineNudge: 0, cappedToday: false }), 1);
+});
+
+// ── Cross-cycle ratchet (Session B finding on #39) ──────────────────────────
+// Mirrors /api/exercises/:id/progression for an athlete who always lifts what
+// she is prescribed at the target RPE (so progression holds): baseline = the
+// newest full-load session, today's nudge from the latest period start,
+// evidence from full-load sessions in the last DEMONSTRATED_NORMAL_WINDOW_DAYS.
+const DAY = 86_400_000;
+function simulateCycles(opts: { cycles: number; everyDays: number; round?: (w: number) => number; withEvidence?: boolean }) {
+  const round = opts.round ?? ((w: number) => w);
+  const t0 = Date.UTC(2026, 0, 1, 12);
+  const anchors: PeriodAnchor[] = [];
+  // One plain session at the athlete's normal load before tracking started.
+  const history: Array<{ doneAt: Date; bestWeight: number }> = [{ doneAt: new Date(t0 - 2 * DAY), bestWeight: 100 }];
+  const out: Array<{ cycle: number; nudge: number; weight: number }> = [];
+  for (let day = 0; day < opts.cycles * 28; day += opts.everyDays) {
+    const today = new Date(t0 + day * DAY);
+    const cycle = Math.floor(day / 28);
+    const start = new Date(t0 + cycle * 28 * DAY).toISOString().slice(0, 10);
+    if (!anchors.some(a => a.periodStartDate === start)) anchors.push({ periodStartDate: start, cycleLengthDays: 28 });
+    const todayNudge = cycleNudgeOn(today, anchors);
+    const last = history[history.length - 1];
+    const since = today.getTime() - DEMONSTRATED_NORMAL_WINDOW_DAYS * DAY;
+    const shown = opts.withEvidence === false ? null : demonstratedNormal(
+      history.filter(h => h.doneAt.getTime() >= since).map(h => ({ bestWeight: h.bestWeight, nudge: cycleNudgeOn(h.doneAt, anchors), loadCap: null })),
+    );
+    const f = cycleNudgeFactor({ todayNudge, baselineNudge: cycleNudgeOn(last.doneAt, anchors), cappedToday: false, baselineWeight: last.bestWeight, demonstratedNormal: shown });
+    const weight = round(last.bestWeight * f);
+    history.push({ doneAt: today, bestWeight: weight });
+    out.push({ cycle, nudge: todayNudge, weight });
+  }
+  return out;
+}
+
+test("cycle nudge holds steady across cycles: no ~3% loss at each menstrual → follicular turn", () => {
+  for (const everyDays of [2, 3, 4, 5]) {
+    const sim = simulateCycles({ cycles: 6, everyDays });
+    for (const s of sim) {
+      const expected = 100 * s.nudge;
+      assert.ok(Math.abs(s.weight - expected) < 1e-6, `every ${everyDays}d, cycle ${s.cycle + 1}: ${s.weight.toFixed(2)} ≠ ${expected}`);
+    }
+  }
+  // Without the recent-evidence bound this is the ratchet Session B measured (103 → … → ~88 by cycle 6).
+  const old = simulateCycles({ cycles: 6, everyDays: 4, withEvidence: false });
+  const lastFollicular = old.filter(s => s.nudge > 1).pop()!;
+  assert.ok(lastFollicular.weight < 92, `the unbounded clamp alone should drift (got ${lastFollicular.weight.toFixed(1)})`);
+});
+
+test("cycle nudge with plate rounding doesn't drift down over six cycles", () => {
+  const round = (w: number) => Math.round(w / 2.5) * 2.5;
+  const sim = simulateCycles({ cycles: 6, everyDays: 3, round });
+  const follicular = sim.filter(s => s.nudge > 1).map(s => s.weight);
+  const lighter = sim.filter(s => s.nudge < 1).map(s => s.weight);
+  assert.ok(Math.min(...follicular) >= 102.5 && Math.max(...follicular) <= 105, `follicular ${follicular.join(",")}`);
+  assert.ok(Math.min(...lighter) >= 95 && Math.max(...lighter) <= 97.5, `luteal/menstrual ${lighter.join(",")}`);
+});
+
+test("ignoring a luteal nudge never turns into a ~6% jump", () => {
+  // Follicular session 103 (normal 100), then luteal sessions where she lifted her normal 100 anyway.
+  const shown = demonstratedNormal([
+    { bestWeight: 100, nudge: 0.97, loadCap: null },
+    { bestWeight: 100, nudge: 0.97, loadCap: null },
+    { bestWeight: 103, nudge: 1.03, loadCap: null },
+  ]);
+  assert.ok(Math.abs(shown! - 100) < 1e-9);
+  const f = cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 0.97, cappedToday: false, baselineWeight: 100, demonstratedNormal: shown });
+  assert.ok(Math.abs(100 * f - 103) < 1e-9, `100 × ${f} should be 103, not 106.2`);
+  // She followed it (97): back to 103, not 99.9.
+  const g = cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 0.97, cappedToday: false, baselineWeight: 97, demonstratedNormal: shown });
+  assert.ok(Math.abs(97 * g - 103) < 1e-9);
+  // Phase unknown today after a luteal 97: back to normal 100, not held at 97.
+  const h = cycleNudgeFactor({ todayNudge: 1, baselineNudge: 0.97, cappedToday: false, baselineWeight: 97, demonstratedNormal: shown });
+  assert.ok(Math.abs(97 * h - 100) < 1e-9);
+  // A capped day gets no nudge: the luteal 97 only goes back to normal (100), and a 70% cap is then 70, never above.
+  const c = cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 0.97, cappedToday: true, baselineWeight: 97, demonstratedNormal: shown });
+  assert.ok(Math.abs(97 * c - 100) < 1e-9);
+  assert.ok(97 * c * 0.7 <= 70 + 1e-9);
+});
+
+test("demonstrated normal: capped days don't count, luteal days are never inflated, nothing → null", () => {
+  assert.equal(demonstratedNormal([]), null);
+  assert.equal(demonstratedNormal([{ bestWeight: 120, nudge: 1, loadCap: 0.7 }]), null, "a capped (lighter) day is not evidence");
+  assert.equal(demonstratedNormal([{ bestWeight: 97, nudge: 0.97, loadCap: null }]), 97, "not 97 ÷ 0.97");
+  // Evidence can't take her above the baseline's own de-nudged estimate.
+  const f = cycleNudgeFactor({ todayNudge: 1.03, baselineNudge: 0.97, cappedToday: false, baselineWeight: 97, demonstratedNormal: 130 });
+  assert.ok(Math.abs(97 * f - 103) < 1e-9, "bounded by 97 ÷ 0.97 × 1.03");
+});
+
+test("cycleNudgeOn uses the latest period start on or before the session day", () => {
+  const anchors: PeriodAnchor[] = [
+    { periodStartDate: "2026-01-01", cycleLengthDays: 28 },
+    { periodStartDate: "2026-01-29", cycleLengthDays: 28 },
+  ];
+  assert.equal(cycleNudgeOn(new Date("2026-01-10T12:00:00Z"), anchors), 1.03, "day 10 → follicular");
+  assert.equal(cycleNudgeOn(new Date("2026-01-20T12:00:00Z"), anchors), 0.97, "day 20 → luteal (a later start is ignored)");
+  assert.equal(cycleNudgeOn(new Date("2026-01-30T12:00:00Z"), anchors), 0.97, "day 2 of the next cycle → menstrual");
+  assert.equal(cycleNudgeOn(new Date("2025-12-20T12:00:00Z"), anchors), 1, "before tracking → no nudge");
+  assert.equal(cycleNudgeOn(null, anchors), 1);
 });

@@ -62,7 +62,7 @@ import {
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
-import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
+import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
 import {
   ensemble1RM,
@@ -3589,7 +3589,10 @@ export async function registerRoutes(
     let lastPerformance = exercise.last;
     if (!lastPerformance && exercise.currentExerciseId) {
       try {
-        const recent = await storage.getExerciseSetHistory(exercise.currentExerciseId, userId);
+        // "Last performance" is the last finished session's sets. Today's sets
+        // are already in sessionContext; without finishedOnly the coach was
+        // told today's first set was what she did last time.
+        const recent = await storage.getExerciseSetHistory(exercise.currentExerciseId, userId, { finishedOnly: true });
         if (recent.length > 0) {
           const top = recent.slice(0, 5);
           lastPerformance = top
@@ -5675,24 +5678,50 @@ export async function registerRoutes(
         // The nudge the baseline session was lifted under: its phase on the
         // day it was done, from the period start that preceded it. A capped
         // session had no nudge (the cap was the ceiling).
+        // Recent full-load sessions (≈1.5 cycles) also bound how far a
+        // lighter-phase baseline may be taken back up: as far as the normal
+        // load she has actually shown, so a luteal → follicular turn
+        // doesn't lose ~3% every cycle, and ignoring a luteal nudge never
+        // turns into a ~6% jump.
         let baselineNudge = 1;
+        let shownNormal: number | null = null;
         if (!baselineIsCapped) {
-          const baseLog = await storage.getWorkoutLog(last.workoutLogId);
-          const doneAt = baseLog?.completedAt ? new Date(baseLog.completedAt) : null;
-          if (doneAt && !Number.isNaN(doneAt.getTime())) {
-            const doneKey = doneAt.toISOString().slice(0, 10);
-            const starts = (await storage.getMenstrualCycleLogs(userId, { limit: 180 }))
-              .filter(l => !!l.periodStartDate && l.periodStartDate <= doneKey)
-              .sort((a, b) => (a.periodStartDate! < b.periodStartDate! ? 1 : -1));
-            const anchor = starts[0];
-            if (anchor?.periodStartDate) {
-              baselineNudge = cycleLoadNudge(computeCyclePhase({ periodStartDate: anchor.periodStartDate, cycleLengthDays: anchor.cycleLengthDays ?? 28, today: doneAt }).phase);
-            }
+          const anchors = await storage.getMenstrualCycleLogs(userId, { limit: 180 });
+          const since = new Date(Date.now() - DEMONSTRATED_NORMAL_WINDOW_DAYS * 86_400_000);
+          // Finished sessions in the window, and this exercise's sets from
+          // all of them. Not sessionMap: that comes from the 50-set history,
+          // which for a high-volume athlete (6 sets every 2 days) doesn't
+          // reach back to the previous follicular session, and the ratchet
+          // would return (Codex review on #41).
+          const doneAtById = new Map<number, Date | null>();
+          const windowIds: number[] = [];
+          for (const l of await storage.getWorkoutLogsSince(userId, since)) {
+            doneAtById.set(l.id, l.completedAt ? new Date(l.completedAt) : null);
+            if (l.isFinished === true && l.completedAt) windowIds.push(l.id);
           }
+          if (!doneAtById.has(last.workoutLogId)) {
+            const baseLog = await storage.getWorkoutLog(last.workoutLogId);
+            doneAtById.set(last.workoutLogId, baseLog?.completedAt ? new Date(baseLog.completedAt) : null);
+          }
+          baselineNudge = cycleNudgeOn(doneAtById.get(last.workoutLogId), anchors);
+          const windowSets = new Map<number, Array<{ weight: number | null; loadCapPct: number | null }>>();
+          for (const s of await storage.getSetLogsByWorkoutLogIds(exerciseId, windowIds)) {
+            const arr = windowSets.get(s.workoutLogId) || [];
+            arr.push(s);
+            windowSets.set(s.workoutLogId, arr);
+          }
+          shownNormal = demonstratedNormal(
+            Array.from(windowSets.entries()).map(([id, sets]) => ({
+              bestWeight: Math.max(...sets.map(s => s.weight || 0)),
+              nudge: cycleNudgeOn(doneAtById.get(id), anchors),
+              loadCap: sessionLoadCap(sets.map(s => s.loadCapPct)),
+            })),
+          );
         }
 
-        cycleFactor = cycleNudgeFactor({ todayNudge, baselineNudge, cappedToday: anyCapToday });
-        cycleFactorUncapped = cycleNudgeFactor({ todayNudge, baselineNudge, cappedToday: false });
+        const nudgeInputs = { todayNudge, baselineNudge, baselineWeight: last.bestWeight, demonstratedNormal: shownNormal };
+        cycleFactor = cycleNudgeFactor({ ...nudgeInputs, cappedToday: anyCapToday });
+        cycleFactorUncapped = cycleNudgeFactor({ ...nudgeInputs, cappedToday: false });
         if (!anyCapToday && todayNudge !== 1 && phase !== "unknown") {
           cycleLoadAdjustment = {
             phase,
@@ -5824,6 +5853,16 @@ export async function registerRoutes(
           reason: "Recovery is trending low while training load is spiking — prescribed loads are auto-capped while you recover.",
         };
       }
+    }
+
+    // The cycle nudge changes the number she sees, so say so (this endpoint
+    // only ever serves the athlete herself; she opted into cycle tracking).
+    // Without it a follicular day read "Hold" at 205 right under "Last
+    // session 195" with no reason given.
+    if (cycleLoadAdjustment) {
+      const phaseName = cycleLoadAdjustment.phase.charAt(0).toUpperCase() + cycleLoadAdjustment.phase.slice(1);
+      const dir = cycleLoadAdjustment.intensityBias === "increase" ? "above" : "below";
+      progressionReason = `${progressionReason ? `${progressionReason} ` : ""}${phaseName} phase: today's weight is set about 3% ${dir} your usual working load.`;
     }
 
     res.json({
@@ -14292,7 +14331,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       }
 
       // Estimate target 1RM from the athlete's most recent loaded set
-      // on this lift. getExerciseSetHistory already returns newest-first
+      // on this lift. Today's unfinished sets deliberately count here: the
+      // swap is for today, and a set she just completed is real evidence
+      // (unlike "last session", which must mean a finished one). getExerciseSetHistory already returns newest-first
       // (orderBy desc(setLogs.id)); we re-sort defensively in case the
       // storage contract ever changes, then pick the first set with
       // both weight and reps recorded.

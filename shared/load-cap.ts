@@ -15,7 +15,9 @@
  * as the cap lifts.
  */
 
-export type LoadCapSource = "readiness" | "pain" | "rehab" | "forced_deload" | "event_transition";
+import { computeCyclePhase } from "./cycle-phase";
+
+export type LoadCapSource ="readiness" | "pain" | "rehab" | "forced_deload" | "event_transition";
 
 export interface LoadCap {
   source: LoadCapSource;
@@ -125,12 +127,85 @@ export function cycleLoadNudge(phase: CyclePhaseForLoad): number {
 
 /**
  * Factor to apply to a weight derived from the baseline session, for the
- * cycle nudge alone (caps are applied separately, once). Like caps, never
- * estimates upward from a lighter (reduced) day beyond today's own nudge.
+ * cycle nudge alone (caps are applied separately, once).
+ *
+ * Taking a nudge back *down* (a follicular baseline into a luteal day) is
+ * always safe. Taking one back *up* (a luteal or menstrual baseline into a
+ * follicular or unknown day) assumes she actually lifted the lighter
+ * prescription; if she ignored it, de-nudging would jump ~6%. So the
+ * upward step is bounded by evidence:
+ *
+ *  - Without `demonstratedNormal`, never more than today's own nudge
+ *    (×1.03 of what was lifted). That alone loses ~3% every cycle, because
+ *    every cycle passes menstrual → follicular.
+ *  - With it, the estimated normal (baseline ÷ its nudge) may rise as far
+ *    as the heaviest normal load she has actually shown in recent
+ *    full-load sessions (`demonstratedNormal`), and no further.
  */
-export function cycleNudgeFactor(opts: { todayNudge: number; baselineNudge: number; cappedToday: boolean }): number {
-  const valid = (n: number) => Number.isFinite(n) && n > 0;
+export function cycleNudgeFactor(opts: {
+  todayNudge: number;
+  baselineNudge: number;
+  cappedToday: boolean;
+  /** Best weight of the baseline session (what was lifted). */
+  baselineWeight?: number | null;
+  /** From `demonstratedNormal()`; null/undefined = no evidence. */
+  demonstratedNormal?: number | null;
+}): number {
+  const valid = (n: number | null | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
   const today = opts.cappedToday || !valid(opts.todayNudge) ? 1 : opts.todayNudge;
   const base = valid(opts.baselineNudge) ? opts.baselineNudge : 1;
-  return Math.min(today / base, Math.max(1, today));
+  const raw = today / base;
+  const clamp = Math.max(1, today);
+  if (raw <= clamp) return raw;
+  const w = opts.baselineWeight;
+  const shown = opts.demonstratedNormal;
+  if (!valid(w) || !valid(shown)) return clamp;
+  const normal = Math.min(w / base, Math.max(w, shown));
+  return Math.max(clamp, (today * normal) / w);
+}
+
+/** A period-start log, as stored (`YYYY-MM-DD`, UTC calendar day like `computeCyclePhase`). */
+export interface PeriodAnchor {
+  periodStartDate: string | null;
+  cycleLengthDays?: number | null;
+}
+
+/**
+ * The nudge a session was lifted under: its phase on the day it was done,
+ * from the latest period start on or before that day. Days are UTC calendar
+ * days, the same convention `computeCyclePhase` uses for "today".
+ */
+export function cycleNudgeOn(doneAt: Date | null | undefined, anchors: PeriodAnchor[]): number {
+  if (!doneAt || Number.isNaN(doneAt.getTime())) return 1;
+  const key = doneAt.toISOString().slice(0, 10);
+  let anchor: PeriodAnchor | null = null;
+  for (const a of anchors) {
+    if (!a.periodStartDate || a.periodStartDate > key) continue;
+    if (!anchor || a.periodStartDate > anchor.periodStartDate!) anchor = a;
+  }
+  if (!anchor?.periodStartDate) return 1;
+  return cycleLoadNudge(computeCyclePhase({ periodStartDate: anchor.periodStartDate, cycleLengthDays: anchor.cycleLengthDays ?? 28, today: doneAt }).phase);
+}
+
+/** How far back a full-load session still counts as evidence of her normal load (about 1.5 cycles). */
+export const DEMONSTRATED_NORMAL_WINDOW_DAYS = 42;
+
+/**
+ * The heaviest normal load she has actually shown in recent full-load
+ * sessions. A session lifted under a follicular nudge (+3%) shows normal ≈
+ * weight ÷ 1.03. One lifted under a luteal nudge, or none, shows only that
+ * normal is at least the weight lifted, so it is never inflated. Capped
+ * sessions are lighter days and say nothing about normal. Null when there
+ * is no such session.
+ */
+export function demonstratedNormal(sessions: Array<{ bestWeight: number; nudge: number; loadCap: number | null | undefined }>): number | null {
+  let best: number | null = null;
+  for (const s of sessions) {
+    if (s.loadCap != null && s.loadCap < 1) continue;
+    if (!(Number.isFinite(s.bestWeight) && s.bestWeight > 0)) continue;
+    const n = Number.isFinite(s.nudge) && s.nudge > 1 ? s.nudge : 1;
+    const shown = s.bestWeight / n;
+    if (best == null || shown > best) best = shown;
+  }
+  return best;
 }
