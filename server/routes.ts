@@ -5688,23 +5688,34 @@ export async function registerRoutes(
         if (!baselineIsCapped) {
           const anchors = await storage.getMenstrualCycleLogs(userId, { limit: 180 });
           const since = new Date(Date.now() - DEMONSTRATED_NORMAL_WINDOW_DAYS * 86_400_000);
+          // Finished sessions in the window, and this exercise's sets from
+          // all of them. Not sessionMap: that comes from the 50-set history,
+          // which for a high-volume athlete (6 sets every 2 days) doesn't
+          // reach back to the previous follicular session, and the ratchet
+          // would return (Codex review on #41).
           const doneAtById = new Map<number, Date | null>();
+          const windowIds: number[] = [];
           for (const l of await storage.getWorkoutLogsSince(userId, since)) {
             doneAtById.set(l.id, l.completedAt ? new Date(l.completedAt) : null);
+            if (l.isFinished === true && l.completedAt) windowIds.push(l.id);
           }
           if (!doneAtById.has(last.workoutLogId)) {
             const baseLog = await storage.getWorkoutLog(last.workoutLogId);
             doneAtById.set(last.workoutLogId, baseLog?.completedAt ? new Date(baseLog.completedAt) : null);
           }
           baselineNudge = cycleNudgeOn(doneAtById.get(last.workoutLogId), anchors);
+          const windowSets = new Map<number, Array<{ weight: number | null; loadCapPct: number | null }>>();
+          for (const s of await storage.getSetLogsByWorkoutLogIds(exerciseId, windowIds)) {
+            const arr = windowSets.get(s.workoutLogId) || [];
+            arr.push(s);
+            windowSets.set(s.workoutLogId, arr);
+          }
           shownNormal = demonstratedNormal(
-            Array.from(sessionMap.entries())
-              .filter(([id]) => doneAtById.get(id) != null && doneAtById.get(id)!.getTime() >= since.getTime())
-              .map(([id, sets]) => ({
-                bestWeight: Math.max(...sets.map(s => s.weight || 0)),
-                nudge: cycleNudgeOn(doneAtById.get(id), anchors),
-                loadCap: sessionLoadCap(sets.map(s => s.loadCapPct)),
-              })),
+            Array.from(windowSets.entries()).map(([id, sets]) => ({
+              bestWeight: Math.max(...sets.map(s => s.weight || 0)),
+              nudge: cycleNudgeOn(doneAtById.get(id), anchors),
+              loadCap: sessionLoadCap(sets.map(s => s.loadCapPct)),
+            })),
           );
         }
 
