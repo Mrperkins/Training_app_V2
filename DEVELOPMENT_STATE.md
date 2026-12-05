@@ -20,7 +20,7 @@ _Last updated: 2026-12-05 (Session B)_
   - Now `storage.closeWorkoutLogOnce` claims the transition atomically. Only that request runs the side effects, and a finished log can't be reopened through PATCH.
   - Discard uses the same claim, so Finish and Discard can't both win.
 - **Fixed (P2 truthful data): the export's `personalRecords`** counted discarded workouts (kept in the export since #44) and sets that were never completed. A discarded 140 lb attempt became her squat record.
-- Evidence: `e2e/finish-once.spec.ts` (2 tests) fails on `main` and passes on the fix. Both guards were mutation-checked. Screens: `docs/evidence/2026-12-05-finish-once/`. Branch E2E 37/37.
+- Evidence: `e2e/finish-once.spec.ts` (3 tests) fails on `main` and passes on the fix. Both guards were mutation-checked. Screens: `docs/evidence/2026-12-05-finish-once/`. Branch E2E 38/38.
 - **Open P3s (new):**
   - `POST`/`PATCH /api/set-logs` accept sets on a finished or discarded log (harmless now, should 409).
   - About 75 hand-written `queryFn` fetches outside #43's six have no enforced `r.ok` check (add a guard).

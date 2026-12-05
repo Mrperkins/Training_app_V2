@@ -3198,16 +3198,18 @@ export async function registerRoutes(
     // races) updates the other fields and posts nothing again. `isFinished` is
     // never written through the generic update, so a finished log can't be
     // reopened (that broke the one-open-workout rule and re-posted on the
-    // next Finish).
+    // next Finish). The finish and the fields sent with it are one statement,
+    // so a save that fails leaves the workout in progress for a retry.
     const { isFinished: wantsFinish, ...fields } = parsed.data;
-    const finishedNow = wantsFinish === true ? await storage.closeWorkoutLogOnce(id) : false;
+    const hasFields = Object.keys(fields).length > 0;
+    const finishedRow = wantsFinish === true ? await storage.closeWorkoutLogOnce(id, { fields }) : undefined;
+    const finishedNow = !!finishedRow;
     if (wantsFinish === true && !finishedNow) {
       const fresh = await storage.getWorkoutLog(id);
       if (fresh?.discardedAt) return res.status(409).json({ message: "This workout was discarded" });
     }
-    const updated = Object.keys(fields).length > 0
-      ? await storage.updateWorkoutLog(id, fields)
-      : await storage.getWorkoutLog(id);
+    const updated = finishedRow
+      ?? (hasFields ? await storage.updateWorkoutLog(id, fields) : await storage.getWorkoutLog(id));
     // Task #396 — Generate AI inbox insights when a session transitions to
     // finished. Fire-and-forget so the response is never blocked.
     if (finishedNow && updated?.userId) {
@@ -3236,10 +3238,8 @@ export async function registerRoutes(
     // Closed (no longer in progress) and marked discarded, so no history read
     // (progression, Last Session, streaks, PRs, coach alerts, stats) counts it.
     // Atomic: a Finish that lands first wins, and this discard is refused.
-    if (!(await storage.closeWorkoutLogOnce(id, { discard: true }))) {
-      return res.status(409).json({ message: "This workout is already finished" });
-    }
-    const updated = await storage.getWorkoutLog(id);
+    const updated = await storage.closeWorkoutLogOnce(id, { discard: true });
+    if (!updated) return res.status(409).json({ message: "This workout is already finished" });
     // A creator live with this workout stops broadcasting it (no drop, no completion).
     await onWorkoutDiscardedForTrainWith(auth.ownerId, id);
     res.json(updated);

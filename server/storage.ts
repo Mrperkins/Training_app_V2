@@ -240,10 +240,11 @@ export interface IStorage {
   /**
    * Atomically move an in-progress log to finished (or, with `discard`, to
    * finished + discarded). True only for the one call that made the
-   * transition; false if it was already finished or discarded. Completion
-   * side effects key off this, so a second or concurrent Finish is a no-op.
+   * transition (with `fields` saved in the same statement); undefined if it
+   * was already finished or discarded. Completion side effects key off this,
+   * so a second or concurrent Finish is a no-op.
    */
-  closeWorkoutLogOnce(id: number, opts?: { discard?: boolean }): Promise<boolean>;
+  closeWorkoutLogOnce(id: number, opts?: { discard?: boolean; fields?: Partial<WorkoutLog> }): Promise<WorkoutLog | undefined>;
   // Task #357 — most recent unfinished workout log for the user, used by the
   // dashboard Resume CTA and the workout page's auto-resume flow. Returns
   // undefined when there's nothing to resume.
@@ -1311,16 +1312,23 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async closeWorkoutLogOnce(id: number, opts?: { discard?: boolean }): Promise<boolean> {
-    const set: Partial<WorkoutLog> = opts?.discard ? { isFinished: true, discardedAt: new Date() } : { isFinished: true };
-    const rows = await db.update(workoutLogs).set(set)
+  async closeWorkoutLogOnce(id: number, opts?: { discard?: boolean; fields?: Partial<WorkoutLog> }): Promise<WorkoutLog | undefined> {
+    // One statement: the finish (or discard) and any metadata saved with it
+    // commit together or not at all, so a failed save never consumes the
+    // only completion transition.
+    const set: Partial<WorkoutLog> = {
+      ...(opts?.fields ?? {}),
+      isFinished: true,
+      ...(opts?.discard ? { discardedAt: new Date() } : {}),
+    };
+    const [row] = await db.update(workoutLogs).set(set)
       .where(and(
         eq(workoutLogs.id, id),
         or(eq(workoutLogs.isFinished, false), isNull(workoutLogs.isFinished)),
         isNull(workoutLogs.discardedAt),
       ))
-      .returning({ id: workoutLogs.id });
-    return rows.length > 0;
+      .returning();
+    return row;
   }
 
   async getInProgressWorkoutLog(userId: string): Promise<WorkoutLog | undefined> {

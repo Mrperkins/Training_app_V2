@@ -74,6 +74,26 @@ test("Finishing a workout twice (second tab, retry, concurrent taps) posts it to
   expect(prs.map(p => p.payload?.weight).sort()).toEqual([110, 115]);
 });
 
+test("A Finish whose save fails leaves the workout in progress, so a retry still completes it (Codex on #45)", async ({ page }) => {
+  const { startLog, logSet } = await squatSession(page);
+  const id = await startLog();
+  for (let n = 1; n <= 3; n++) await logSet(id, n, 100);
+
+  // Valid for the request schema, but out of range for the integer column: the save fails.
+  const bad = await page.request.patch(`/api/workout-logs/${id}`, { data: { isFinished: true, duration: 2_147_483_648 } });
+  expect(bad.ok()).toBeFalsy();
+  // Nothing was committed: it is still the workout in progress...
+  expect((await json<{ id: number } | null>(page.request, "/api/workout-logs/in-progress"))?.id).toBe(id);
+
+  // ...so the corrected retry is the real Finish, and it is announced once.
+  const good = await page.request.patch(`/api/workout-logs/${id}`, { data: { isFinished: true, duration: 45 } });
+  expect(good.ok(), await good.text()).toBeTruthy();
+  expect((await good.json() as { duration: number | null }).duration).toBe(45);
+  await page.waitForTimeout(2000);
+  const feed = await json<FeedEvent[]>(page.request, "/api/social/feed");
+  expect(feed.filter(e => e.type === "workout_completed" && e.payload?.workoutLogId === id)).toHaveLength(1);
+});
+
 test("The data export's personal records ignore discarded workouts and uncompleted sets", async ({ page }) => {
   const { squat, startLog, logSet, finish } = await squatSession(page);
 
