@@ -10,6 +10,7 @@ isolated, throwaway database. `playwright.config.ts` refuses `aithos.fit`.
 | `athlete-journey.spec.ts` | Sign-up UI → 10-step onboarding → equipment-fit recommendation → program from library → workout with persisted sets → program advances → history |
 | `coach-roundtrip.spec.ts` | Coach invite → athlete joins → coach assigns program with note → athlete sees it and trains it → coach sees the session on the same athlete; athlete gets 403 on coach routes |
 | `cycle-ratchet.spec.ts` | Cycle nudge across cycles on the real backend with backdated sessions: no ~3% loss per cycle, high-volume history, no ~6% jump when a luteal nudge was ignored, conservative clamp without evidence |
+| `finish-once.spec.ts` | Finish is a one-way transition: a second, retried or concurrent Finish posts nothing again; the data export's personal records ignore discarded workouts and uncompleted sets |
 | `discard-workout.spec.ts` | Discarding an unfinished workout posts nothing to the feed; owner-only, unfinished-only discard endpoint; a creator's live session on it ends |
 | `coach-profile-race.spec.ts` | A new coach's concurrent first profile load and first save never 500 |
 | `cross-domain.spec.ts` | Scenario A (poor check-in → fewer sets), B (knee pain → triage, persisted, session reshaped / rest gate), C (pathway change → fat-loss targets, cleared recommendation) |

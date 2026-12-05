@@ -2,14 +2,29 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-05 (Session A)_
+_Last updated: 2026-12-05 (Session B)_
 
 ## Repository
-- `main`: `f83d598` (#43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- `main`: `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-05 Session B:** `fix/finish-once-2026-12-05` (Finish is a one-way transition; truthful export records). See below and `docs/engineering-log/2026-12-05.md` → Evaluation.
 - **2026-12-05 Session A:** `feat/discard-history-2026-12-05` (discarded workouts are not history). See below and `docs/engineering-log/2026-12-05.md`.
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-05 Session B — independent evaluation of #43 and #44
+- All gates re-run on `main` `7fe26f1` (my run): tsc 0 · 258/258 · build 0 · migrate 18/18 on an empty DB (151 tables) · drift clean · E2E 35/35. A's claims held for #43 and #44.
+- **Fixed (P2 integrity/privacy): a second Finish re-posted the workout.**
+  - PATCH `isFinished: true` ran every completion side effect each time: feed post, PR events, AI inbox generation, creator-drop completions.
+  - Real UI on `main`: ending the same workout in two tabs posted it to friends twice. A retry or two concurrent requests did the same.
+  - Now `storage.closeWorkoutLogOnce` claims the transition atomically. Only that request runs the side effects, and a finished log can't be reopened through PATCH.
+  - Discard uses the same claim, so Finish and Discard can't both win.
+- **Fixed (P2 truthful data): the export's `personalRecords`** counted discarded workouts (kept in the export since #44) and sets that were never completed. A discarded 140 lb attempt became her squat record.
+- Evidence: `e2e/finish-once.spec.ts` (2 tests) fails on `main` and passes on the fix. Both guards were mutation-checked. Screens: `docs/evidence/2026-12-05-finish-once/`. Branch E2E 37/37.
+- **Open P3s (new):**
+  - `POST`/`PATCH /api/set-logs` accept sets on a finished or discarded log (harmless now, should 409).
+  - About 75 hand-written `queryFn` fetches outside #43's six have no enforced `r.ok` check (add a guard).
+  - The session summary labels an athlete's first-ever log of an exercise "PR" ("1 PR today").
 
 ## 2026-12-05 Session A — a discarded workout is not history
 - **Fixed (P2 truthful data / integrity):** "Discard and start today's" closed the log with `isFinished = true`, the same flag as Finish, so every history reader counted the discarded sets.
