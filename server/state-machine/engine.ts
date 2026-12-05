@@ -19,7 +19,7 @@
 // every workout-log POST without flooding the transition table.
 
 import { db } from "../db";
-import { eq, and, desc, gte, sql } from "drizzle-orm";
+import { eq, and, desc, gte, isNull, sql } from "drizzle-orm";
 import {
   userPrograms,
   userProfiles,
@@ -95,6 +95,7 @@ async function loadContext(
     .where(
       and(
         eq(workoutLogs.userId, userId),
+        isNull(workoutLogs.discardedAt),
         gte(workoutLogs.completedAt, fourteenDaysAgo),
       ),
     );
@@ -118,14 +119,14 @@ async function recomputeExperienceTier(
   const totalWorkouts = await db
     .select({ c: sql<number>`count(*)::int` })
     .from(workoutLogs)
-    .where(eq(workoutLogs.userId, userId));
+    .where(and(eq(workoutLogs.userId, userId), isNull(workoutLogs.discardedAt)));
   const total = totalWorkouts[0]?.c ?? 0;
   const distinctWeeks = await db
     .select({
       c: sql<number>`count(distinct date_trunc('week', ${workoutLogs.completedAt}))::int`,
     })
     .from(workoutLogs)
-    .where(eq(workoutLogs.userId, userId));
+    .where(and(eq(workoutLogs.userId, userId), isNull(workoutLogs.discardedAt)));
   const weeks = distinctWeeks[0]?.c ?? 0;
   // Self-reported level from onboarding is a floor until the athlete
   // enters years trained (someone who picks "Intermediate" shouldn't be

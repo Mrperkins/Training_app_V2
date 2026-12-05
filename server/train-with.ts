@@ -12,7 +12,7 @@ import crypto from "crypto";
 import { z } from "zod";
 import { db } from "./db";
 import { storage } from "./storage";
-import { sql, and, or, eq, desc, inArray, gte } from "drizzle-orm";
+import { sql, and, or, eq, desc, inArray, gte, isNull } from "drizzle-orm";
 import {
   buddyPairs, buddyNudges, creators, creatorFollows, creatorDrops, creatorDropCompletions,
   creatorMealPlans, creatorChallenges, creatorChallengeMembers, friendships, friendInvites,
@@ -77,7 +77,7 @@ async function weeklySessions(userId: string, weeks = 12): Promise<Record<string
   const since = new Date(Date.now() - weeks * 7 * 86_400_000);
   const r = rows(await db.execute(sql`
     SELECT to_char(date_trunc('week', completed_at), 'YYYY-MM-DD') AS wk, COUNT(*)::int AS n
-    FROM workout_logs WHERE user_id = ${userId} AND is_finished = true AND completed_at >= ${since}
+    FROM workout_logs WHERE user_id = ${userId} AND is_finished = true AND discarded_at IS NULL AND completed_at >= ${since}
     GROUP BY 1
   `));
   return Object.fromEntries(r.map((x: any) => [x.wk, Number(x.n)]));
@@ -99,7 +99,7 @@ async function prsSince(userId: string, since: Date): Promise<number> {
 
 async function recentSessions(userId: string, limit: number, withLifts: boolean) {
   const logs = await db.select().from(workoutLogs)
-    .where(and(eq(workoutLogs.userId, userId), eq(workoutLogs.isFinished, true)))
+    .where(and(eq(workoutLogs.userId, userId), eq(workoutLogs.isFinished, true), isNull(workoutLogs.discardedAt)))
     .orderBy(desc(workoutLogs.completedAt)).limit(limit);
   return Promise.all(logs.map(async (l) => {
     let title = "Workout";
@@ -168,7 +168,7 @@ async function e1rmByExercise(userId: string, exerciseIds: number[]): Promise<Ma
   const since = new Date(Date.now() - 120 * 86_400_000);
   const r = await db.select({ exerciseId: setLogs.exerciseId, weight: setLogs.weight, reps: setLogs.reps })
     .from(setLogs).innerJoin(workoutLogs, eq(workoutLogs.id, setLogs.workoutLogId))
-    .where(and(eq(workoutLogs.userId, userId), eq(setLogs.completed, true), gte(workoutLogs.completedAt, since), inArray(setLogs.exerciseId, exerciseIds)));
+    .where(and(eq(workoutLogs.userId, userId), eq(setLogs.completed, true), isNull(workoutLogs.discardedAt), gte(workoutLogs.completedAt, since), inArray(setLogs.exerciseId, exerciseIds)));
   for (const s of r) {
     if (s.exerciseId == null) continue;
     const e = estimate1rm(s.weight || 0, s.reps || 0);
@@ -1199,7 +1199,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       return Number(r?.n ?? 0);
     }
     const r = rows(await db.execute(sql`
-      SELECT COUNT(*)::int AS n FROM workout_logs WHERE user_id = ${userId} AND is_finished = true AND completed_at >= ${ch.startsAt} AND completed_at < ${ch.endsAt}
+      SELECT COUNT(*)::int AS n FROM workout_logs WHERE user_id = ${userId} AND is_finished = true AND discarded_at IS NULL AND completed_at >= ${ch.startsAt} AND completed_at < ${ch.endsAt}
     `))[0];
     return Number(r?.n ?? 0);
   }

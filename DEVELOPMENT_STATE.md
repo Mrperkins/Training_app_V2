@@ -2,13 +2,26 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-04 (Session B)_
+_Last updated: 2026-12-05 (Session A)_
 
 ## Repository
-- `main`: `208c430` (2026-12-03: Session B #40 in-progress sets not "last session"; before that `a2d5031` #39, `3adbcd9` #34–#38).
+- `main`: `f83d598` (#43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-05 Session A:** `feat/discard-history-2026-12-05` (discarded workouts are not history). See below and `docs/engineering-log/2026-12-05.md`.
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-05 Session A — a discarded workout is not history
+- **Fixed (P2 truthful data / integrity):** "Discard and start today's" closed the log with `isFinished = true`, the same flag as Finish, so every history reader counted the discarded sets.
+  - Real backend, `main`: finished 3 × 10 @ 100, then a session abandoned after two sets at 140 and discarded. Today's logger showed "Last session · best set 140 lb" and **suggested 140** (a 40% jump). The coach got a PR alert for the discarded session.
+  - Fix: **100**, no PR alert.
+- **Now:** discard stamps `workout_logs.discarded_at` (additive migration 0017, nullable). History reads skip it:
+  - storage: `getWorkoutLogs`, `getAllWorkoutLogs`, `getWorkoutLogsSince`, `getAllSetLogs`, `getLastSetLogs`, `getExerciseSetHistory`. That covers 77 callers: progression, Last Session, coach alerts and churn, adherence, readiness, NSV, achievements, AI context, synthesis, EA.
+  - raw SQL: social streak, weekly rollup, PR feed events, share-card PRs, buddy stats and challenges, goal tracker, state-machine tier counts, coach KPIs, the experience-tier backfill.
+- **Kept:** the row and its sets. The athlete's own `/api/me/export` includes it with `discardedAt` (`includeDiscarded`). A discarded log can't be finished (PATCH → 409, which would post it to the feed) or shared (409). `discardedAt` isn't client-settable: the PATCH whitelist omits it, and it's dropped from `insertWorkoutLogSchema`.
+- **Product call (logged in `DECISION_LOG.md`, reversible):** partial discarded sets don't count either.
+- Evidence: `e2e/discard-history.spec.ts` (2 tests) fails on a `main` build and passes here. Screens: `docs/evidence/2026-12-05-discard-history/`.
+- Gates: tsc 0 · `npm test` 258/258 · build 0 · migrate 18/18 on an empty DB (151 tables) · drift clean · `test:e2e` 35/35.
 
 ## 2026-12-04 Session B — independent evaluation of #41
 - All gates re-run on `main` `cad78f3` (my run): tsc 0 · 258/258 · build 0 · migrate 17/17 (empty DB) · drift clean · E2E 23/23. A's claims held.
@@ -88,7 +101,9 @@ _Last updated: 2026-12-04 (Session B)_
 - ~~P1 mid-workout "last session" was today's own in-progress sets~~: fixed 2026-12-03 Session B (`fix/in-progress-history-2026-12-03`). `GET /api/exercises/:id/last-sets` and `/progression` now read finished workouts only (`finishedOnly`). Remaining callers reviewed 2026-12-04 Session A: coach PR alert and AI coach context fixed; swap e1RM and NSV correct as is.
 - ~~P2 cycle-nudge ratchet across cycles~~: fixed 2026-12-04 Session A (evidence-bounded upward de-nudge).
 - **P3 (by design, documented)** Cycle phases use UTC calendar days throughout (`computeCyclePhase` does the same for "today"); there is no per-user timezone. An evening session in the Americas can fall on the next UTC day. `completedAt` is the insert (start) time. Fix needs a user timezone field (product change).
-- **P2** Discarded workouts still count as finished history (Last Session, progression baseline, streak, coach PR alert): no persisted discard marker. Needs additive `workout_logs.discarded_at` + exclusion in history readers (2026-12-04 B; the feed/inbox side effects are fixed).
+- ~~P2 discarded workouts still count as finished history~~: fixed 2026-12-05 Session A (`discarded_at`, migration 0017).
+- **P3 (observed, UNVERIFIED in the client)** `PATCH /api/workout-logs/:id` fires the completion side effects whenever the body has `isFinished: true`, not only on the unfinished → finished transition. A second Finish PATCH on an already finished log would post a second `workout_completed` feed event. It's not yet traced whether the client ever sends one.
+- **Correction to the UTC P3 below:** `user_profiles.time_zone` exists (the social streak already uses it), so a cycle-day fix may not need a schema change.
 - **P3** Unknown-phase day (period log > 75 days old): a luteal baseline is still de-nudged up to +3% with no reason shown (`cycleLoadAdjustment` null).
 - **P3** `demonstratedNormal` takes the heaviest set regardless of reps; heavy/volume-day athletes can over-credit evidence (bounded by the de-nudge).
 - **P3** `/api/workout/chat` "last performance" takes the 5 newest sets, which can mix two sessions; endpoint UNVERIFIED (no model key).
@@ -114,4 +129,4 @@ CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**WP3.4 Scenario D (low EA)** — create an EA snapshot in the `low_clinical` band (via the energy-availability endpoints), assert synthesis +400 kcal reaches the Nutrition tab target, Low-EA set cap applies to the session, and fat-loss deficit pauses — no contradiction between training and nutrition. Then **WP5.1 coach onboarding UI E2E**. Then WP1.2 responsive matrix (add WebKit + 320/768/1440 projects).
+**WP3.4 Scenario D (low EA)** (P6; next after the P1/P2 integrity items). — create an EA snapshot in the `low_clinical` band (via the energy-availability endpoints), assert synthesis +400 kcal reaches the Nutrition tab target, Low-EA set cap applies to the session, and fat-loss deficit pauses — no contradiction between training and nutrition. Then **WP5.1 coach onboarding UI E2E**. Then WP1.2 responsive matrix (add WebKit + 320/768/1440 projects).

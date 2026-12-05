@@ -7,7 +7,7 @@
 // flips the goal to `completed` and emits a celebration notification
 // (deduped by `goal-completed:<id>`).
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "./db";
 import {
   goals as goalsTable,
@@ -92,6 +92,7 @@ async function evalExerciseE1rm(userId: string, exerciseId: number): Promise<num
     .innerJoin(workoutLogs, eq(setLogs.workoutLogId, workoutLogs.id))
     .where(and(
       eq(workoutLogs.userId, userId),
+      isNull(workoutLogs.discardedAt),
       eq(setLogs.exerciseId, exerciseId),
       eq(setLogs.completed, true),
     ));
@@ -112,6 +113,7 @@ async function evalExerciseTopWeight(userId: string, exerciseId: number): Promis
     .innerJoin(workoutLogs, eq(setLogs.workoutLogId, workoutLogs.id))
     .where(and(
       eq(workoutLogs.userId, userId),
+      isNull(workoutLogs.discardedAt),
       eq(setLogs.exerciseId, exerciseId),
       eq(setLogs.completed, true),
     ));

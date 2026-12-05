@@ -171,6 +171,13 @@ function currentMonthCycleStart(d: Date = new Date()): string {
  * today's own first set.
  */
 export interface SetHistoryOpts { finishedOnly?: boolean }
+/**
+ * Workout-history reads leave out discarded workouts (`workout_logs.discarded_at`
+ * set by POST /api/workout-logs/:id/discard). Only the athlete's own data
+ * export opts back in with `includeDiscarded`.
+ */
+export interface WorkoutLogReadOpts { includeDiscarded?: boolean }
+const notDiscarded = isNull(workoutLogs.discardedAt);
 
 export interface IStorage {
   getExercises(): Promise<Exercise[]>;
@@ -225,7 +232,7 @@ export interface IStorage {
   deactivateAllUserPrograms(userId: string): Promise<void>;
 
   getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]>;
-  getAllWorkoutLogs(userId: string): Promise<WorkoutLog[]>;
+  getAllWorkoutLogs(userId: string, opts?: WorkoutLogReadOpts): Promise<WorkoutLog[]>;
   getWorkoutLogsSince(userId: string, sinceDate: Date): Promise<WorkoutLog[]>;
   getWorkoutLog(id: number): Promise<WorkoutLog | undefined>;
   createWorkoutLog(log: InsertWorkoutLog): Promise<WorkoutLog>;
@@ -1258,15 +1265,18 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]> {
-    return db.select().from(workoutLogs).where(eq(workoutLogs.userProgramId, userProgramId)).orderBy(desc(workoutLogs.completedAt));
+    return db.select().from(workoutLogs).where(and(eq(workoutLogs.userProgramId, userProgramId), notDiscarded)).orderBy(desc(workoutLogs.completedAt));
   }
 
-  async getAllWorkoutLogs(userId: string): Promise<WorkoutLog[]> {
+  async getAllWorkoutLogs(userId: string, opts?: WorkoutLogReadOpts): Promise<WorkoutLog[]> {
     const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
     const userProgramIds = userProgramsList.map(up => up.id);
     const conditions = [eq(workoutLogs.userId, userId)];
     if (userProgramIds.length > 0) conditions.push(inArray(workoutLogs.userProgramId, userProgramIds));
-    return db.select().from(workoutLogs).where(or(...conditions)).orderBy(desc(workoutLogs.completedAt));
+    const owned = or(...conditions);
+    return db.select().from(workoutLogs)
+      .where(opts?.includeDiscarded ? owned : and(owned, notDiscarded))
+      .orderBy(desc(workoutLogs.completedAt));
   }
 
   async getWorkoutLogsSince(userId: string, sinceDate: Date): Promise<WorkoutLog[]> {
@@ -1275,7 +1285,7 @@ export class DatabaseStorage implements IStorage {
     const ownershipConditions = [eq(workoutLogs.userId, userId)];
     if (userProgramIds.length > 0) ownershipConditions.push(inArray(workoutLogs.userProgramId, userProgramIds));
     return db.select().from(workoutLogs)
-      .where(and(or(...ownershipConditions), gte(workoutLogs.completedAt, sinceDate)))
+      .where(and(or(...ownershipConditions), gte(workoutLogs.completedAt, sinceDate), notDiscarded))
       .orderBy(desc(workoutLogs.completedAt));
   }
 
@@ -1327,7 +1337,7 @@ export class DatabaseStorage implements IStorage {
     const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
     const userProgramIds = userProgramsList.map(up => up.id);
     if (userProgramIds.length === 0) return [];
-    const userWorkoutLogs = await db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds));
+    const userWorkoutLogs = await db.select().from(workoutLogs).where(and(inArray(workoutLogs.userProgramId, userProgramIds), notDiscarded));
     const workoutLogIds = userWorkoutLogs.map(wl => wl.id);
     if (workoutLogIds.length === 0) return [];
     return db.select().from(setLogs).where(inArray(setLogs.workoutLogId, workoutLogIds));
@@ -1347,7 +1357,7 @@ export class DatabaseStorage implements IStorage {
     const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
     const userProgramIds = userProgramsList.map(up => up.id);
     if (userProgramIds.length === 0) return [];
-    const userWorkoutLogs = await db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds));
+    const userWorkoutLogs = await db.select().from(workoutLogs).where(and(inArray(workoutLogs.userProgramId, userProgramIds), notDiscarded));
     const workoutLogIds = userWorkoutLogs.filter(wl => !opts?.finishedOnly || wl.isFinished === true).map(wl => wl.id);
     if (workoutLogIds.length === 0) return [];
     return db.select().from(setLogs)
@@ -1360,7 +1370,7 @@ export class DatabaseStorage implements IStorage {
     const userProgramsList = await db.select().from(userPrograms).where(eq(userPrograms.userId, userId));
     const userProgramIds = userProgramsList.map(up => up.id);
     if (userProgramIds.length === 0) return [];
-    const userWorkoutLogs = await db.select().from(workoutLogs).where(inArray(workoutLogs.userProgramId, userProgramIds));
+    const userWorkoutLogs = await db.select().from(workoutLogs).where(and(inArray(workoutLogs.userProgramId, userProgramIds), notDiscarded));
     const workoutLogIds = userWorkoutLogs.filter(wl => !opts?.finishedOnly || wl.isFinished === true).map(wl => wl.id);
     if (workoutLogIds.length === 0) return [];
     return db.select().from(setLogs)
@@ -4566,6 +4576,7 @@ export class DatabaseStorage implements IStorage {
       FROM coach_clients cc
       JOIN workout_logs wl ON wl.user_id = cc.client_user_id
       WHERE cc.coach_user_id = ${coachUserId}
+        AND wl.discarded_at IS NULL
         AND wl.completed_at > NOW() - (${sinceDays}::int * INTERVAL '1 day')
     `);
     const raw = (rows as any).rows?.[0]?.count ?? (rows as any)[0]?.count ?? "0";
@@ -4586,6 +4597,7 @@ export class DatabaseStorage implements IStorage {
       JOIN workout_logs wl ON wl.user_id = cc.client_user_id
       WHERE cc.coach_user_id = ${coachUserId}
         AND wl.completed_at IS NOT NULL
+        AND wl.discarded_at IS NULL
         AND wl.completed_at > NOW() - (${sinceDays}::int * INTERVAL '1 day')
     `);
     const list = ((rows as { rows?: unknown[] }).rows ?? (rows as unknown as unknown[])) as Array<{
@@ -4623,7 +4635,7 @@ export class DatabaseStorage implements IStorage {
       SELECT cc.client_user_id,
              MAX(wl.completed_at)::text AS last_ts
       FROM coach_clients cc
-      LEFT JOIN workout_logs wl ON wl.user_id = cc.client_user_id
+      LEFT JOIN workout_logs wl ON wl.user_id = cc.client_user_id AND wl.discarded_at IS NULL
       WHERE cc.coach_user_id = ${coachUserId}
       GROUP BY cc.client_user_id
     `);

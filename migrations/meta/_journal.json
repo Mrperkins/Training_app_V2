@@ -120,6 +120,13 @@
       "when": 1796174603474,
       "tag": "0016_set_log_load_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796433612717,
+      "tag": "0017_workout_discarded_at",
+      "breakpoints": true
     }
   ]
 }

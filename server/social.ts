@@ -181,6 +181,7 @@ async function weeklyVolumeForUser(userId: string, since: Date): Promise<number>
     JOIN set_logs sl ON sl.workout_log_id = wl.id
     WHERE wl.user_id = ${userId}
       AND wl.completed_at >= ${since}
+      AND wl.discarded_at IS NULL
       AND sl.completed = true
   `) as any;
   const row = Array.isArray(rows) ? rows[0] : (rows?.rows ?? [])[0];
@@ -190,7 +191,7 @@ async function weeklyVolumeForUser(userId: string, since: Date): Promise<number>
 async function weeklySessionsForUser(userId: string, since: Date): Promise<number> {
   const rows = await db.execute(sql`
     SELECT COUNT(*)::int AS n FROM workout_logs
-    WHERE user_id = ${userId} AND completed_at >= ${since} AND is_finished = true
+    WHERE user_id = ${userId} AND completed_at >= ${since} AND is_finished = true AND discarded_at IS NULL
   `) as any;
   const row = Array.isArray(rows) ? rows[0] : (rows?.rows ?? [])[0];
   return Number(row?.n ?? 0);
@@ -214,7 +215,7 @@ async function currentStreakDays(userId: string): Promise<number> {
   const rows = await db.execute(sql`
     SELECT DISTINCT to_char((completed_at AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS d
     FROM workout_logs
-    WHERE user_id = ${userId} AND is_finished = true
+    WHERE user_id = ${userId} AND is_finished = true AND discarded_at IS NULL
     ORDER BY d DESC
     LIMIT 60
   `) as any;
@@ -238,7 +239,7 @@ async function currentStreakDays(userId: string): Promise<number> {
 export async function emitWorkoutCompletedFeedEvent(userId: string, workoutLogId: number): Promise<void> {
   try {
     const [log] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, workoutLogId)).limit(1);
-    if (!log || !log.isFinished) return;
+    if (!log || !log.isFinished || log.discardedAt) return;
     const sets = await db.select().from(setLogs).where(eq(setLogs.workoutLogId, workoutLogId));
     const completed = sets.filter(s => s.completed);
     const totalVolume = completed.reduce((sum, s) => sum + (s.reps || 0) * (s.weight || 0), 0);
@@ -280,7 +281,7 @@ export async function emitWorkoutCompletedFeedEvent(userId: string, workoutLogId
         FROM set_logs sl
         JOIN workout_logs wl ON wl.id = sl.workout_log_id
         WHERE wl.user_id = ${userId} AND sl.exercise_id = ${exId}
-          AND sl.completed = true AND wl.is_finished = true
+          AND sl.completed = true AND wl.is_finished = true AND wl.discarded_at IS NULL
           AND sl.workout_log_id <> ${workoutLogId}
       `) as any;
       const prevRow = Array.isArray(prev) ? prev[0] : (prev?.rows ?? [])[0];
@@ -310,7 +311,7 @@ export async function emitWorkoutCompletedFeedEvent(userId: string, workoutLogId
     const prevWeekStart = new Date(thisWeekStart.getTime() - 7 * 86400000);
     const finishedThisWeek = await db.execute(sql`
       SELECT COUNT(*)::int AS n FROM workout_logs
-      WHERE user_id = ${userId} AND is_finished = true AND completed_at >= ${thisWeekStart}
+      WHERE user_id = ${userId} AND is_finished = true AND discarded_at IS NULL AND completed_at >= ${thisWeekStart}
     `) as any;
     const ftwRow = Array.isArray(finishedThisWeek) ? finishedThisWeek[0] : (finishedThisWeek?.rows ?? [])[0];
     if (Number(ftwRow?.n ?? 0) === 1) {
@@ -330,12 +331,12 @@ export async function emitWorkoutCompletedFeedEvent(userId: string, workoutLogId
         const volPrev = await db.execute(sql`
           SELECT COALESCE(SUM(sl.weight * sl.reps), 0)::float AS v
           FROM workout_logs wl JOIN set_logs sl ON sl.workout_log_id = wl.id
-          WHERE wl.user_id = ${userId} AND sl.completed = true
+          WHERE wl.user_id = ${userId} AND sl.completed = true AND wl.discarded_at IS NULL
             AND wl.completed_at >= ${prevWeekStart} AND wl.completed_at < ${thisWeekStart}
         `) as any;
         const sessPrev = await db.execute(sql`
           SELECT COUNT(*)::int AS n FROM workout_logs
-          WHERE user_id = ${userId} AND is_finished = true
+          WHERE user_id = ${userId} AND is_finished = true AND discarded_at IS NULL
             AND completed_at >= ${prevWeekStart} AND completed_at < ${thisWeekStart}
         `) as any;
         const volPrevRow = Array.isArray(volPrev) ? volPrev[0] : (volPrev?.rows ?? [])[0];
@@ -455,7 +456,7 @@ export function registerSocialRoutes(
           currentStreakDays(fid),
         ]);
         const last = await db.execute(sql`
-          SELECT MAX(completed_at) AS t FROM workout_logs WHERE user_id = ${fid} AND is_finished = true
+          SELECT MAX(completed_at) AS t FROM workout_logs WHERE user_id = ${fid} AND is_finished = true AND discarded_at IS NULL
         `) as any;
         const lastRow = Array.isArray(last) ? last[0] : (last?.rows ?? [])[0];
         return {
@@ -887,6 +888,7 @@ export function registerSocialRoutes(
       }).parse(req.body);
       const [log] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, body.workoutLogId)).limit(1);
       if (!log || log.userId !== userId) return res.status(403).json({ message: "Forbidden" });
+      if (log.discardedAt) return res.status(409).json({ message: "This workout was discarded" });
       const sets = await db.select().from(setLogs).where(eq(setLogs.workoutLogId, body.workoutLogId));
       const completed = sets.filter(s => s.completed);
       const totalVolume = completed.reduce((sum, s) => sum + (s.reps || 0) * (s.weight || 0), 0);
@@ -912,7 +914,7 @@ export function registerSocialRoutes(
           FROM set_logs sl
           JOIN workout_logs wl ON wl.id = sl.workout_log_id
           WHERE wl.user_id = ${userId} AND sl.exercise_id = ${exId}
-            AND sl.completed = true AND wl.is_finished = true
+            AND sl.completed = true AND wl.is_finished = true AND wl.discarded_at IS NULL
             AND sl.workout_log_id <> ${body.workoutLogId}
         `) as any;
         const prevRow = Array.isArray(prev) ? prev[0] : (prev?.rows ?? [])[0];

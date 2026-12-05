@@ -1,0 +1,1 @@
+ALTER TABLE "workout_logs" ADD COLUMN "discarded_at" timestamp;
