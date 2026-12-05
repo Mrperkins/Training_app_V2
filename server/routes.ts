@@ -3192,10 +3192,27 @@ export async function registerRoutes(
     // A discarded workout is closed for good: "finishing" it afterwards would
     // post it to the feed and the coach as a completed session.
     if (auth.log.discardedAt) return res.status(409).json({ message: "This workout was discarded" });
-    const updated = await storage.updateWorkoutLog(id, parsed.data);
+    // Finishing is a one-way transition, claimed atomically. Only the request
+    // that moves the log from in progress to finished runs the completion side
+    // effects below; a second Finish (another tab, a retry, a double tap that
+    // races) updates the other fields and posts nothing again. `isFinished` is
+    // never written through the generic update, so a finished log can't be
+    // reopened (that broke the one-open-workout rule and re-posted on the
+    // next Finish). The finish and the fields sent with it are one statement,
+    // so a save that fails leaves the workout in progress for a retry.
+    const { isFinished: wantsFinish, ...fields } = parsed.data;
+    const hasFields = Object.keys(fields).length > 0;
+    const finishedRow = wantsFinish === true ? await storage.closeWorkoutLogOnce(id, { fields }) : undefined;
+    const finishedNow = !!finishedRow;
+    if (wantsFinish === true && !finishedNow) {
+      const fresh = await storage.getWorkoutLog(id);
+      if (fresh?.discardedAt) return res.status(409).json({ message: "This workout was discarded" });
+    }
+    const updated = finishedRow
+      ?? (hasFields ? await storage.updateWorkoutLog(id, fields) : await storage.getWorkoutLog(id));
     // Task #396 — Generate AI inbox insights when a session transitions to
     // finished. Fire-and-forget so the response is never blocked.
-    if (parsed.data.isFinished && updated?.userId) {
+    if (finishedNow && updated?.userId) {
       fireInboxGenerate(updated.userId, "workout");
       emitWorkoutCompletedFeedEvent(updated.userId, id).catch(() => {});
       onWorkoutFinishedForTrainWith(updated.userId, id).catch(() => {});
@@ -3220,7 +3237,9 @@ export async function registerRoutes(
     if (auth.log.isFinished) return res.status(409).json({ message: "This workout is already finished" });
     // Closed (no longer in progress) and marked discarded, so no history read
     // (progression, Last Session, streaks, PRs, coach alerts, stats) counts it.
-    const updated = await storage.updateWorkoutLog(id, { isFinished: true, discardedAt: new Date() });
+    // Atomic: a Finish that lands first wins, and this discard is refused.
+    const updated = await storage.closeWorkoutLogOnce(id, { discard: true });
+    if (!updated) return res.status(409).json({ message: "This workout is already finished" });
     // A creator live with this workout stops broadcasting it (no drop, no completion).
     await onWorkoutDiscardedForTrainWith(auth.ownerId, id);
     res.json(updated);
@@ -5227,8 +5246,13 @@ export async function registerRoutes(
       // PR list without re-running our analytics. e1RM = w * (1 + r/30)
       // (Epley) — same formula used by the records UI.
       const bestByExercise = new Map<number, { exerciseId: number; weight: number; reps: number; e1rm: number; loggedAt: string | null }>();
+      // Records come from completed sets of workouts she didn't discard, like
+      // every other PR reader. The discarded ones stay in the export above.
+      const discardedIds = new Set(recentWorkouts.filter((w: any) => w.discardedAt).map((w: any) => w.id));
       for (const bundle of workoutSets) {
+        if (discardedIds.has(bundle.workoutLogId)) continue;
         for (const s of (bundle.sets as any[])) {
+          if (s.completed !== true) continue;
           const w = Number(s.weight) || 0;
           const r = Number(s.reps) || 0;
           if (w <= 0 || r <= 0) continue;

@@ -237,6 +237,14 @@ export interface IStorage {
   getWorkoutLog(id: number): Promise<WorkoutLog | undefined>;
   createWorkoutLog(log: InsertWorkoutLog): Promise<WorkoutLog>;
   updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog>;
+  /**
+   * Atomically move an in-progress log to finished (or, with `discard`, to
+   * finished + discarded). True only for the one call that made the
+   * transition (with `fields` saved in the same statement); undefined if it
+   * was already finished or discarded. Completion side effects key off this,
+   * so a second or concurrent Finish is a no-op.
+   */
+  closeWorkoutLogOnce(id: number, opts?: { discard?: boolean; fields?: Partial<WorkoutLog> }): Promise<WorkoutLog | undefined>;
   // Task #357 — most recent unfinished workout log for the user, used by the
   // dashboard Resume CTA and the workout page's auto-resume flow. Returns
   // undefined when there's nothing to resume.
@@ -1302,6 +1310,25 @@ export class DatabaseStorage implements IStorage {
   async updateWorkoutLog(id: number, data: Partial<WorkoutLog>): Promise<WorkoutLog> {
     const [updated] = await db.update(workoutLogs).set(data).where(eq(workoutLogs.id, id)).returning();
     return updated;
+  }
+
+  async closeWorkoutLogOnce(id: number, opts?: { discard?: boolean; fields?: Partial<WorkoutLog> }): Promise<WorkoutLog | undefined> {
+    // One statement: the finish (or discard) and any metadata saved with it
+    // commit together or not at all, so a failed save never consumes the
+    // only completion transition.
+    const set: Partial<WorkoutLog> = {
+      ...(opts?.fields ?? {}),
+      isFinished: true,
+      ...(opts?.discard ? { discardedAt: new Date() } : {}),
+    };
+    const [row] = await db.update(workoutLogs).set(set)
+      .where(and(
+        eq(workoutLogs.id, id),
+        or(eq(workoutLogs.isFinished, false), isNull(workoutLogs.isFinished)),
+        isNull(workoutLogs.discardedAt),
+      ))
+      .returning();
+    return row;
   }
 
   async getInProgressWorkoutLog(userId: string): Promise<WorkoutLog | undefined> {
