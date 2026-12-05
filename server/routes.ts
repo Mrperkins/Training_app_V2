@@ -868,7 +868,7 @@ export async function registerRoutes(
       WITH counts AS (
         SELECT user_id, COUNT(*)::int AS workouts
         FROM workout_logs
-        WHERE user_id IS NOT NULL
+        WHERE user_id IS NOT NULL AND discarded_at IS NULL
         GROUP BY user_id
       )
       UPDATE user_profiles p
@@ -3189,6 +3189,9 @@ export async function registerRoutes(
     // log (including the new warmup/cooldown JSONB) by guessing an id.
     const auth = await authorizeWorkoutLogAccess(req, res, id);
     if (!auth) return;
+    // A discarded workout is closed for good: "finishing" it afterwards would
+    // post it to the feed and the coach as a completed session.
+    if (auth.log.discardedAt) return res.status(409).json({ message: "This workout was discarded" });
     const updated = await storage.updateWorkoutLog(id, parsed.data);
     // Task #396 — Generate AI inbox insights when a session transitions to
     // finished. Fire-and-forget so the response is never blocked.
@@ -3215,7 +3218,9 @@ export async function registerRoutes(
     if (!auth) return;
     if (auth.ownerId !== getUserId(req)) return res.status(403).json({ message: "Only the athlete can discard her workout" });
     if (auth.log.isFinished) return res.status(409).json({ message: "This workout is already finished" });
-    const updated = await storage.updateWorkoutLog(id, { isFinished: true });
+    // Closed (no longer in progress) and marked discarded, so no history read
+    // (progression, Last Session, streaks, PRs, coach alerts, stats) counts it.
+    const updated = await storage.updateWorkoutLog(id, { isFinished: true, discardedAt: new Date() });
     // A creator live with this workout stops broadcasting it (no drop, no completion).
     await onWorkoutDiscardedForTrainWith(auth.ownerId, id);
     res.json(updated);
@@ -5194,7 +5199,8 @@ export async function registerRoutes(
         storage.getDailyCheckIns(userId).catch(() => []),
         storage.getUserSupplements(userId).catch(() => []),
         storage.getProgressPhotos(userId).catch(() => []),
-        storage.getAllWorkoutLogs(userId).catch(() => [] as any[]),
+        // The athlete's own export includes discarded workouts (marked by discardedAt).
+        storage.getAllWorkoutLogs(userId, { includeDiscarded: true }).catch(() => [] as any[]),
       ]);
       // Pull set logs for every workout so the export is self-contained for
       // athlete records / session reconstruction. Bounded to the last 365

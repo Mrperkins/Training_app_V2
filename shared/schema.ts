@@ -172,6 +172,12 @@ export const workoutLogs = pgTable("workout_logs", {
   startedAt: timestamp("started_at").defaultNow(),
   isFinished: boolean("is_finished").default(false),
   currentExerciseIndex: integer("current_exercise_index").default(0),
+  // Set when the athlete discards an unfinished workout ("Discard and start
+  // today's"). A discarded log is closed (isFinished = true, so it is no
+  // longer in progress) but it is not history: progression, Last Session,
+  // streaks, PRs, coach alerts and stats all skip it. The row and its sets
+  // are kept (data export, and so a discard can be undone), not deleted.
+  discardedAt: timestamp("discarded_at"),
 });
 export const setLogs = pgTable("set_logs", {
   id: serial("id").primaryKey(),
@@ -300,7 +306,7 @@ export const insertProgramSchema = createInsertSchema(programs).omit({ id: true 
 export const insertProgramWorkoutSchema = createInsertSchema(programWorkouts).omit({ id: true });
 export const insertProgramExerciseSchema = createInsertSchema(programExercises).omit({ id: true });
 export const insertUserProgramSchema = createInsertSchema(userPrograms).omit({ id: true, startedAt: true });
-export const insertWorkoutLogSchema = createInsertSchema(workoutLogs).omit({ id: true, completedAt: true });
+export const insertWorkoutLogSchema = createInsertSchema(workoutLogs).omit({ id: true, completedAt: true, discardedAt: true });
 
 // Task #299 — Sub-program transition log. Each row is one decision the
 // state machine made for one user-program: was the active sub-program
