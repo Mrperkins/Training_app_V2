@@ -64,6 +64,7 @@ import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
+import { nextProgramDay } from "@shared/program-day";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
 import {
   ensemble1RM,
@@ -139,6 +140,10 @@ const updateWorkoutLogSchema = z.object({
   // Task #357 — persisted active-exercise pointer so resume lands on the
   // exact exercise the athlete was viewing, not one inferred from set counts.
   currentExerciseIndex: z.number().int().min(0).max(200).optional(),
+  // Sent with `isFinished: true` by the workout logger: the request that
+  // finishes the session also moves her active program to the next day.
+  // Not a column; see the PATCH handler.
+  advanceProgram: z.boolean().optional(),
 });
 
 const videoCoachLastAnalyzeAt = new Map<string, number>();
@@ -3217,13 +3222,30 @@ export async function registerRoutes(
     // reopened (that broke the one-open-workout rule and re-posted on the
     // next Finish). The finish and the fields sent with it are one statement,
     // so a save that fails leaves the workout in progress for a retry.
-    const { isFinished: wantsFinish, ...fields } = parsed.data;
+    const { isFinished: wantsFinish, advanceProgram, ...fields } = parsed.data;
     const hasFields = Object.keys(fields).length > 0;
     const finishedRow = wantsFinish === true ? await storage.closeWorkoutLogOnce(id, { fields }) : undefined;
     const finishedNow = !!finishedRow;
     if (wantsFinish === true && !finishedNow) {
       const fresh = await storage.getWorkoutLog(id);
       if (fresh?.discardedAt) return res.status(409).json({ message: "This workout was discarded" });
+    }
+    // The program moves to the next day in the same request that finishes the
+    // session, and only in the request that wins the finish. The logger used
+    // to send a second PATCH (/api/user-programs/:id) after the finish: when
+    // the connection dropped between the two, the session was finished but
+    // the program stayed on the day she had just trained (the toast promised
+    // it would "sync on next open"; nothing did), so she was served the same
+    // workout again. A retried or second Finish doesn't win, so it can't skip
+    // a day. Only the athlete's own finish moves her program.
+    if (finishedNow && advanceProgram === true && auth.ownerId === getUserId(req)) {
+      try {
+        const up = await storage.getActiveUserProgram(auth.ownerId);
+        const program = up?.programId != null ? await storage.getProgram(up.programId) : undefined;
+        if (up && program) await storage.updateUserProgram(up.id, nextProgramDay(up, program));
+      } catch (advErr) {
+        console.error("[workout-logs/finish] program advance failed:", (advErr as Error).message);
+      }
     }
     const updated = finishedRow
       ?? (hasFields ? await storage.updateWorkoutLog(id, fields) : await storage.getWorkoutLog(id));

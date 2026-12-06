@@ -1864,27 +1864,17 @@ export default function Workout() {
         exercisesCompleted,
         exercisesTotal: sorted.length,
         isFinished: true,
+        // The server moves the program to the next day in this same request
+        // (only the request that wins the finish). A second request for it
+        // could be lost after the finish landed, leaving her on the day she
+        // just trained. A creator's train-with session isn't her program.
+        advanceProgram: !trainWith,
       });
       finishPatchedRef.current = true;
       if (trainWith) {
         queryClient.invalidateQueries({ queryKey: ["/api/train-with/following"] });
         if (trainWith.slug) queryClient.invalidateQueries({ queryKey: [`/api/train-with/${trainWith.slug}`] });
-        return;
       }
-      const program = await (await fetch(`/api/programs/${programId}`)).json();
-      let nextDay = currentDay + 1;
-      let nextWeek = currentWeek;
-      if (nextDay > program.daysPerWeek) {
-        nextDay = 1;
-        nextWeek = currentWeek + 1;
-        if (nextWeek > program.totalWeeks) {
-          nextWeek = program.totalWeeks;
-        }
-      }
-      await apiRequest("PATCH", `/api/user-programs/${activeProgram.id}`, {
-        currentWeek: nextWeek,
-        currentDay: nextDay,
-      });
     },
     onSuccess: () => {
       const reduceMotion = typeof window !== "undefined"
@@ -1933,10 +1923,12 @@ export default function Workout() {
         toast({ title: "Couldn't finish the session", description: "Your sets are saved. Check your connection and tap Finish again.", variant: "destructive" });
         return;
       }
-      // The session is finished; only advancing the program day failed.
+      // The finish request landed (and moved the program on with it); only
+      // something after it failed.
       setShowShareCard(true);
       queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
-      toast({ title: "Workout logged", description: "Sets saved. Program day will sync on next open.", variant: "default" });
+      queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
+      toast({ title: "Workout logged", description: "Sets saved.", variant: "default" });
     },
   });
 

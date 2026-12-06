@@ -84,15 +84,33 @@ const PERMANENT_REFUSALS = new Set([400, 403, 404, 409, 422]);
 
 const inFlight = new Map<string, Promise<DrainResult>>();
 
+type LockManagerLike = { request<T>(name: string, cb: () => Promise<T>): Promise<T> };
+
+/**
+ * Runs `fn` while holding this account's queue lock in every tab of the
+ * browser. The queue (IndexedDB) is shared by all tabs, and when the network
+ * comes back every open tab gets the "online" event at once: without a
+ * cross-tab lock two tabs read the same queued set, both find it not yet
+ * stored, and both post it (two rows for one set). With the lock, the second
+ * tab reads the queue after the first has emptied it. Browsers without the
+ * Web Locks API fall back to the per-tab guard below.
+ */
+function withQueueLock<T>(ownerId: string, fn: () => Promise<T>): Promise<T> {
+  const locks = (typeof navigator !== "undefined" ? (navigator as unknown as { locks?: LockManagerLike }).locks : undefined);
+  if (!locks || typeof locks.request !== "function") return fn();
+  return locks.request(`aithos-offline-set-queue:${ownerId}`, fn);
+}
+
 /**
  * Replays this account's queued sets in order. Only one drain per account
- * runs at a time: a second caller (the "online" event, page load, Finish)
- * waits for the same run, so overlapping drains never post a set twice.
+ * runs at a time: a second caller in this tab (the "online" event, page load,
+ * Finish) waits for the same run, and other tabs wait for the cross-tab lock,
+ * so overlapping drains never post a set twice.
  */
 export function drainQueue(ownerId: string, onProgress?: (remaining: number) => void): Promise<DrainResult> {
   let run = inFlight.get(ownerId);
   if (!run) {
-    run = drainOnce(ownerId, onProgress).finally(() => { inFlight.delete(ownerId); });
+    run = withQueueLock(ownerId, () => drainOnce(ownerId, onProgress)).finally(() => { inFlight.delete(ownerId); });
     inFlight.set(ownerId, run);
   }
   return run;
