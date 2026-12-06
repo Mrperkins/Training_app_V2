@@ -6,6 +6,7 @@
 
 import { randomBytes } from "crypto";
 import { db } from "./db";
+import { nextProgramDay } from "@shared/program-day";
 import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like, ilike } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
@@ -244,7 +245,7 @@ export interface IStorage {
    * was already finished or discarded. Completion side effects key off this,
    * so a second or concurrent Finish is a no-op.
    */
-  closeWorkoutLogOnce(id: number, opts?: { discard?: boolean; fields?: Partial<WorkoutLog> }): Promise<WorkoutLog | undefined>;
+  closeWorkoutLogOnce(id: number, opts?: { discard?: boolean; fields?: Partial<WorkoutLog>; advanceProgramOf?: string }): Promise<WorkoutLog | undefined>;
   // Task #357 — most recent unfinished workout log for the user, used by the
   // dashboard Resume CTA and the workout page's auto-resume flow. Returns
   // undefined when there's nothing to resume.
@@ -1312,7 +1313,7 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async closeWorkoutLogOnce(id: number, opts?: { discard?: boolean; fields?: Partial<WorkoutLog> }): Promise<WorkoutLog | undefined> {
+  async closeWorkoutLogOnce(id: number, opts?: { discard?: boolean; fields?: Partial<WorkoutLog>; advanceProgramOf?: string }): Promise<WorkoutLog | undefined> {
     // One statement: the finish (or discard) and any metadata saved with it
     // commit together or not at all, so a failed save never consumes the
     // only completion transition.
@@ -1321,14 +1322,29 @@ export class DatabaseStorage implements IStorage {
       isFinished: true,
       ...(opts?.discard ? { discardedAt: new Date() } : {}),
     };
-    const [row] = await db.update(workoutLogs).set(set)
-      .where(and(
-        eq(workoutLogs.id, id),
-        or(eq(workoutLogs.isFinished, false), isNull(workoutLogs.isFinished)),
-        isNull(workoutLogs.discardedAt),
-      ))
-      .returning();
-    return row;
+    // `advanceProgramOf` (an athlete id): the finish also moves the program
+    // this workout belongs to (its user_program, if it is hers) to the next
+    // day, in the same transaction. If that fails, the finish rolls back too,
+    // so the session stays open and Finish can be retried; a finish that
+    // committed without its program advance could never be repaired (a retry
+    // doesn't win the claim).
+    return db.transaction(async (tx) => {
+      const [row] = await tx.update(workoutLogs).set(set)
+        .where(and(
+          eq(workoutLogs.id, id),
+          or(eq(workoutLogs.isFinished, false), isNull(workoutLogs.isFinished)),
+          isNull(workoutLogs.discardedAt),
+        ))
+        .returning();
+      if (row && opts?.advanceProgramOf && !opts.discard && row.userProgramId != null) {
+        const [up] = await tx.select().from(userPrograms).where(eq(userPrograms.id, row.userProgramId));
+        if (up && up.userId === opts.advanceProgramOf) {
+          const [program] = await tx.select().from(programs).where(eq(programs.id, up.programId));
+          if (program) await tx.update(userPrograms).set(nextProgramDay(up, program)).where(eq(userPrograms.id, up.id));
+        }
+      }
+      return row;
+    });
   }
 
   async getInProgressWorkoutLog(userId: string): Promise<WorkoutLog | undefined> {

@@ -12,8 +12,12 @@
  *    trained, and the toast said it would "sync on next open" (nothing did):
  *    she was served the same workout again. The finish request now moves the
  *    program itself, once, only when it is the request that finishes it.
+ *    Codex review on #47: it moves the program that workout belongs to (not
+ *    whichever program is active by then), and in the same transaction as the
+ *    finish, so a failed advance leaves the session open for a retry.
  */
 import { test, expect } from "@playwright/test";
+import pg from "pg";
 import { athleteWithProgram, evidence, json } from "./support";
 
 type Active = { id: number; currentWeek: number; currentDay: number };
@@ -106,5 +110,64 @@ test("Finish moves the program once: a retried finish can't skip a day, and a pl
   const r = await page.request.patch(`/api/workout-logs/${b}`, { data: { isFinished: true } });
   expect(r.ok(), await r.text()).toBeTruthy();
   now = await json<Active>(page.request, "/api/active-program");
+  expect([now.currentWeek, now.currentDay]).toEqual([1, 2]);
+});
+
+type UserProgram = { id: number; programId: number; currentWeek: number; currentDay: number; isActive: boolean };
+
+test("Finish moves the program the workout belongs to, not one she switched to mid-session", async ({ page }) => {
+  const { day1, program } = await athleteWithProgram(page);
+  const first = await json<Active>(page.request, "/api/active-program");
+  const r = await page.request.post("/api/workout-logs", { data: { userProgramId: first.id, programWorkoutId: day1.id } });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  const logId = (await r.json() as { id: number }).id;
+
+  // Another tab: she starts a different program while this workout is open.
+  const programs = await json<Array<{ id: number; name: string }>>(page.request, "/api/programs");
+  const other = programs.find(p => p.id !== program.id)!;
+  const sw = await page.request.post("/api/user-programs", { data: { programId: other.id, currentWeek: 1, currentDay: 1, isActive: true } });
+  expect(sw.ok(), await sw.text()).toBeTruthy();
+  const second = (await sw.json() as { id: number }).id;
+
+  const fin = await page.request.patch(`/api/workout-logs/${logId}`, { data: { isFinished: true, advanceProgram: true } });
+  expect(fin.ok(), await fin.text()).toBeTruthy();
+  const ups = await json<UserProgram[]>(page.request, "/api/user-programs");
+  const pos = (id: number) => { const u = ups.find(x => x.id === id)!; return [u.currentWeek, u.currentDay]; };
+  expect(pos(second)).toEqual([1, 1]); // untouched: she hasn't trained it
+  expect(pos(first.id)).toEqual([1, 2]); // the program she trained moves on
+});
+
+test("If moving the program fails, the finish rolls back and Finish can be retried", async ({ page }) => {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("this test needs DATABASE_URL (the same throwaway database the E2E server uses)");
+  const host = new URL(url).hostname;
+  if (!["127.0.0.1", "localhost", "::1"].includes(host)) throw new Error(`refusing to add a trigger on non-local database host ${host}`);
+  const { day1 } = await athleteWithProgram(page);
+  const active = await json<Active>(page.request, "/api/active-program");
+  const r = await page.request.post("/api/workout-logs", { data: { userProgramId: active.id, programWorkoutId: day1.id } });
+  expect(r.ok(), await r.text()).toBeTruthy();
+  const logId = (await r.json() as { id: number }).id;
+
+  // Make the program update fail for this athlete's program only.
+  const db = new pg.Client({ connectionString: url });
+  await db.connect();
+  const fn = `e2e_fail_up_${active.id}`;
+  try {
+    await db.query(`CREATE FUNCTION ${fn}() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'e2e: program update fails'; END $$ LANGUAGE plpgsql`);
+    await db.query(`CREATE TRIGGER ${fn} BEFORE UPDATE ON user_programs FOR EACH ROW WHEN (OLD.id = ${active.id}) EXECUTE FUNCTION ${fn}()`);
+    const fail = await page.request.patch(`/api/workout-logs/${logId}`, { data: { isFinished: true, advanceProgram: true } });
+    expect(fail.ok()).toBeFalsy();
+    // Not finished: still the open session, program unchanged.
+    expect((await json<{ id: number } | null>(page.request, "/api/workout-logs/in-progress"))?.id).toBe(logId);
+  } finally {
+    await db.query(`DROP TRIGGER IF EXISTS ${fn} ON user_programs`);
+    await db.query(`DROP FUNCTION IF EXISTS ${fn}()`);
+    await db.end();
+  }
+  // The retry finishes it and moves the program, once.
+  const retry = await page.request.patch(`/api/workout-logs/${logId}`, { data: { isFinished: true, advanceProgram: true } });
+  expect(retry.ok(), await retry.text()).toBeTruthy();
+  expect(await json<{ id: number } | null>(page.request, "/api/workout-logs/in-progress")).toBeNull();
+  const now = await json<Active>(page.request, "/api/active-program");
   expect([now.currentWeek, now.currentDay]).toEqual([1, 2]);
 });
