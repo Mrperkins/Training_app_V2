@@ -139,6 +139,10 @@ const updateWorkoutLogSchema = z.object({
   // Task #357 — persisted active-exercise pointer so resume lands on the
   // exact exercise the athlete was viewing, not one inferred from set counts.
   currentExerciseIndex: z.number().int().min(0).max(200).optional(),
+  // Sent with `isFinished: true` by the workout logger: the request that
+  // finishes the session also moves her active program to the next day.
+  // Not a column; see the PATCH handler.
+  advanceProgram: z.boolean().optional(),
 });
 
 const videoCoachLastAnalyzeAt = new Map<string, number>();
@@ -3217,9 +3221,20 @@ export async function registerRoutes(
     // reopened (that broke the one-open-workout rule and re-posted on the
     // next Finish). The finish and the fields sent with it are one statement,
     // so a save that fails leaves the workout in progress for a retry.
-    const { isFinished: wantsFinish, ...fields } = parsed.data;
+    const { isFinished: wantsFinish, advanceProgram, ...fields } = parsed.data;
     const hasFields = Object.keys(fields).length > 0;
-    const finishedRow = wantsFinish === true ? await storage.closeWorkoutLogOnce(id, { fields }) : undefined;
+    // With `advanceProgram`, the program this workout belongs to moves to the
+    // next day in the same transaction as the finish, and only in the request
+    // that wins it. The logger used to send a second PATCH
+    // (/api/user-programs/:id) after the finish: when the connection dropped
+    // between the two, the session was finished but the program stayed on
+    // the day she had just trained (the toast promised it would "sync on next
+    // open"; nothing did), so she was served the same workout again. A
+    // retried or second Finish doesn't win, so it can't skip a day; a failed
+    // advance rolls the finish back, so Finish can be retried. Only the
+    // athlete's own finish moves her program.
+    const advanceProgramOf = advanceProgram === true && auth.ownerId === getUserId(req) ? auth.ownerId : undefined;
+    const finishedRow = wantsFinish === true ? await storage.closeWorkoutLogOnce(id, { fields, advanceProgramOf }) : undefined;
     const finishedNow = !!finishedRow;
     if (wantsFinish === true && !finishedNow) {
       const fresh = await storage.getWorkoutLog(id);

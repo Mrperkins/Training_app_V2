@@ -2,16 +2,23 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-06 (Session A)_
+_Last updated: 2026-12-06 (Session B)_
 
 ## Repository
 - `main`: `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-06 Session B:** `fix/offline-sync-and-program-advance-2026-12-06` (two tabs stored a queued set twice; program stuck on the day just trained). See below and `docs/engineering-log/2026-12-06.md` → Evaluation.
 - **2026-12-06 Session A:** `feat/workout-truth-2026-12-06` (offline sets are no longer lost; closed workouts refuse sets; first log is not a PR). See below and `docs/engineering-log/2026-12-06.md`.
 - **2026-12-05 Session B:** `fix/finish-once-2026-12-05` (Finish is a one-way transition; truthful export records). See below and `docs/engineering-log/2026-12-05.md` → Evaluation.
 - **2026-12-05 Session A:** `feat/discard-history-2026-12-05` (discarded workouts are not history). See below and `docs/engineering-log/2026-12-05.md`.
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-06 Session B — independent evaluation of #46
+- All gates re-run on `main` `d368cbd` (my run): tsc 0 · 263/263 · build 0 · migrate 18/18 on an empty DB (151 tables) · drift clean · E2E 46/46. A's claims held.
+- **Fixed (P2 integrity): two tabs stored one queued set twice.** Both tabs drained the shared IndexedDB queue on `online`. Now a cross-tab Web Lock per account serialises the drain.
+- **Fixed (P2 truthful UI / reliability): the program stayed on the day just trained** when the connection dropped between the finish PATCH and the separate program-day PATCH; the toast falsely promised "sync on next open". The finish request now advances the program the workout belongs to (`advanceProgram: true`) in the same transaction as the one-way finish claim, only for the athlete's own finish; a failed advance rolls the finish back so Finish can be retried (Codex on #47) (`shared/program-day.ts`).
+- Evidence: `e2e/workout-sync.spec.ts` (5: 3 fail on `main`, 2 Codex cases fail on the first head `aee31d0`; winner-only guard mutation-checked), `test/program-day.test.ts` (4). Screens 320/390: `docs/evidence/2026-12-06-session-b/`. Branch gates: 267/267, E2E 51/51.
 
 ## 2026-12-06 Session A — Active Workout: offline sets, closed workouts, first log ≠ PR (P2)
 - **Fixed (P1 data loss): sets logged offline were lost if the app closed.** React Query pauses mutations while the browser is offline (`networkMode: "online"`), so the logger's IndexedDB queue branch never ran: the set waited in page memory only. Real backend, `main`: offline → log a set → close → reopen online → **0** sets stored. Fix: **1**. `saveSetMutation` and Finish use `networkMode: "always"`.
@@ -132,6 +139,8 @@ _Last updated: 2026-12-06 (Session A)_
 - ~~P3 second Finish re-posts side effects~~: fixed 2026-12-05 Session B (#45).
 - ~~P3 set-logs accepted on finished/discarded logs~~, ~~P3 first-ever log labelled PR~~: fixed 2026-12-06 Session A.
 - **P3** Replay dedupe is client-side (identical set already stored in that workout). A server idempotency key on `set_logs` (additive column) would be stronger; not needed for the cases tested.
+- **P3** Guided video-coach session: never sends `isFinished`; advances the program with a separate client PATCH (same two-request pattern B fixed for the logger); offline behaviour UNVERIFIED (B, 2026-12-06).
+- **P3** Offline queue: a set refused for a postpartum core lock (409) is reported as "workout already finished or discarded"; startup drain has no timeout (resume read waits on a hanging connection) (B, 2026-12-06).
 - **P3** About 75 hand-written `queryFn` fetches have no enforced `r.ok` check (B, 2026-12-05).
 - **Correction to the UTC P3 below:** `user_profiles.time_zone` exists (the social streak already uses it), so a cycle-day fix may not need a schema change.
 - **P3** Unknown-phase day (period log > 75 days old): a luteal baseline is still de-nudged up to +3% with no reason shown (`cycleLoadAdjustment` null).
