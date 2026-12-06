@@ -94,7 +94,8 @@ export async function evidence(page: Page, name: string, opts: { fullPage?: bool
 
 /** A signed-up athlete with a completed profile and a running program (API setup, no UI). */
 export async function athleteWithProgram(page: Page, programName = "Fundamentals Full Body") {
-  await register(page, { email: uniqueEmail("ath"), firstName: "Kai", intent: "athlete" });
+  const email = uniqueEmail("ath");
+  await register(page, { email, firstName: "Kai", intent: "athlete" });
   const prof = await page.request.post("/api/profile", {
     data: {
       name: "Kai", sex: "male", age: 32, heightInches: 70, currentWeightLb: 180,
@@ -109,5 +110,5 @@ export async function athleteWithProgram(page: Page, programName = "Fundamentals
   if (!up.ok()) throw new Error(`user-program: ${up.status()} ${await up.text()}`);
   const workouts = await json<Array<{ id: number; weekNumber: number; dayNumber: number }>>(page.request, `/api/programs/${program.id}/workouts`);
   const day1 = workouts.find(w => w.weekNumber === 1 && w.dayNumber === 1)!;
-  return { program, day1 };
+  return { program, day1, email };
 }

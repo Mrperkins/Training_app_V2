@@ -26,6 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { enqueueSetLog, drainQueue, getPendingCount } from "@/lib/offline-queue";
+import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, UserProfile, WorkoutLog } from "@shared/schema";
@@ -1054,6 +1055,9 @@ export default function Workout() {
   // Offline sync state
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const { user: authUser } = useAuth();
+  const ownerId = authUser?.id ?? null;
+  const [startupDrainDone, setStartupDrainDone] = useState(false);
   const inFlightSetSavesRef = useRef(new Set<Promise<unknown>>());
   const finishPatchedRef = useRef(false);
   const reportRefusedSets = (n: number) => toast({
@@ -1075,14 +1079,13 @@ export default function Workout() {
   }, [startTime]);
 
   useEffect(() => {
-    const drain = () => {
-      drainQueue(remaining => setPendingSyncCount(remaining))
-        .then(r => {
-          setPendingSyncCount(r.remaining);
-          if (r.refused > 0) reportRefusedSets(r.refused);
-        })
-        .catch(() => {});
-    };
+    if (!ownerId) return;
+    const drain = () => drainQueue(ownerId, remaining => setPendingSyncCount(remaining))
+      .then(r => {
+        setPendingSyncCount(r.remaining);
+        if (r.refused > 0) reportRefusedSets(r.refused);
+      })
+      .catch(() => {});
     const handleOnline = () => {
       setIsOnline(true);
       drain();
@@ -1091,16 +1094,21 @@ export default function Workout() {
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     // Sets queued before a reload are sent now, not only on the next
-    // offline → online change (which may never come).
-    getPendingCount().then(n => {
-      setPendingSyncCount(n);
-      if (n > 0 && navigator.onLine) drain();
-    }).catch(() => {});
+    // offline → online change (which may never come). Saved sets are read
+    // for resume only after this, so the screen shows the replayed sets as
+    // done (otherwise she could log them again).
+    getPendingCount(ownerId)
+      .then(n => {
+        setPendingSyncCount(n);
+        return n > 0 && navigator.onLine ? drain() : undefined;
+      })
+      .catch(() => {})
+      .finally(() => setStartupDrainDone(true));
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, []);
+  }, [ownerId]);
 
   // Persist currentExerciseIndex so resume lands on the exact exercise.
   useEffect(() => {
@@ -1618,7 +1626,7 @@ export default function Workout() {
   // Resume: hydrate per-set state once per log id from saved set logs.
   const { data: existingSetLogsForResume, isFetched: setLogsForResumeFetched } = useQuery<SetLog[]>({
     queryKey: ["/api/workout-logs", workoutLogId, "sets"],
-    enabled: !!workoutLogId && setsHydratedRef.current !== workoutLogId,
+    enabled: !!workoutLogId && setsHydratedRef.current !== workoutLogId && startupDrainDone,
   });
   useEffect(() => {
     if (!workoutLogId) return;
@@ -1792,9 +1800,11 @@ export default function Workout() {
       completed: boolean;
     }) => {
       const save = (async () => {
+        // Queued sets belong to an account; never queue one without it.
+        if (!ownerId && (!navigator.onLine)) throw new Error("You're offline and signed out. Reconnect and sign in to log sets.");
         if (!navigator.onLine) {
-          await enqueueSetLog(data);
-          getPendingCount().then(setPendingSyncCount);
+          await enqueueSetLog(data, ownerId!);
+          getPendingCount(ownerId!).then(setPendingSyncCount);
           return data;
         }
         try {
@@ -1805,9 +1815,9 @@ export default function Workout() {
           // server (gym Wi-Fi drops while the browser still says "online").
           // Queue it like an offline set instead of losing it. HTTP errors
           // (the server answered) are not retried.
-          if (e instanceof TypeError) {
-            await enqueueSetLog(data);
-            getPendingCount().then(setPendingSyncCount);
+          if (e instanceof TypeError && ownerId) {
+            await enqueueSetLog(data, ownerId!);
+            getPendingCount(ownerId!).then(setPendingSyncCount);
             return data;
           }
           throw e;
@@ -1833,9 +1843,9 @@ export default function Workout() {
       // Every set goes in before the session closes: finishing posts it
       // (feed, PRs) from the sets it has, and a closed workout takes no more.
       await Promise.allSettled(Array.from(inFlightSetSavesRef.current));
-      if (await getPendingCount().catch(() => 0) > 0) {
-        if (!navigator.onLine) throw new SetsAwaitingSync(await getPendingCount());
-        const drained = await drainQueue(remaining => setPendingSyncCount(remaining));
+      if (ownerId && await getPendingCount(ownerId).catch(() => 0) > 0) {
+        if (!navigator.onLine) throw new SetsAwaitingSync(await getPendingCount(ownerId));
+        const drained = await drainQueue(ownerId, remaining => setPendingSyncCount(remaining));
         setPendingSyncCount(drained.remaining);
         if (drained.refused > 0) reportRefusedSets(drained.refused);
         if (drained.remaining > 0) throw new SetsAwaitingSync(drained.remaining);

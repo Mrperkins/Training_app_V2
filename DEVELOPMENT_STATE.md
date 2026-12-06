@@ -19,9 +19,10 @@ _Last updated: 2026-12-06 (Session A)_
 - **Fixed (P2 truthful UI): offline Finish said "Workout logged"** while the session stayed open. Finish now waits for in-flight set saves, sends queued sets first, and refuses ("Not finished yet — 1 set is still waiting to sync") while any remain. Queued sets are also sent when the page opens online (before: only on an offline → online change). One drain runs at a time.
 - **Closed (B's P3): `POST`/`PATCH /api/set-logs` on a finished or discarded workout → 409** `{ code: "workout_closed", reason }`. The queue counts permanent refusals and tells the athlete ("1 offline set wasn't saved…") instead of deleting silently.
 - **Fixed (B's P3, truthful UI): first-ever log labelled "PR" / "1 PR today".** Now "FIRST LOG". Also: a weight typed but never completed counted as a past best (on `main`, a 150 lb squat after a typed-only 200 was not a PR and "vs last" read 200). Prior bests count completed sets only (`shared/session-records.ts`).
-- Evidence: `e2e/workout-truth.spec.ts` (5 tests) — all 5 fail on a `main` build. `test/session-records.test.ts` (5). Screens: `docs/evidence/2026-12-06-workout-truth/`.
+- **Codex review on #46 (3 × P2), fixed:** (a) the queue is per browser, so another athlete signing in got 403 and deleted her queued sets — items now carry the owning account and only the owner drains them; (b) a request stored by the server whose reply was lost was replayed as a duplicate — replay first checks the workout for the identical stored set; (c) the startup replay raced the resume read, leaving replayed sets un-ticked (re-loggable) — saved sets are read only after the startup replay. Each has a test that fails on the PR's first head `4426d7d`.
+- Evidence: `e2e/workout-truth.spec.ts` (8 tests) — the first 5 fail on a `main` build, the last 3 on `4426d7d`. `test/session-records.test.ts` (5). Screens: `docs/evidence/2026-12-06-workout-truth/`.
 - `e2e/cross-domain.spec.ts` "client can't smuggle a cap" now posts its spoof set to an open session (it had posted to a finished one, which is now refused); the assertion (cap recorded as 0.7, not 1) is unchanged.
-- Gates: tsc 0 · `npm test` 263/263 · build 0 · migrate 18/18 on a fresh empty DB (151 tables) · drift clean · `test:e2e` 43/43.
+- Gates: tsc 0 · `npm test` 263/263 · build 0 · migrate 18/18 on a fresh empty DB (151 tables) · drift clean · `test:e2e` 46/46.
 
 ## 2026-12-05 Session B — independent evaluation of #43 and #44
 - All gates re-run on `main` `7fe26f1` (my run): tsc 0 · 258/258 · build 0 · migrate 18/18 on an empty DB (151 tables) · drift clean · E2E 35/35. A's claims held for #43 and #44.
@@ -130,7 +131,7 @@ _Last updated: 2026-12-06 (Session A)_
 - ~~P2 discarded workouts still count as finished history~~: fixed 2026-12-05 Session A (`discarded_at`, migration 0017).
 - ~~P3 second Finish re-posts side effects~~: fixed 2026-12-05 Session B (#45).
 - ~~P3 set-logs accepted on finished/discarded logs~~, ~~P3 first-ever log labelled PR~~: fixed 2026-12-06 Session A.
-- **P3** An offline set that reached the server but whose IndexedDB delete failed would be re-sent (duplicate set). Not observed; would need a client idempotency key.
+- **P3** Replay dedupe is client-side (identical set already stored in that workout). A server idempotency key on `set_logs` (additive column) would be stronger; not needed for the cases tested.
 - **P3** About 75 hand-written `queryFn` fetches have no enforced `r.ok` check (B, 2026-12-05).
 - **Correction to the UTC P3 below:** `user_profiles.time_zone` exists (the social streak already uses it), so a cycle-day fix may not need a schema change.
 - **P3** Unknown-phase day (period log > 75 days old): a luteal baseline is still de-nudged up to +3% with no reason shown (`cycleLoadAdjustment` null).

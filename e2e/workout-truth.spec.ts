@@ -16,7 +16,7 @@
  *    still open, and a queued set stayed on the device after a reload.
  */
 import { test, expect, type Page } from "@playwright/test";
-import { athleteWithProgram, evidence, json } from "./support";
+import { athleteWithProgram, evidence, json, login } from "./support";
 
 type ProgRow = { id: number; exerciseId: number };
 type Summary = {
@@ -187,4 +187,94 @@ test("Gym Wi-Fi drops a set while the browser says online: it's queued, and Fini
   const sets = await json<Array<{ weight: number; completed: boolean }>>(page.request, `/api/workout-logs/${log.id}/sets`);
   expect(sets.filter(s => s.completed).map(s => s.weight), "the dropped set is in the finished session").toEqual([95]);
   expect((await json<{ id: number } | null>(page.request, "/api/workout-logs/in-progress"))?.id ?? null).not.toBe(log.id);
+});
+
+// ── Codex review on #46 ────────────────────────────────────────────────────
+
+const queuedInBrowser = (page: Page) => page.evaluate(() => new Promise<number>((resolve) => {
+  const q = indexedDB.open("volt-offline", 1);
+  q.onsuccess = () => {
+    const t = q.result.transaction("setLogs", "readonly").objectStore("setLogs").count();
+    t.onsuccess = () => resolve(t.result);
+  };
+  q.onerror = () => resolve(-1);
+}));
+
+async function queueOneSetOffline(page: Page, context: import("@playwright/test").BrowserContext) {
+  await page.goto("/workout");
+  const logSet1 = page.getByRole("button", { name: /log set 1\//i });
+  await expect(logSet1).toBeVisible({ timeout: 30_000 });
+  const log = await json<{ id: number }>(page.request, "/api/workout-logs/in-progress");
+  await context.setOffline(true);
+  await page.getByPlaceholder(/weight/i).first().fill("95");
+  await logSet1.click();
+  await expect(page.getByText(/1 set queued/i)).toBeVisible();
+  await page.close();
+  await context.setOffline(false);
+  return log.id;
+}
+
+test("A set whose reply was lost (but which the server stored) is not stored twice", async ({ page }) => {
+  await athleteWithProgram(page);
+  await page.goto("/workout");
+  const logSet1 = page.getByRole("button", { name: /log set 1\//i });
+  await expect(logSet1).toBeVisible({ timeout: 30_000 });
+  const log = await json<{ id: number }>(page.request, "/api/workout-logs/in-progress");
+
+  // The server stores the set, then the connection drops before the reply arrives.
+  let delivered = 0;
+  await page.route("**/api/set-logs", async route => {
+    if (route.request().method() !== "POST" || delivered > 0) return route.continue();
+    await route.fetch();
+    delivered++;
+    return route.abort("connectionreset");
+  });
+  await page.getByPlaceholder(/weight/i).first().fill("95");
+  await logSet1.click();
+  await expect.poll(() => delivered).toBe(1);
+  await expect(page.getByTestId("banner-syncing")).toBeVisible({ timeout: 10_000 });
+
+  // Finish replays the queue: the set is already there, so it isn't posted again.
+  await page.getByTestId("button-end-early").click();
+  await page.getByRole("button", { name: /end now/i }).click();
+  await expect(page.getByTestId("screen-comprehensive-summary")).toBeVisible({ timeout: 30_000 });
+  const sets = await json<Array<{ weight: number }>>(page.request, `/api/workout-logs/${log.id}/sets`);
+  expect(sets.map(s => s.weight), "one set, not two").toEqual([95]);
+});
+
+test("Reopening with a queued set: the set shows as done once it's sent (no chance to log it twice)", async ({ page, context }) => {
+  await athleteWithProgram(page);
+  const logId = await queueOneSetOffline(page, context);
+
+  // Slow replay: the saved-sets read for resume must wait for it.
+  await context.route("**/api/set-logs", async route => {
+    if (route.request().method() === "POST") await new Promise(r => setTimeout(r, 2500));
+    return route.continue();
+  });
+  const again = await context.newPage();
+  await again.goto("/workout");
+  await expect(again.getByRole("button", { name: /log set 2\//i }), "set 1 shows as done").toBeVisible({ timeout: 30_000 });
+  await expect(again.getByRole("button", { name: /log set 1\//i })).toHaveCount(0);
+  expect((await json<unknown[]>(again.request, `/api/workout-logs/${logId}/sets`)).length).toBe(1);
+});
+
+test("Another athlete signing in on the same device neither sends nor deletes her queued sets", async ({ page, context }) => {
+  const { email: herEmail } = await athleteWithProgram(page);
+  const page2 = await context.newPage();
+  const herLog = await queueOneSetOffline(page, context);
+
+  // A second athlete uses the same browser.
+  expect((await page2.request.post("/api/auth/logout")).ok()).toBeTruthy();
+  await athleteWithProgram(page2);
+  await page2.goto("/workout");
+  await expect(page2.getByRole("button", { name: /log set 1\//i })).toBeVisible({ timeout: 30_000 });
+  await page2.waitForTimeout(1500); // the startup drain has run for this account
+  expect(await queuedInBrowser(page2), "her set is still on the device").toBe(1);
+
+  // She signs back in: her set is sent to her workout.
+  expect((await page2.request.post("/api/auth/logout")).ok()).toBeTruthy();
+  await login(page2, herEmail);
+  await page2.goto("/workout");
+  await expect.poll(async () => (await json<unknown[]>(page2.request, `/api/workout-logs/${herLog}/sets`)).length, { timeout: 20_000 }).toBe(1);
+  expect(await queuedInBrowser(page2)).toBe(0);
 });
