@@ -183,9 +183,14 @@ test("Load caps: a lighter day is recorded and never becomes the next baseline",
   expect(again.loadCap?.skippedCappedSessions).toBe(1);
   expect(again.uncappedSuggestedWeight).toBe(100);
 
-  // The client can't smuggle a cap value in.
+  // The client can't smuggle a cap value in. (Into an open session on the
+  // same deload day: since 2026-12-06 a finished workout refuses new sets.)
+  const active = await json<{ id: number }>(page.request, "/api/active-program");
+  const openLog = await page.request.post("/api/workout-logs", { data: { userProgramId: active.id, programWorkoutId: day1.id } });
+  expect(openLog.ok(), await openLog.text()).toBeTruthy();
+  const { id: openId } = await openLog.json() as { id: number };
   const spoof = await page.request.post("/api/set-logs", {
-    data: { workoutLogId: lightLog, programExerciseId: squat.id, exerciseId: squat.exerciseId, setNumber: 4, weight: 70, reps: 10, rpe: 7, completed: true, loadCapPct: 1 },
+    data: { workoutLogId: openId, programExerciseId: squat.id, exerciseId: squat.exerciseId, setNumber: 1, weight: 70, reps: 10, rpe: 7, completed: true, loadCapPct: 1 },
   });
   expect(spoof.ok(), await spoof.text()).toBeTruthy();
   expect((await spoof.json() as { loadCapPct: number | null }).loadCapPct).toBe(0.7);

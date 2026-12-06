@@ -2,15 +2,26 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-05 (Session B)_
+_Last updated: 2026-12-06 (Session A)_
 
 ## Repository
-- `main`: `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- `main`: `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-06 Session A:** `feat/workout-truth-2026-12-06` (offline sets are no longer lost; closed workouts refuse sets; first log is not a PR). See below and `docs/engineering-log/2026-12-06.md`.
 - **2026-12-05 Session B:** `fix/finish-once-2026-12-05` (Finish is a one-way transition; truthful export records). See below and `docs/engineering-log/2026-12-05.md` → Evaluation.
 - **2026-12-05 Session A:** `feat/discard-history-2026-12-05` (discarded workouts are not history). See below and `docs/engineering-log/2026-12-05.md`.
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-06 Session A — Active Workout: offline sets, closed workouts, first log ≠ PR (P2)
+- **Fixed (P1 data loss): sets logged offline were lost if the app closed.** React Query pauses mutations while the browser is offline (`networkMode: "online"`), so the logger's IndexedDB queue branch never ran: the set waited in page memory only. Real backend, `main`: offline → log a set → close → reopen online → **0** sets stored. Fix: **1**. `saveSetMutation` and Finish use `networkMode: "always"`.
+- **Fixed (P2 data loss): a set dropped by flaky Wi-Fi** (request reset, `navigator.onLine` still true) was neither stored nor queued, but showed as done. Now a network failure queues it; a server refusal un-ticks the set and shows the server's reason.
+- **Fixed (P2 truthful UI): offline Finish said "Workout logged"** while the session stayed open. Finish now waits for in-flight set saves, sends queued sets first, and refuses ("Not finished yet — 1 set is still waiting to sync") while any remain. Queued sets are also sent when the page opens online (before: only on an offline → online change). One drain runs at a time.
+- **Closed (B's P3): `POST`/`PATCH /api/set-logs` on a finished or discarded workout → 409** `{ code: "workout_closed", reason }`. The queue counts permanent refusals and tells the athlete ("1 offline set wasn't saved…") instead of deleting silently.
+- **Fixed (B's P3, truthful UI): first-ever log labelled "PR" / "1 PR today".** Now "FIRST LOG". Also: a weight typed but never completed counted as a past best (on `main`, a 150 lb squat after a typed-only 200 was not a PR and "vs last" read 200). Prior bests count completed sets only (`shared/session-records.ts`).
+- Evidence: `e2e/workout-truth.spec.ts` (5 tests) — all 5 fail on a `main` build. `test/session-records.test.ts` (5). Screens: `docs/evidence/2026-12-06-workout-truth/`.
+- `e2e/cross-domain.spec.ts` "client can't smuggle a cap" now posts its spoof set to an open session (it had posted to a finished one, which is now refused); the assertion (cap recorded as 0.7, not 1) is unchanged.
+- Gates: tsc 0 · `npm test` 263/263 · build 0 · migrate 18/18 on a fresh empty DB (151 tables) · drift clean · `test:e2e` 43/43.
 
 ## 2026-12-05 Session B — independent evaluation of #43 and #44
 - All gates re-run on `main` `7fe26f1` (my run): tsc 0 · 258/258 · build 0 · migrate 18/18 on an empty DB (151 tables) · drift clean · E2E 35/35. A's claims held for #43 and #44.
@@ -117,7 +128,10 @@ _Last updated: 2026-12-05 (Session B)_
 - ~~P2 cycle-nudge ratchet across cycles~~: fixed 2026-12-04 Session A (evidence-bounded upward de-nudge).
 - **P3 (by design, documented)** Cycle phases use UTC calendar days throughout (`computeCyclePhase` does the same for "today"); there is no per-user timezone. An evening session in the Americas can fall on the next UTC day. `completedAt` is the insert (start) time. Fix needs a user timezone field (product change).
 - ~~P2 discarded workouts still count as finished history~~: fixed 2026-12-05 Session A (`discarded_at`, migration 0017).
-- **P3 (observed, UNVERIFIED in the client)** `PATCH /api/workout-logs/:id` fires the completion side effects whenever the body has `isFinished: true`, not only on the unfinished → finished transition. A second Finish PATCH on an already finished log would post a second `workout_completed` feed event. It's not yet traced whether the client ever sends one.
+- ~~P3 second Finish re-posts side effects~~: fixed 2026-12-05 Session B (#45).
+- ~~P3 set-logs accepted on finished/discarded logs~~, ~~P3 first-ever log labelled PR~~: fixed 2026-12-06 Session A.
+- **P3** An offline set that reached the server but whose IndexedDB delete failed would be re-sent (duplicate set). Not observed; would need a client idempotency key.
+- **P3** About 75 hand-written `queryFn` fetches have no enforced `r.ok` check (B, 2026-12-05).
 - **Correction to the UTC P3 below:** `user_profiles.time_zone` exists (the social streak already uses it), so a cycle-day fix may not need a schema change.
 - **P3** Unknown-phase day (period log > 75 days old): a luteal baseline is still de-nudged up to +3% with no reason shown (`cycleLoadAdjustment` null).
 - **P3** `demonstratedNormal` takes the heaviest set regardless of reps; heavy/volume-day athletes can over-credit evidence (bounded by the de-nudge).
@@ -144,4 +158,4 @@ CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**WP3.4 Scenario D (low EA)** (P6; next after the P1/P2 integrity items). — create an EA snapshot in the `low_clinical` band (via the energy-availability endpoints), assert synthesis +400 kcal reaches the Nutrition tab target, Low-EA set cap applies to the session, and fat-loss deficit pauses — no contradiction between training and nutrition. Then **WP5.1 coach onboarding UI E2E**. Then WP1.2 responsive matrix (add WebKit + 320/768/1440 projects).
+**P2 continued (Active Workout):** rest-timer consistency across reload/background (WP2.3's remaining item), warm-up collapse, logger ergonomics; then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.

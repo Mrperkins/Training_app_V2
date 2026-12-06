@@ -74,6 +74,23 @@ interface SetEntry {
   completed: boolean;
 }
 
+/** The server's own message from an apiRequest error ("409: {\"message\":…}"). */
+function serverMessage(e: Error): string {
+  const body = e.message.replace(/^\d{3}: /, "");
+  try {
+    const parsed = JSON.parse(body);
+    if (parsed && typeof parsed.message === "string") return parsed.message;
+  } catch { /* not JSON */ }
+  return body || "Try again.";
+}
+
+/** Finish refused because sets logged offline haven't reached the server yet. */
+class SetsAwaitingSync extends Error {
+  constructor(readonly count: number) {
+    super(`${count} set(s) still waiting to sync`);
+  }
+}
+
 function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -1037,6 +1054,13 @@ export default function Workout() {
   // Offline sync state
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const inFlightSetSavesRef = useRef(new Set<Promise<unknown>>());
+  const finishPatchedRef = useRef(false);
+  const reportRefusedSets = (n: number) => toast({
+    title: `${n} offline set${n === 1 ? " wasn't" : "s weren't"} saved`,
+    description: "That workout was already finished or discarded when the set reached the server.",
+    variant: "destructive",
+  });
   const voiceCoachRef = useRef(false);
 
   useEffect(() => {
@@ -1051,15 +1075,27 @@ export default function Workout() {
   }, [startTime]);
 
   useEffect(() => {
+    const drain = () => {
+      drainQueue(remaining => setPendingSyncCount(remaining))
+        .then(r => {
+          setPendingSyncCount(r.remaining);
+          if (r.refused > 0) reportRefusedSets(r.refused);
+        })
+        .catch(() => {});
+    };
     const handleOnline = () => {
       setIsOnline(true);
-      drainQueue(remaining => setPendingSyncCount(remaining))
-        .then(() => getPendingCount().then(setPendingSyncCount));
+      drain();
     };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
-    getPendingCount().then(setPendingSyncCount);
+    // Sets queued before a reload are sent now, not only on the next
+    // offline → online change (which may never come).
+    getPendingCount().then(n => {
+      setPendingSyncCount(n);
+      if (n > 0 && navigator.onLine) drain();
+    }).catch(() => {});
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
@@ -1740,6 +1776,11 @@ export default function Workout() {
   };
 
   const saveSetMutation = useMutation({
+    // React Query pauses mutations while the browser is offline (networkMode
+    // "online"), so the offline branch below never ran: the set waited in
+    // page memory and was lost if the app closed. "always" runs it now, and
+    // the set goes to the on-device queue.
+    networkMode: "always",
     mutationFn: async (data: {
       workoutLogId: number;
       programExerciseId: number;
@@ -1750,18 +1791,55 @@ export default function Workout() {
       rpe: number | null;
       completed: boolean;
     }) => {
-      if (!navigator.onLine) {
-        await enqueueSetLog(data);
-        getPendingCount().then(setPendingSyncCount);
-        return data;
-      }
-      const res = await apiRequest("POST", "/api/set-logs", data);
-      return res.json();
+      const save = (async () => {
+        if (!navigator.onLine) {
+          await enqueueSetLog(data);
+          getPendingCount().then(setPendingSyncCount);
+          return data;
+        }
+        try {
+          const res = await apiRequest("POST", "/api/set-logs", data);
+          return res.json();
+        } catch (e) {
+          // fetch rejects with a TypeError when the request never reached the
+          // server (gym Wi-Fi drops while the browser still says "online").
+          // Queue it like an offline set instead of losing it. HTTP errors
+          // (the server answered) are not retried.
+          if (e instanceof TypeError) {
+            await enqueueSetLog(data);
+            getPendingCount().then(setPendingSyncCount);
+            return data;
+          }
+          throw e;
+        }
+      })();
+      // Finish waits for these, so a set tapped just before Finish is
+      // stored before the session closes.
+      inFlightSetSavesRef.current.add(save);
+      save.finally(() => inFlightSetSavesRef.current.delete(save)).catch(() => {});
+      return save;
+    },
+    onError: (e: Error) => {
+      toast({ title: "Set not saved", description: serverMessage(e), variant: "destructive" });
     },
   });
 
   const finishWorkoutMutation = useMutation({
+    // Runs offline too, so she is told the session isn't finished instead of
+    // the tap silently waiting.
+    networkMode: "always",
     mutationFn: async () => {
+      finishPatchedRef.current = false;
+      // Every set goes in before the session closes: finishing posts it
+      // (feed, PRs) from the sets it has, and a closed workout takes no more.
+      await Promise.allSettled(Array.from(inFlightSetSavesRef.current));
+      if (await getPendingCount().catch(() => 0) > 0) {
+        if (!navigator.onLine) throw new SetsAwaitingSync(await getPendingCount());
+        const drained = await drainQueue(remaining => setPendingSyncCount(remaining));
+        setPendingSyncCount(drained.remaining);
+        if (drained.refused > 0) reportRefusedSets(drained.refused);
+        if (drained.remaining > 0) throw new SetsAwaitingSync(drained.remaining);
+      }
       finishedWorkoutRef.current = todayWorkout;
       const duration = Math.round((Date.now() - startTime) / 60000);
       const notesArray = Object.entries(exerciseNotes)
@@ -1777,6 +1855,7 @@ export default function Workout() {
         exercisesTotal: sorted.length,
         isFinished: true,
       });
+      finishPatchedRef.current = true;
       if (trainWith) {
         queryClient.invalidateQueries({ queryKey: ["/api/train-with/following"] });
         if (trainWith.slug) queryClient.invalidateQueries({ queryKey: [`/api/train-with/${trainWith.slug}`] });
@@ -1829,7 +1908,22 @@ export default function Workout() {
         ? { title: "Session saved", description: "Everything you logged is kept." }
         : { title: "Workout complete", description: "Great session." });
     },
-    onError: () => {
+    onError: (e: Error) => {
+      if (e instanceof SetsAwaitingSync) {
+        // Not finished: the session stays open with every set kept on this device.
+        toast({
+          title: "Not finished yet",
+          description: `${e.count} set${e.count === 1 ? " is" : "s are"} still waiting to sync. Reconnect, then tap Finish again.`,
+          variant: "destructive",
+        });
+        return;
+      }
+      if (!finishPatchedRef.current) {
+        queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
+        toast({ title: "Couldn't finish the session", description: "Your sets are saved. Check your connection and tap Finish again.", variant: "destructive" });
+        return;
+      }
+      // The session is finished; only advancing the program day failed.
       setShowShareCard(true);
       queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
       toast({ title: "Workout logged", description: "Sets saved. Program day will sync on next open.", variant: "default" });
@@ -1885,16 +1979,23 @@ export default function Workout() {
     const weightNum = parseFloat(String(setEntry.weight ?? "").trim());
     const repsNum = parseInt(String(setEntry.reps ?? "").trim(), 10);
     const rpeNum = parseFloat(String(setEntry.rpe ?? "").trim());
-    await saveSetMutation.mutateAsync({
-      workoutLogId,
-      programExerciseId: pe.id,
-      exerciseId: pe.exerciseId,
-      setNumber: setEntry.setNumber,
-      weight: Number.isFinite(weightNum) ? weightNum : null,
-      reps: Number.isFinite(repsNum) ? repsNum : null,
-      rpe: Number.isFinite(rpeNum) ? rpeNum : null,
-      completed: true,
-    });
+    try {
+      await saveSetMutation.mutateAsync({
+        workoutLogId,
+        programExerciseId: pe.id,
+        exerciseId: pe.exerciseId,
+        setNumber: setEntry.setNumber,
+        weight: Number.isFinite(weightNum) ? weightNum : null,
+        reps: Number.isFinite(repsNum) ? repsNum : null,
+        rpe: Number.isFinite(rpeNum) ? rpeNum : null,
+        completed: true,
+      });
+    } catch {
+      // The server refused it (toast shown by the mutation). Don't show a
+      // set as done that isn't stored.
+      handleSetUpdate(pe.id, setIndex, "completed", false);
+      return;
+    }
 
     if (voiceCoachRef.current) {
       const w = Number.isFinite(weightNum) ? weightNum : 0;
@@ -4765,6 +4866,8 @@ interface ExerciseSummaryItem {
   bestWeight: number;
   bestReps: number;
   isSessionPR: boolean;
+  /** First time she has completed this exercise: nothing to beat, so not a PR. */
+  isFirstLog?: boolean;
   volume: number;
   previousBestWeight?: number;
   previousBestReps?: number;
@@ -4873,8 +4976,13 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
             <div className="flex items-center gap-2 flex-wrap">
               <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{ex.exerciseName}</p>
               {ex.isSessionPR && (
-                <span style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>
+                <span data-testid={`badge-pr-${ex.exerciseId}`} style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>
                   PR{prDelta !== null ? ` +${weightUnit === "kg" ? (prDelta / 2.20462262185).toFixed(1) : prDelta} ${weightUnit}` : ""}
+                </span>
+              )}
+              {ex.isFirstLog && (
+                <span data-testid={`badge-first-log-${ex.exerciseId}`} style={{ fontSize: 9, padding: "1px 6px", border: `1px solid ${C.seam}`, color: C.t3, fontWeight: 700, letterSpacing: 1 }}>
+                  FIRST LOG
                 </span>
               )}
             </div>
