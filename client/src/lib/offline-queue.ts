@@ -19,62 +19,153 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
+export interface QueuedSetBody {
+  workoutLogId: number;
+  programExerciseId: number;
+  exerciseId: number;
+  setNumber: number;
+  weight: number | null;
+  reps: number | null;
+  rpe: number | null;
+  completed: boolean;
+}
+
 export interface PendingSetLog {
   localId?: number;
   url: string;
-  body: object;
+  body: QueuedSetBody;
   enqueuedAt: number;
+  /**
+   * The account that logged the set. The queue lives in the browser, not the
+   * account, so another athlete signing in on this device must neither send
+   * nor delete it. Only the owner drains it.
+   */
+  ownerId?: string;
 }
 
-export async function enqueueSetLog(body: object): Promise<void> {
+export async function enqueueSetLog(body: QueuedSetBody, ownerId: string): Promise<void> {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).add({ url: "/api/set-logs", body, enqueuedAt: Date.now() });
+    tx.objectStore(STORE).add({ url: "/api/set-logs", body, enqueuedAt: Date.now(), ownerId });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
 }
 
-export async function getPendingCount(): Promise<number> {
-  const db = await openDB();
+async function allItems(db: IDBDatabase): Promise<PendingSetLog[]> {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, "readonly");
-    const req = tx.objectStore(STORE).count();
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-export async function drainQueue(onProgress?: (remaining: number) => void): Promise<void> {
-  const db = await openDB();
-  const all: PendingSetLog[] = await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, "readonly");
     const req = tx.objectStore(STORE).getAll();
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
 
-  for (const item of all) {
+/** Sets waiting for this account (other accounts' queued sets aren't counted). */
+export async function getPendingCount(ownerId: string): Promise<number> {
+  const db = await openDB();
+  return (await allItems(db)).filter(i => i.ownerId === ownerId).length;
+}
+
+export interface DrainResult {
+  /** Sets now stored on the server (sent, or already there from a reply that never arrived). */
+  sent: number;
+  /** Sets the server refused for good: the workout was already finished or discarded (409), the exercise is locked, or the set is invalid. */
+  refused: number;
+  /** Sets still queued (offline again, or a server error); they're kept for the next attempt. */
+  remaining: number;
+}
+
+// Retrying these can never succeed, so the set leaves the queue (and is
+// counted as refused). Only the owner's sets are ever sent, so a 403 is not
+// another account's session refusing them.
+const PERMANENT_REFUSALS = new Set([400, 403, 404, 409, 422]);
+
+const inFlight = new Map<string, Promise<DrainResult>>();
+
+/**
+ * Replays this account's queued sets in order. Only one drain per account
+ * runs at a time: a second caller (the "online" event, page load, Finish)
+ * waits for the same run, so overlapping drains never post a set twice.
+ */
+export function drainQueue(ownerId: string, onProgress?: (remaining: number) => void): Promise<DrainResult> {
+  let run = inFlight.get(ownerId);
+  if (!run) {
+    run = drainOnce(ownerId, onProgress).finally(() => { inFlight.delete(ownerId); });
+    inFlight.set(ownerId, run);
+  }
+  return run;
+}
+
+async function deleteItem(db: IDBDatabase, localId: number): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(localId);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+type StoredSet = { programExerciseId: number | null; setNumber: number | null; weight: number | null; reps: number | null; rpe: number | null; completed: boolean | null };
+
+/**
+ * A request can reach the server and store the set even though its reply
+ * never arrives (fetch rejects the same way as when it never left). So before
+ * replaying, look for the identical set already stored in that workout.
+ */
+function alreadyStored(stored: StoredSet[], b: QueuedSetBody): boolean {
+  return stored.some(s =>
+    s.programExerciseId === b.programExerciseId && s.setNumber === b.setNumber
+    && (s.weight ?? null) === (b.weight ?? null) && (s.reps ?? null) === (b.reps ?? null)
+    && (s.rpe ?? null) === (b.rpe ?? null) && !!s.completed === !!b.completed);
+}
+
+async function drainOnce(ownerId: string, onProgress?: (remaining: number) => void): Promise<DrainResult> {
+  const db = await openDB();
+  const mine = (await allItems(db)).filter(i => i.ownerId === ownerId);
+
+  let sent = 0;
+  let refused = 0;
+  const storedByLog = new Map<number, StoredSet[]>();
+  for (const item of mine) {
     try {
-      const r = await fetch(item.url, {
+      const logId = item.body.workoutLogId;
+      if (!storedByLog.has(logId)) {
+        const r = await fetch(`/api/workout-logs/${logId}/sets`, { credentials: "include" });
+        // Unreadable (closed elsewhere, not hers, server error): just try the POST.
+        storedByLog.set(logId, r.ok ? await r.json() as StoredSet[] : []);
+      }
+      if (alreadyStored(storedByLog.get(logId)!, item.body)) {
+        await deleteItem(db, item.localId!);
+        sent++;
+        onProgress?.(await getPendingCount(ownerId));
+        continue;
+      }
+    } catch {
+      break; // offline again: keep this and the rest, in order
+    }
+    let r: Response;
+    try {
+      r = await fetch(item.url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify(item.body),
       });
-      if (r.ok || r.status === 409) {
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(STORE, "readwrite");
-          tx.objectStore(STORE).delete(item.localId!);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        });
-        const remaining = await getPendingCount();
-        onProgress?.(remaining);
-      }
     } catch {
       break;
     }
+    if (r.ok || PERMANENT_REFUSALS.has(r.status)) {
+      await deleteItem(db, item.localId!);
+      if (r.ok) {
+        sent++;
+        storedByLog.get(item.body.workoutLogId)?.push({ ...item.body });
+      } else refused++;
+      onProgress?.(await getPendingCount(ownerId));
+    } else {
+      break; // signed out, rate-limited or a server error: keep it (and the order) for the next attempt
+    }
   }
+  return { sent, refused, remaining: await getPendingCount(ownerId) };
 }

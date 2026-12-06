@@ -63,6 +63,7 @@ import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equi
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
+import { priorBests, sessionMark } from "@shared/session-records";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
 import {
   ensemble1RM,
@@ -3140,6 +3141,22 @@ export async function registerRoutes(
   // Owner = the user who owns the linked user_program (program-linked
   // sessions) or the log's own userId (freeform sessions). Coaches may
   // access if they have an active relationship with the owner.
+  // A finished or discarded workout takes no more sets. Finishing already
+  // posted the session (feed, PRs) from the sets it had; a discarded one is
+  // not history. The client sends queued offline sets before it finishes, so
+  // this only refuses a stale tab or a late retry. The code lets the offline
+  // queue tell the athlete which sets weren't saved.
+  function rejectClosedWorkoutLog(res: any, log: { isFinished?: boolean | null; discardedAt?: Date | string | null }): boolean {
+    if (!log.discardedAt && !log.isFinished) return false;
+    const discarded = !!log.discardedAt;
+    res.status(409).json({
+      code: "workout_closed",
+      reason: discarded ? "discarded" : "finished",
+      message: discarded ? "This workout was discarded, so the set wasn't saved." : "This workout is already finished, so the set wasn't saved.",
+    });
+    return true;
+  }
+
   async function authorizeWorkoutLogAccess(
     req: any,
     res: any,
@@ -3322,7 +3339,7 @@ export async function registerRoutes(
       type ExerciseSummaryItem = {
         exerciseId: number; exerciseName: string; muscleGroup: string;
         setsCompleted: number; setsTotal: number;
-        bestWeight: number; bestReps: number; isSessionPR: boolean;
+        bestWeight: number; bestReps: number; isSessionPR: boolean; isFirstLog: boolean;
         volume: number;
         // Task #357 — fields surfaced for the new expandable per-exercise
         // summary cards. `previousBest*` is the all-time best across prior
@@ -3341,7 +3358,7 @@ export async function registerRoutes(
           byExercise.set(s.exerciseId, {
             exerciseId: s.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
             setsCompleted: 0, setsTotal: planned, bestWeight: 0, bestReps: 0,
-            isSessionPR: false, volume: 0,
+            isSessionPR: false, isFirstLog: false, volume: 0,
           });
         }
         const entry = byExercise.get(s.exerciseId)!;
@@ -3371,7 +3388,7 @@ export async function registerRoutes(
           byExercise.set(pe.exerciseId, {
             exerciseId: pe.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
             setsCompleted: 0, setsTotal: pe.sets, bestWeight: 0, bestReps: 0,
-            isSessionPR: false, volume: 0,
+            isSessionPR: false, isFirstLog: false, volume: 0,
           });
         }
       }
@@ -3426,49 +3443,14 @@ export async function registerRoutes(
           return tb - ta; // newest first
         });
       const prExercises: string[] = [];
-      // Cache prior log set arrays so we don't re-query per exercise.
-      const prevSetsByLog = new Map<number, Awaited<ReturnType<typeof storage.getSetLogs>>>();
-      for (const pl of prevLogs) {
-        prevSetsByLog.set(pl.id, await storage.getSetLogs(pl.id));
-      }
-      // Pre-aggregate ALL-TIME bests by exerciseId across prior logs (PRs).
-      const histBestByExercise = new Map<number, { weight: number; reps: number }>();
-      for (const pl of prevLogs) {
-        for (const ps of prevSetsByLog.get(pl.id) ?? []) {
-          if (ps.exerciseId == null) continue;
-          const cur = histBestByExercise.get(ps.exerciseId) || { weight: 0, reps: 0 };
-          if ((ps.weight ?? 0) > cur.weight) cur.weight = ps.weight ?? 0;
-          if ((ps.reps ?? 0) > cur.reps) cur.reps = ps.reps ?? 0;
-          histBestByExercise.set(ps.exerciseId, cur);
-        }
-      }
-      // Compute LAST-SESSION best per exercise: walk prevLogs newest-first
-      // and, for each exerciseId, snapshot the best from the FIRST prior
-      // log that contains it. Once captured, later (older) logs are
-      // ignored for that exerciseId so cross-log pollution can't happen.
-      const lastSessionBestByExercise = new Map<number, { weight: number; reps: number }>();
-      for (const pl of prevLogs) {
-        // Aggregate THIS log's bests per exercise in a local map first.
-        const localBests = new Map<number, { weight: number; reps: number }>();
-        for (const ps of prevSetsByLog.get(pl.id) ?? []) {
-          if (ps.exerciseId == null) continue;
-          const cur = localBests.get(ps.exerciseId) || { weight: 0, reps: 0 };
-          if ((ps.weight ?? 0) > cur.weight) cur.weight = ps.weight ?? 0;
-          if ((ps.reps ?? 0) > cur.reps) cur.reps = ps.reps ?? 0;
-          localBests.set(ps.exerciseId, cur);
-        }
-        // Commit only the entries we haven't already captured from a
-        // newer log. This preserves "newest log wins" semantics.
-        // Array.from for downlevel-iteration compatibility (matches the
-        // pattern used elsewhere in this file under ES5 target).
-        for (const [exId, best] of Array.from(localBests.entries())) {
-          if (!lastSessionBestByExercise.has(exId)) {
-            lastSessionBestByExercise.set(exId, best);
-          }
-        }
-      }
+      const firstLogExercises: string[] = [];
+      // Prior bests count completed sets only, and a record needs a prior
+      // completed set to beat (shared/session-records.ts). An exercise she
+      // has never completed before is a first log, not a PR.
+      const prevSessionSets: Awaited<ReturnType<typeof storage.getSetLogs>>[] = [];
+      for (const pl of prevLogs) prevSessionSets.push(await storage.getSetLogs(pl.id));
+      const { allTime: histBestByExercise, lastSession: lastSessionBestByExercise } = priorBests(prevSessionSets);
       for (const e of byExercise.values()) {
-        const hist = histBestByExercise.get(e.exerciseId) || { weight: 0, reps: 0 };
         const last = lastSessionBestByExercise.get(e.exerciseId);
         // Leave previousBest fields undefined when the athlete has no
         // prior session for this exercise — the UI uses null/undefined as
@@ -3477,9 +3459,13 @@ export async function registerRoutes(
           e.previousBestWeight = last.weight;
           e.previousBestReps = last.reps;
         }
-        if (e.bestWeight > 0 && e.bestWeight > hist.weight) {
+        const mark = sessionMark(e.bestWeight, e.setsCompleted, histBestByExercise.get(e.exerciseId));
+        if (mark === "pr") {
           e.isSessionPR = true;
           prExercises.push(e.exerciseName);
+        } else if (mark === "first") {
+          e.isFirstLog = true;
+          firstLogExercises.push(e.exerciseName);
         }
       }
 
@@ -3533,6 +3519,7 @@ export async function registerRoutes(
         volumeByMuscleGroup,
         musclesWorked,
         prExercises,
+        firstLogExercises,
         previousSession,
       });
     } catch (e: any) {
@@ -5333,6 +5320,7 @@ export async function registerRoutes(
     const workoutAccess = await authorizeWorkoutLogAccess(req, res, workoutLogId);
     if (!workoutAccess) return;
     const ownerId = workoutAccess.ownerId;
+    if (rejectClosedWorkoutLog(res, workoutAccess.log)) return;
 
     // Task #279 — Server-side weeks 0-6 deep-TrA core block enforcement.
     // Refuse to record a set for any locked exercise (core / loaded compound
@@ -5391,6 +5379,7 @@ export async function registerRoutes(
     if (!existing) return res.status(404).json({ message: "Set log not found" });
     const workoutAccess = await authorizeWorkoutLogAccess(req, res, existing.workoutLogId);
     if (!workoutAccess) return;
+    if (rejectClosedWorkoutLog(res, workoutAccess.log)) return;
 
     const updated = await storage.updateSetLog(id, parsed.data);
     if (updated?.workoutLogId) onSetLoggedForTrainWith(getUserId(req), updated.workoutLogId).catch(() => {});
