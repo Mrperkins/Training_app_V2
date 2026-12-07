@@ -37,7 +37,7 @@ Last full update: 2026-12-01.
 | Quick Workout (instant) | **Verified locally** | `e2e/quick-workout.spec.ts` (generate → run → finish → labelled history + sets in notes); `test/quick-workout.test.ts` |
 | Workout resume after reload; double-tap protection | **Verified locally** | `e2e/workout-reliability.spec.ts` |
 | Equipment-aware swaps, space scanner | Implemented but unverified (scanner needs vision key) | |
-| Warm-up/cool-down, rest timer, resume, APRE, RPE, VBT, PRs/e1RM, volume, form/video, voice cues | Implemented but unverified | Unit coverage exists for strength engine (`test/strength-engine.test.ts`); UI flows not traced. |
+| Warm-up/cool-down, rest timer, resume, APRE, RPE, VBT, PRs/e1RM, volume, form/video, voice cues | Partly verified | Rest timer (deadline, lock, reload, focus mode, ±15, skip) and warm-up fold: `e2e/rest-timer.spec.ts`, `e2e/warmup-collapse.spec.ts`, `test/rest-timer.test.ts` (2026-12-07). Resume: `workout-reliability.spec.ts`. PRs/first log: `workout-truth.spec.ts`. Strength engine: `test/strength-engine.test.ts`. APRE, VBT, form/video, voice cues, cool-down: not traced. |
 
 ## §8 Nutrition (partial)
 | Capability | Status | Evidence / gap |
