@@ -38,6 +38,19 @@ export function adjustRest(rest: RestState, deltaSec: number, now: number): Rest
   return { endsAt, totalSec };
 }
 
+/**
+ * The device clock was set back (a manual change, a network time correction)
+ * between two reads: move the deadline back by the same amount, so the rest
+ * keeps counting down from where it was. Without this, `remainingSec` clamps
+ * to the rest's length and the timer sits at full length until the wall clock
+ * catches up. A forward jump can't be told apart from a locked phone, so it
+ * is left alone (the rest really did run while she was away).
+ */
+export function followClockBack(rest: RestState, prevNow: number, now: number): RestState {
+  if (!(now < prevNow)) return rest;
+  return { endsAt: rest.endsAt - (prevNow - now), totalSec: rest.totalSec };
+}
+
 // ── Persistence ────────────────────────────────────────────────────────────
 // One running rest per account, tied to the workout it belongs to, so a
 // reload or an app restart picks it up and nobody else on the device does.
@@ -80,7 +93,9 @@ export function loadRest(store: KV | null, ownerId: string | number, workoutLogI
     ) {
       return null;
     }
-    const rest: RestState = { endsAt: v.endsAt, totalSec: v.totalSec };
+    // A rest never has more left than its length: if the clock was set back
+    // since it was saved, it restarts from its length rather than freezing.
+    const rest: RestState = { endsAt: Math.min(v.endsAt, now + v.totalSec * 1000), totalSec: v.totalSec };
     if (isRestOver(rest, now)) {
       store.removeItem(keyFor(ownerId));
       return null;
