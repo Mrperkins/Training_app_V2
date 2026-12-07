@@ -33,7 +33,7 @@ import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, U
 import type { CircadianSwap } from "@shared/circadian";
 import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-adjust";
 import { previousPerformance } from "@shared/previous-performance";
-import { adjustRest, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
+import { adjustRest, followClockBack, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
 
 type ProgramExerciseWithCircadian = ProgramExercise & {
   circadianSwap?: CircadianSwap | null;
@@ -684,9 +684,11 @@ function safeLocalStorage(): Storage | null {
  * locked phone, a throttled tab, a re-render or switching focus mode can't
  * stall or restart it.
  */
-function RestTimer({ rest, onAdjust, onComplete, onSkip }: {
+function RestTimer({ rest, onAdjust, onClockBack, onComplete, onSkip }: {
   rest: RestState;
   onAdjust: (deltaSec: number) => void;
+  /** The device clock went back from `prevNow` to `now`; the page moves the deadline with it. */
+  onClockBack: (prevNow: number, now: number) => void;
   /** `late` is true when the rest ended a while ago (phone locked, app in the background); `endedAt` identifies the rest. */
   onComplete: (late: boolean, endedAt: number) => void;
   onSkip: () => void;
@@ -695,10 +697,18 @@ function RestTimer({ rest, onAdjust, onComplete, onSkip }: {
   // Callers pass inline handlers; keep the latest one without restarting the clock.
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const onClockBackRef = useRef(onClockBack);
+  onClockBackRef.current = onClockBack;
   const completedForRef = useRef<number | null>(null);
+  const lastNowRef = useRef(now);
 
   useEffect(() => {
-    const tick = () => setNow(Date.now());
+    const tick = () => {
+      const t = Date.now();
+      if (t < lastNowRef.current) onClockBackRef.current(lastNowRef.current, t);
+      lastNowRef.current = t;
+      setNow(t);
+    };
     const interval = setInterval(tick, 250);
     const onVisible = () => { if (document.visibilityState === "visible") tick(); };
     document.addEventListener("visibilitychange", onVisible);
@@ -1181,6 +1191,8 @@ export default function Workout() {
 
   const adjustCurrentRest = (deltaSec: number) =>
     setRest(prev => (prev ? adjustRest(prev, deltaSec, Date.now()) : prev));
+  const restFollowClockBack = (prevNow: number, now: number) =>
+    setRest(prev => (prev ? followClockBack(prev, prevNow, now) : prev));
   // Clear only the rest that ended: a set logged at 0:00 may already have
   // started the next one in the same render gap.
   const finishRest = (late: boolean, endedAt: number) => {
@@ -2529,6 +2541,7 @@ export default function Workout() {
               <RestTimer
                 rest={rest!}
                 onAdjust={adjustCurrentRest}
+                onClockBack={restFollowClockBack}
                 onComplete={finishRest}
                 onSkip={() => setRest(null)}
               />
@@ -3298,6 +3311,7 @@ export default function Workout() {
               <RestTimer
                 rest={rest!}
                 onAdjust={adjustCurrentRest}
+                onClockBack={restFollowClockBack}
                 onComplete={finishRest}
                 onSkip={() => setRest(null)}
               />

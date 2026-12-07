@@ -102,6 +102,30 @@ test("Toggling focus mode mid-rest doesn't restart the rest", async ({ page }) =
   expect(back).toBeLessThanOrEqual(inFocus);
 });
 
+// Session B 2026-12-07: the timer clamps to the rest's length, so a clock set
+// back (manual change, network time correction) froze it at full length until
+// the wall clock caught up: 10 minutes back = 10 minutes at 2:00.
+test("A clock set back mid-rest doesn't freeze the rest", async ({ page }) => {
+  await page.clock.install();
+  const start = await startRest(page);
+  await page.clock.runFor(10_000);
+  const before = await shownSeconds(page);
+  expect(before).toBeLessThanOrEqual(start - 9);
+
+  await page.clock.setSystemTime(Date.now() - 10 * 60_000);
+  await page.clock.runFor(1_000);
+  const atJump = await shownSeconds(page);
+  expect(atJump, `was ${before}s before the clock went back, ${atJump}s after`).toBeLessThanOrEqual(before);
+  await page.clock.runFor(5_000);
+  const later = await shownSeconds(page);
+  expect(later, `5 s after the jump it shows ${later}s (was ${atJump}s)`).toBeLessThanOrEqual(atJump - 4);
+
+  // The corrected deadline is what a reload picks up.
+  await page.reload();
+  await expect(page.getByTestId("rest-timer")).toBeVisible({ timeout: 30_000 });
+  expect(await shownSeconds(page)).toBeLessThanOrEqual(later);
+});
+
 test("The rest timer counts down in real time while the workout clock runs", async ({ page }) => {
   const start = await startRest(page);
   await page.waitForTimeout(6_000);

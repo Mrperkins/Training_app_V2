@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as restTimer from "../shared/rest-timer";
 import { adjustRest, isRestOver, loadRest, remainingSec, saveRest, startRest } from "../shared/rest-timer";
 
 const T0 = 1_800_000_000_000;
@@ -70,4 +71,34 @@ test("rest: corrupt or blocked storage never throws", () => {
   assert.doesNotThrow(() => saveRest(throwing, "kai", 7, startRest(T0, 60)));
   assert.equal(loadRest(throwing, "kai", 7, T0), null);
   assert.equal(loadRest(null, "kai", 7, T0), null);
+});
+
+// Session B 2026-12-07: a clock set back mid-rest froze the timer at its full
+// length until the wall clock caught up (10 min back = 10 min stuck at 2:00).
+test("rest: a clock set back mid-rest keeps counting down from where it was", () => {
+  const followClockBack = (restTimer as Record<string, unknown>).followClockBack as
+    | ((r: restTimer.RestState, prevNow: number, now: number) => restTimer.RestState)
+    | undefined;
+  assert.equal(typeof followClockBack, "function", "shared/rest-timer exports followClockBack");
+  const r = startRest(T0, 120);
+  // 30 s in (90 s left), the clock jumps back 10 minutes.
+  const prevNow = T0 + 30_000;
+  const now = prevNow - 600_000;
+  const shifted = followClockBack!(r, prevNow, now);
+  assert.equal(remainingSec(shifted, now), 90, "still 90 s left right after the jump");
+  assert.equal(remainingSec(shifted, now + 5_000), 85, "and it keeps counting down");
+  assert.equal(shifted.totalSec, 120, "the rest's length is unchanged");
+  // Time moving forward (or a locked phone) is not a clock change.
+  assert.equal(followClockBack!(r, prevNow, prevNow + 45_000), r);
+  assert.equal(followClockBack!(r, prevNow, prevNow), r);
+});
+
+test("rest: a saved rest never has more left than its length (clock set back before a reload)", () => {
+  const s = memoryStore();
+  // Saved when the clock read 10 minutes ahead; it has since been corrected.
+  saveRest(s, 7, 42, startRest(T0 + 600_000, 120));
+  const loaded = loadRest(s, 7, 42, T0);
+  assert.ok(loaded, "still a running rest");
+  assert.equal(remainingSec(loaded!, T0), 120);
+  assert.equal(remainingSec(loaded!, T0 + 30_000), 90, "counts down at once instead of sitting at 2:00 for 10 minutes");
 });
