@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-06 (Session B)_
+_Last updated: 2026-12-07 (Session A)_
 
 ## Repository
-- `main`: `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- `main`: `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-07 Session A:** `feat/rest-timer-2026-12-07` (rest timer never counted down; now a persisted deadline; warm-up folds after the first working set). See below and `docs/engineering-log/2026-12-07.md`.
 - **2026-12-06 Session B:** `fix/offline-sync-and-program-advance-2026-12-06` (two tabs stored a queued set twice; program stuck on the day just trained). See below and `docs/engineering-log/2026-12-06.md` → Evaluation.
 - **2026-12-06 Session A:** `feat/workout-truth-2026-12-06` (offline sets are no longer lost; closed workouts refuse sets; first log is not a PR). See below and `docs/engineering-log/2026-12-06.md`.
 - **2026-12-05 Session B:** `fix/finish-once-2026-12-05` (Finish is a one-way transition; truthful export records). See below and `docs/engineering-log/2026-12-05.md` → Evaluation.
@@ -13,6 +14,13 @@ _Last updated: 2026-12-06 (Session B)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-07 Session A — rest timer consistency + warm-up collapse (P2, WP2.3's last item)
+- **Fixed (P2): the rest timer never counted down.** The page re-renders every second for the workout clock; `RestTimer` restarted its interval on every new `onComplete` prop, so it never fired. On `main`: 2:00 six seconds after a set. Fix: 1:54.
+- **Fixed (P2): the rest counted ticks, not time.** A locked phone or background tab suspended it; a rest that ended while she was away still showed when she came back. Now a deadline (`shared/rest-timer.ts`) read on every tick and on return to the page; an ended rest is over on return (quietly: no beep or voice line if it ended > 3 s earlier).
+- **Fixed (P2): reload lost the rest; focus mode restarted it.** The page owns the rest and saves it per account + workout (`localStorage`), with ±15 s. Skip stays skipped after a reload; another account on the device never sees it.
+- **Done (P2): warm-up collapse.** The 8-row checklist folds to one row ("Warm-up · 2/8 done") once a working set is logged or every item is ticked; Show/Hide reopens and sticks. Exercise, rest and next set now fit one 390 × 844 screen.
+- Evidence: `e2e/rest-timer.spec.ts` (7: 5 fail on a `main` build), `e2e/warmup-collapse.spec.ts` (3: 2 fail on `main`), `test/rest-timer.test.ts` (6). Branch gates: tsc 0 · 273/273 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 61/61. Screens: `docs/evidence/2026-12-07-rest-timer/`.
 
 ## 2026-12-06 Session B — independent evaluation of #46
 - All gates re-run on `main` `d368cbd` (my run): tsc 0 · 263/263 · build 0 · migrate 18/18 on an empty DB (151 tables) · drift clean · E2E 46/46. A's claims held.
@@ -139,7 +147,8 @@ _Last updated: 2026-12-06 (Session B)_
 - ~~P3 second Finish re-posts side effects~~: fixed 2026-12-05 Session B (#45).
 - ~~P3 set-logs accepted on finished/discarded logs~~, ~~P3 first-ever log labelled PR~~: fixed 2026-12-06 Session A.
 - **P3** Replay dedupe is client-side (identical set already stored in that workout). A server idempotency key on `set_logs` (additive column) would be stronger; not needed for the cases tested.
-- **P3** Guided video-coach session: never sends `isFinished`; advances the program with a separate client PATCH (same two-request pattern B fixed for the logger); offline behaviour UNVERIFIED (B, 2026-12-06).
+- **P2** (raised from P3, A 2026-12-07) Guided video-coach session: never sends `isFinished`, so a guided session is never finished history (finished-only reads such as progression, Last Session and PRs skip it); advances the *active* program with a separate client PATCH (the two-request pattern B fixed for the logger); offline behaviour UNVERIFIED. Not fixed 2026-12-07: the pose model loads from storage.googleapis.com, blocked in the sandbox, so a guided session can't be driven to a failing test. Needs a self-hosted model (`VITE_POSE_MODEL_URL`) or a test seam.
+- **P3** Rest that ends while the phone is locked can't alert her (needs notification permission or push; product decision). Video-coach has its own separate rest countdown, not reviewed (A, 2026-12-07).
 - **P3** Offline queue: a set refused for a postpartum core lock (409) is reported as "workout already finished or discarded"; startup drain has no timeout (resume read waits on a hanging connection) (B, 2026-12-06).
 - **P3** About 75 hand-written `queryFn` fetches have no enforced `r.ok` check (B, 2026-12-05).
 - **Correction to the UTC P3 below:** `user_profiles.time_zone` exists (the social streak already uses it), so a cycle-day fix may not need a schema change.
@@ -168,4 +177,4 @@ CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**P2 continued (Active Workout):** rest-timer consistency across reload/background (WP2.3's remaining item), warm-up collapse, logger ergonomics; then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.
+**P2 continued (Active Workout):** logger ergonomics; guided video-coach finish through the single `isFinished` + `advanceProgram` request (needs a way to drive the pose model in tests); then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.

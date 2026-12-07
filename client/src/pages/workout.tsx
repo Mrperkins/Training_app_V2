@@ -33,6 +33,7 @@ import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, U
 import type { CircadianSwap } from "@shared/circadian";
 import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-adjust";
 import { previousPerformance } from "@shared/previous-performance";
+import { adjustRest, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
 
 type ProgramExerciseWithCircadian = ProgramExercise & {
   circadianSwap?: CircadianSwap | null;
@@ -669,36 +670,60 @@ function getSmartRestDuration(exercise: Exercise | undefined, pe: ProgramExercis
   return 90;
 }
 
-function RestTimer({ duration, onComplete, onSkip }: {
-  duration: number;
-  onComplete: () => void;
+function safeLocalStorage(): Storage | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Shows a rest owned by the page (`rest`, a deadline). It reads the wall
+ * clock on every tick and whenever the page becomes visible again, so a
+ * locked phone, a throttled tab, a re-render or switching focus mode can't
+ * stall or restart it.
+ */
+function RestTimer({ rest, onAdjust, onComplete, onSkip }: {
+  rest: RestState;
+  onAdjust: (deltaSec: number) => void;
+  /** `late` is true when the rest ended a while ago (phone locked, app in the background). */
+  onComplete: (late: boolean) => void;
   onSkip: () => void;
 }) {
-  const [remaining, setRemaining] = useState(duration);
-  const [totalDuration, setTotalDuration] = useState(duration);
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  // Callers pass inline handlers; keep the latest one without restarting the clock.
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const completedForRef = useRef<number | null>(null);
 
   useEffect(() => {
-    intervalRef.current = setInterval(() => {
-      setRemaining(prev => {
-        if (prev <= 1) {
-          if (intervalRef.current) clearInterval(intervalRef.current);
-          playTimerSound();
-          onComplete();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    const tick = () => setNow(Date.now());
+    const interval = setInterval(tick, 250);
+    const onVisible = () => { if (document.visibilityState === "visible") tick(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", tick);
+    window.addEventListener("pageshow", tick);
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", tick);
+      window.removeEventListener("pageshow", tick);
     };
-  }, [onComplete]);
+  }, []);
 
-  const adjust = (delta: number) => {
-    setRemaining(prev => Math.max(0, prev + delta));
-    setTotalDuration(prev => Math.max(0, prev + delta));
-  };
+  const over = isRestOver(rest, now);
+  useEffect(() => {
+    if (!over || completedForRef.current === rest.endsAt) return;
+    completedForRef.current = rest.endsAt;
+    const late = now - rest.endsAt > 3_000;
+    if (!late) playTimerSound();
+    onCompleteRef.current(late);
+  }, [over, rest.endsAt, now]);
+
+  const remaining = remainingSec(rest, now);
+  const totalDuration = rest.totalSec;
+  const adjust = (delta: number) => onAdjust(delta);
 
   const progress = totalDuration > 0 ? (totalDuration - remaining) / totalDuration : 0;
   const circumference = 2 * Math.PI * 72;
@@ -798,7 +823,7 @@ function getCooldownExercises(muscleGroups: string[]): string[] {
   return Array.from(new Set(exercises));
 }
 
-function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem }: {
+function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem, collapsed = false, onToggleCollapsed }: {
   type: "warmup" | "cooldown";
   muscleGroups: string[];
   onSkip: () => void;
@@ -807,9 +832,37 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
   // the static getWarmup/CooldownExercises lists between sessions.
   checkedItems: string[];
   onToggleItem: (item: string, next: boolean) => void;
+  /** Collapsed: one row ("Warm-up · 3/8 done") that opens the list on tap. */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }) {
   const items = type === "warmup" ? getWarmupExercises(muscleGroups) : getCooldownExercises(muscleGroups);
   const checkedSet = new Set(checkedItems);
+  const doneCount = items.filter(item => checkedSet.has(item)).length;
+  const title = type === "warmup" ? "Warm-up" : "Cool-down";
+
+  if (collapsed && onToggleCollapsed) {
+    return (
+      <button
+        type="button"
+        className="mx-4 mt-4 flex items-center justify-between gap-2 text-left"
+        style={{ width: "calc(100% - 2rem)", minHeight: 44, background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`, padding: "10px 16px" }}
+        onClick={onToggleCollapsed}
+        aria-expanded={false}
+        aria-controls={`list-${type}`}
+        data-testid={`button-expand-${type}`}
+      >
+        <span className="flex items-center gap-2">
+          <Ic n="fire" sz={14} col={C.amber} />
+          <span style={{ color: C.t2, fontSize: 11, fontWeight: 600, letterSpacing: 1.5, textTransform: "uppercase", lineHeight: 1 }}>{title}</span>
+          <span style={{ fontSize: 12, color: C.t3 }} data-testid={`text-${type}-progress`}>
+            {doneCount}/{items.length} done
+          </span>
+        </span>
+        <span style={{ fontSize: 12, color: C.t3 }}>Show</span>
+      </button>
+    );
+  }
 
   return (
     <div
@@ -821,19 +874,33 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
         <div className="flex items-center gap-2">
           <Ic n="fire" sz={14} col={C.amber} />
           <Label color={C.t2} style={{ fontSize: 11, letterSpacing: 1.5 }}>
-            {type === "warmup" ? "Warm-up" : "Cool-down"}
+            {title}
           </Label>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onSkip}
-          data-testid={`button-skip-${type}`}
-        >
-          Skip
-        </Button>
+        <div className="flex items-center gap-1">
+          {onToggleCollapsed && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onToggleCollapsed}
+              aria-expanded={true}
+              aria-controls={`list-${type}`}
+              data-testid={`button-collapse-${type}`}
+            >
+              Hide
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onSkip}
+            data-testid={`button-skip-${type}`}
+          >
+            Skip
+          </Button>
+        </div>
       </div>
-      <div className="space-y-2">
+      <div className="space-y-2" id={`list-${type}`}>
         {items.map((item, i) => {
           const isChecked = checkedSet.has(item);
           return (
@@ -1018,13 +1085,20 @@ export default function Workout() {
   // the resumed log's programWorkoutId so set hydration maps correctly.
   const [resumedWorkoutId, setResumedWorkoutId] = useState<number | null>(null);
   const exerciseIndexHydratedRef = useRef<number | null>(null);
-  const [showRestTimer, setShowRestTimer] = useState(false);
-  const [restDuration, setRestDuration] = useState(120);
+  // The running rest between sets: a deadline owned by the page (not by the
+  // timer on screen), saved per account + workout so a reload, an app restart
+  // or switching focus mode carries on where it was (shared/rest-timer.ts).
+  const [rest, setRest] = useState<RestState | null>(null);
+  const showRestTimer = rest !== null;
   const [exerciseNotes, setExerciseNotes] = useState<Record<number, string>>({});
   const [showNotes, setShowNotes] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [voiceCoachEnabled, setVoiceCoachEnabled] = useState(false);
   const [showWarmup, setShowWarmup] = useState(true);
+  // null = follow the session: the warm-up list folds to one row once she has
+  // logged a working set or ticked every item, so the set she is on and her
+  // rest stay on screen. A tap on Show / Hide is her choice and sticks.
+  const [warmupOpen, setWarmupOpen] = useState<boolean | null>(null);
   const [showCooldown, setShowCooldown] = useState(false);
   // Per-item completion state for the warm-up & cool-down checklists.
   // Stored as the list of *labels* the user has ticked (rather than indices)
@@ -1070,6 +1144,32 @@ export default function Workout() {
   useEffect(() => {
     voiceCoachRef.current = voiceCoachEnabled;
   }, [voiceCoachEnabled]);
+
+  // Rest persistence. The first time the account and workout are known, pick
+  // up a rest that was running before a reload; after that, every change
+  // (start, ±15 s, skip, end) is saved, so a skipped or ended rest stays gone.
+  const restRestoredForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ownerId || !workoutLogId) return;
+    const key = `${ownerId}:${workoutLogId}`;
+    const store = safeLocalStorage();
+    if (restRestoredForRef.current !== key) {
+      restRestoredForRef.current = key;
+      if (!rest) {
+        const stored = loadRest(store, ownerId, workoutLogId, Date.now());
+        if (stored) setRest(stored);
+        return;
+      }
+    }
+    saveRest(store, ownerId, workoutLogId, rest);
+  }, [ownerId, workoutLogId, rest]);
+
+  const adjustCurrentRest = (deltaSec: number) =>
+    setRest(prev => (prev ? adjustRest(prev, deltaSec, Date.now()) : prev));
+  const finishRest = (late: boolean) => {
+    setRest(null);
+    if (!late && voiceCoachRef.current) speak("Rest complete");
+  };
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -2006,7 +2106,7 @@ export default function Workout() {
     }
 
     const exercise = exerciseMap.get(pe.exerciseId);
-    setRestDuration(getSmartRestDuration(exercise, pe));
+    const restSec = getSmartRestDuration(exercise, pe);
 
     const allSets = sets[pe.id] || [];
     const allCompleted = allSets.every((s, i) => i === setIndex ? true : s.completed);
@@ -2018,7 +2118,7 @@ export default function Workout() {
         setTimeout(handleFinish, 900);
       }
     } else {
-      setShowRestTimer(true);
+      setRest(startRest(Date.now(), restSec));
     }
   };
 
@@ -2085,6 +2185,13 @@ export default function Workout() {
     });
     return Array.from(groups);
   }, [sorted, exerciseMap, exerciseSwaps]);
+
+  // Plain derivations (no hooks), so they can sit anywhere above the render.
+  const anyWorkingSetDone = Object.values(sets).some(list => list.some(set => set.completed));
+  const warmupItemCount = getWarmupExercises(workoutMuscleGroups).length;
+  const warmupAllTicked = warmupItemCount > 0 && getWarmupExercises(workoutMuscleGroups).every(item => warmupChecked.includes(item));
+  const warmupAutoCollapsed = anyWorkingSetDone || warmupAllTicked;
+  const warmupCollapsed = warmupOpen === null ? warmupAutoCollapsed : !warmupOpen;
 
   // ─────────────────────────────────────────────────────────────────────
   // Rules-of-Hooks: every hook must run on every render, so these
@@ -2401,12 +2508,10 @@ export default function Workout() {
           {showRestTimer ? (
             <div className="w-full max-w-xs">
               <RestTimer
-                duration={restDuration}
-                onComplete={() => {
-                  setShowRestTimer(false);
-                  if (voiceCoachRef.current) speak("Rest complete");
-                }}
-                onSkip={() => setShowRestTimer(false)}
+                rest={rest!}
+                onAdjust={adjustCurrentRest}
+                onComplete={finishRest}
+                onSkip={() => setRest(null)}
               />
             </div>
           ) : focusActiveSet && focusActiveSetIndex >= 0 ? (
@@ -2914,6 +3019,8 @@ export default function Workout() {
               onSkip={() => setShowWarmup(false)}
               checkedItems={warmupChecked}
               onToggleItem={handleToggleWarmup}
+              collapsed={warmupCollapsed}
+              onToggleCollapsed={() => setWarmupOpen(!(warmupOpen ?? !warmupAutoCollapsed))}
             />
           )}
 
@@ -3170,12 +3277,10 @@ export default function Workout() {
           {showRestTimer && (
             <div className="px-4">
               <RestTimer
-                duration={restDuration}
-                onComplete={() => {
-                  setShowRestTimer(false);
-                  if (voiceCoachRef.current) speak("Rest complete");
-                }}
-                onSkip={() => setShowRestTimer(false)}
+                rest={rest!}
+                onAdjust={adjustCurrentRest}
+                onComplete={finishRest}
+                onSkip={() => setRest(null)}
               />
             </div>
           )}
