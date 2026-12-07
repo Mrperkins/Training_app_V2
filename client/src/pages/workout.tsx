@@ -687,8 +687,8 @@ function safeLocalStorage(): Storage | null {
 function RestTimer({ rest, onAdjust, onComplete, onSkip }: {
   rest: RestState;
   onAdjust: (deltaSec: number) => void;
-  /** `late` is true when the rest ended a while ago (phone locked, app in the background). */
-  onComplete: (late: boolean) => void;
+  /** `late` is true when the rest ended a while ago (phone locked, app in the background); `endedAt` identifies the rest. */
+  onComplete: (late: boolean, endedAt: number) => void;
   onSkip: () => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -718,7 +718,7 @@ function RestTimer({ rest, onAdjust, onComplete, onSkip }: {
     completedForRef.current = rest.endsAt;
     const late = now - rest.endsAt > 3_000;
     if (!late) playTimerSound();
-    onCompleteRef.current(late);
+    onCompleteRef.current(late, rest.endsAt);
   }, [over, rest.endsAt, now]);
 
   const remaining = remainingSec(rest, now);
@@ -840,6 +840,20 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
   const checkedSet = new Set(checkedItems);
   const doneCount = items.filter(item => checkedSet.has(item)).length;
   const title = type === "warmup" ? "Warm-up" : "Cool-down";
+  // Show/Hide swap one button for another; move focus to the one now on
+  // screen so keyboard and screen-reader users don't land on <body>.
+  const expandRef = useRef<HTMLButtonElement>(null);
+  const collapseRef = useRef<HTMLButtonElement>(null);
+  const focusAfterToggleRef = useRef(false);
+  useEffect(() => {
+    if (!focusAfterToggleRef.current) return;
+    focusAfterToggleRef.current = false;
+    (collapsed ? expandRef : collapseRef).current?.focus();
+  }, [collapsed]);
+  const toggle = () => {
+    focusAfterToggleRef.current = true;
+    onToggleCollapsed?.();
+  };
 
   if (collapsed && onToggleCollapsed) {
     return (
@@ -847,9 +861,9 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
         type="button"
         className="mx-4 mt-4 flex items-center justify-between gap-2 text-left"
         style={{ width: "calc(100% - 2rem)", minHeight: 44, background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`, padding: "10px 16px" }}
-        onClick={onToggleCollapsed}
+        ref={expandRef}
+        onClick={toggle}
         aria-expanded={false}
-        aria-controls={`list-${type}`}
         data-testid={`button-expand-${type}`}
       >
         <span className="flex items-center gap-2">
@@ -882,7 +896,8 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
             <Button
               variant="ghost"
               size="sm"
-              onClick={onToggleCollapsed}
+              ref={collapseRef}
+              onClick={toggle}
               aria-expanded={true}
               aria-controls={`list-${type}`}
               data-testid={`button-collapse-${type}`}
@@ -1166,8 +1181,10 @@ export default function Workout() {
 
   const adjustCurrentRest = (deltaSec: number) =>
     setRest(prev => (prev ? adjustRest(prev, deltaSec, Date.now()) : prev));
-  const finishRest = (late: boolean) => {
-    setRest(null);
+  // Clear only the rest that ended: a set logged at 0:00 may already have
+  // started the next one in the same render gap.
+  const finishRest = (late: boolean, endedAt: number) => {
+    setRest(prev => (prev && prev.endsAt === endedAt ? null : prev));
     if (!late && voiceCoachRef.current) speak("Rest complete");
   };
 
@@ -1977,6 +1994,8 @@ export default function Workout() {
       }
     },
     onSuccess: () => {
+      // The workout is finished: no rest left running (or saved) for it.
+      setRest(null);
       const reduceMotion = typeof window !== "undefined"
         && typeof window.matchMedia === "function"
         && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

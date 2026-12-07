@@ -119,6 +119,9 @@ test("Skipping a rest is remembered across a reload", async ({ page }) => {
   await expect(page.getByTestId("rest-timer")).toHaveCount(0);
 });
 
+// End-to-end guard only: the second athlete's workout has another log id, so
+// this passes on the log-id check alone. Isolation by account (same log id,
+// another owner) is covered by test/rest-timer.test.ts.
 test("Another athlete on the same phone never inherits her rest", async ({ page }) => {
   await startRest(page);
   await page.request.post("/api/auth/logout");

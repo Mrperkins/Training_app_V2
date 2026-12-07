@@ -39,11 +39,14 @@ test("After her first working set the warm-up folds away and the rest timer is o
 
   // Tap to open: her ticks are still there; Hide folds it again.
   await row.click();
+  // Focus moves to the control that replaced the one she pressed.
+  await expect(page.getByTestId("button-collapse-warmup")).toBeFocused();
   await expect(page.getByTestId("checkbox-warmup-0")).toBeChecked();
   await expect(page.getByTestId("checkbox-warmup-1")).toBeChecked();
   await expect(page.getByTestId("checkbox-warmup-2")).not.toBeChecked();
   await page.getByTestId("button-collapse-warmup").click();
   await expect(page.getByTestId("checkbox-warmup-0")).toHaveCount(0);
+  await expect(page.getByTestId("button-expand-warmup")).toBeFocused();
 
   // A reload keeps it folded (a set is logged) and keeps the ticks.
   await page.reload();
