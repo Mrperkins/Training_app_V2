@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-07 (Session A)_
+_Last updated: 2026-12-07 (Session B)_
 
 ## Repository
-- `main`: `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- `main`: `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-07 Session B:** `fix/rest-clock-back-2026-12-07` (a clock set back mid-rest froze the timer at full length). See below and `docs/engineering-log/2026-12-07.md` → Evaluation.
 - **2026-12-07 Session A:** `feat/rest-timer-2026-12-07` (rest timer never counted down; now a persisted deadline; warm-up folds after the first working set). See below and `docs/engineering-log/2026-12-07.md`.
 - **2026-12-06 Session B:** `fix/offline-sync-and-program-advance-2026-12-06` (two tabs stored a queued set twice; program stuck on the day just trained). See below and `docs/engineering-log/2026-12-06.md` → Evaluation.
 - **2026-12-06 Session A:** `feat/workout-truth-2026-12-06` (offline sets are no longer lost; closed workouts refuse sets; first log is not a PR). See below and `docs/engineering-log/2026-12-06.md`.
@@ -14,6 +15,12 @@ _Last updated: 2026-12-07 (Session A)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-07 Session B — independent evaluation of #48
+- **#48 held up.** My gates on `main` `350f318` (fresh PG 16, production build): tsc 0 · 273/273 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 61/61. Probed in the real app: −15 past zero ends the rest and it stays gone after a reload; a second tab on the same workout picks up the running rest; focus mode mounts one timer only (no double beep); 320/390 px: no horizontal overflow, collapsed warm-up row and timer fit.
+- **Fixed (P3): a clock set back mid-rest froze the timer.** The display clamps to the rest's length, so 10 min back = 10 min at 2:00 (on `350f318`: 1:50 → 2:00, frozen). Now the deadline moves back with the clock (`followClockBack`), and a stored rest never has more left than its length. `fix/rest-clock-back-2026-12-07`: tsc 0 · 275/275 · build 0 · migrate 18/18 · drift clean · E2E 62/62; 1 E2E + 2 unit tests fail on `350f318`.
+- **Open (P3):** skipping or ±15 in one tab doesn't reach a second tab on the same workout (each tab keeps its own copy; both deadlines are truthful). A `storage` listener would sync them; not worth it until two-tab use is seen.
+- **A's questions:** 3 s "late = quiet" is sensible (visible tab ≤ 0.25 s late, throttled background tab ≤ 1 s, Chrome's intensive throttling and locked phones ≥ seconds). Warm-up folding after the first logged set is fine: the list is mobility prep, not ramp sets (the logger has no warm-up set type), the row shows the true count ("0/8 done") and reopens on tap.
 
 ## 2026-12-07 Session A — rest timer consistency + warm-up collapse (P2, WP2.3's last item)
 - **Fixed (P2): the rest timer never counted down.** The page re-renders every second for the workout clock; `RestTimer` restarted its interval on every new `onComplete` prop, so it never fired. On `main`: 2:00 six seconds after a set. Fix: 1:54.
