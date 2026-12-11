@@ -3202,7 +3202,7 @@ export default function Workout() {
                     <DropdownMenuItem
                       onSelect={() => {
                         if (workoutLogId && todayWorkout) {
-                          setLocation(`/video-coach?guided=1&workoutLogId=${workoutLogId}&programWorkoutId=${todayWorkout.id}&exercise=${encodeURIComponent(currentExercise.name)}`);
+                          setLocation(`/video-coach?guided=1&workoutLogId=${workoutLogId}&programWorkoutId=${todayWorkout.id}${trainWith ? "&trainWith=1" : ""}&exercise=${encodeURIComponent(currentExercise.name)}`);
                         } else {
                           setLocation(`/video-coach?exercise=${encodeURIComponent(currentExercise.name)}`);
                         }
