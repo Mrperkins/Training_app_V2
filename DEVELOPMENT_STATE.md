@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-07 (Session B)_
+_Last updated: 2026-12-11 (Session B)_
 
 ## Repository
 - `main`: `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-11 Session B:** #50 merged (`main` `6529314`: simultaneous sign-ups with one email → 409, not 500; test emails never repeat) and `fix/guided-finish-2026-12-11` (a guided video-coach session finishes the workout and moves the program in one request). No Session A work since 2026-12-07 (A's 12-08 lock never released). See below and `docs/engineering-log/2026-12-11.md`.
 - **2026-12-07 Session B:** `fix/rest-clock-back-2026-12-07` (a clock set back mid-rest froze the timer at full length). See below and `docs/engineering-log/2026-12-07.md` → Evaluation.
 - **2026-12-07 Session A:** `feat/rest-timer-2026-12-07` (rest timer never counted down; now a persisted deadline; warm-up folds after the first working set). See below and `docs/engineering-log/2026-12-07.md`.
 - **2026-12-06 Session B:** `fix/offline-sync-and-program-advance-2026-12-06` (two tabs stored a queued set twice; program stuck on the day just trained). See below and `docs/engineering-log/2026-12-06.md` → Evaluation.
@@ -15,6 +16,12 @@ _Last updated: 2026-12-07 (Session B)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-11 Session B — no A work to evaluate; `main` re-verified; two fixes
+- **Session lock:** A's 2026-12-08 lock was never released and nothing has landed since 2026-12-07. B took the stale lock.
+- **`main` `c74e5f1` (my gates):** tsc 0 · 275/275 · build 0 · migrate 18/18 (151 tables) · drift clean · **E2E 61/62**. `auth-signup` failed with `register 500`.
+- **Fixed (#50, merged): two simultaneous sign-ups with one email → 500.** Both passed the existence check; the unique index rejected the second (5/5 pairs on `main`). Now 409, the same as a later duplicate. The E2E `uniqueEmail` collided within a millisecond (1,811 unique of 2,000), about a 3% CI flake on `main`; it now adds 48 random bits.
+- **Fixed (P2, open since 2026-12-07): guided video-coach finish.** On `main` a complete guided session left the workout unfinished: no Last Session, progression or PR history, and still the open workout. The program moved by a second client PATCH on the *active* program, also after train-with sessions. Now one request: `isFinished` + `advanceProgram` (`false` for train-with, passed as `trainWith=1` on the logger's link), duration from the workout's `startedAt`, and counted `exercisesCompleted`/`endedEarly`. Test seam: canvas camera plus a stub for the MediaPipe chunk (`e2e/guided-finish.spec.ts`, 2 tests, both fail on `main`, mutation-checked). A cold reviewer's 3 P2s were fixed before the PR.
 
 ## 2026-12-07 Session B — independent evaluation of #48
 - **#48 held up.** My gates on `main` `350f318` (fresh PG 16, production build): tsc 0 · 273/273 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 61/61. Probed in the real app: −15 past zero ends the rest and it stays gone after a reload; a second tab on the same workout picks up the running rest; focus mode mounts one timer only (no double beep); 320/390 px: no horizontal overflow, collapsed warm-up row and timer fit.
@@ -154,7 +161,11 @@ _Last updated: 2026-12-07 (Session B)_
 - ~~P3 second Finish re-posts side effects~~: fixed 2026-12-05 Session B (#45).
 - ~~P3 set-logs accepted on finished/discarded logs~~, ~~P3 first-ever log labelled PR~~: fixed 2026-12-06 Session A.
 - **P3** Replay dedupe is client-side (identical set already stored in that workout). A server idempotency key on `set_logs` (additive column) would be stronger; not needed for the cases tested.
-- **P2** (raised from P3, A 2026-12-07) Guided video-coach session: never sends `isFinished`, so a guided session is never finished history (finished-only reads such as progression, Last Session and PRs skip it); advances the *active* program with a separate client PATCH (the two-request pattern B fixed for the logger); offline behaviour UNVERIFIED. Not fixed 2026-12-07: the pose model loads from storage.googleapis.com, blocked in the sandbox, so a guided session can't be driven to a failing test. Needs a self-hosted model (`VITE_POSE_MODEL_URL`) or a test seam.
+- ~~**P2** guided video-coach finish~~: fixed 2026-12-11 Session B (`fix/guided-finish-2026-12-11`). Old note: Guided video-coach session: never sends `isFinished`, so a guided session is never finished history (finished-only reads such as progression, Last Session and PRs skip it); advances the *active* program with a separate client PATCH (the two-request pattern B fixed for the logger); offline behaviour UNVERIFIED. Not fixed 2026-12-07: the pose model loads from storage.googleapis.com, blocked in the sandbox, so a guided session can't be driven to a failing test. Needs a self-hosted model (`VITE_POSE_MODEL_URL`) or a test seam.
+- **P3** (B, 2026-12-11) Guided mode with nobody in frame (0 tracked reps): "Finish Set" stores a completed 0-rep set.
+- **P3** (B, 2026-12-11) The guided page goes to the summary even when the finish request fails (a toast says so; the workout stays open).
+- **P3** (B, 2026-12-11) Google sign-in with an email that already has a password account hits `users_email_unique` (`upsertUser` keyed on the Google id), so that sign-in fails. Account linking is a product and security decision.
+- **P3** (B, 2026-12-11) `/api/affiliate/signup` has the same simultaneous-duplicate race (500 instead of its generic 400).
 - **P3** Rest that ends while the phone is locked can't alert her (needs notification permission or push; product decision). Video-coach has its own separate rest countdown, not reviewed (A, 2026-12-07).
 - **P3** Offline queue: a set refused for a postpartum core lock (409) is reported as "workout already finished or discarded"; startup drain has no timeout (resume read waits on a hanging connection) (B, 2026-12-06).
 - **P3** About 75 hand-written `queryFn` fetches have no enforced `r.ok` check (B, 2026-12-05).
@@ -180,8 +191,9 @@ _Last updated: 2026-12-07 (Session B)_
 su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /home/claude/pg/data -o '-p 5433 -k /tmp' start"
 export DATABASE_URL=postgresql://postgres:x@127.0.0.1:5433/aithos_test
 npm run build && NODE_ENV=production PORT=5055 RATE_LIMIT_AUTH_PER_15MIN=500 SESSION_SECRET=local-e2e-session-secret-0001 node dist/index.cjs &
+# DATABASE_URL must also be exported for the test process (cycle-ratchet, workout-sync, guided-finish edit the throwaway DB)
 CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**P2 continued (Active Workout):** logger ergonomics; guided video-coach finish through the single `isFinished` + `advanceProgram` request (needs a way to drive the pose model in tests); then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.
+**P2 continued (Active Workout):** logger ergonomics (the guided video-coach finish is done; `e2e/guided-finish.spec.ts` has a reusable camera/pose seam); then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.

@@ -24,7 +24,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTr
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Link, useLocation } from "wouter";
-import type { Exercise, ProgramExercise, SetLog, UserProgram, Program } from "@shared/schema";
+import type { Exercise, ProgramExercise, SetLog } from "@shared/schema";
 import { useVoiceCues, exerciseContextKeys } from "@/lib/cue-engine";
 import { useTacticalAudio, emitTacticalEvent } from "@/lib/tactical-audio";
 import { VoiceSettingsSheet } from "@/components/voice-settings-sheet";
@@ -326,6 +326,9 @@ export default function VideoCoach() {
     && (guidedWorkoutLogId ?? 0) > 0
     && Number.isFinite(guidedProgramWorkoutId)
     && (guidedProgramWorkoutId ?? 0) > 0;
+  // Set by /workout when the guided session is a creator's train-with session:
+  // finishing it must not move any program (same rule as the logger).
+  const guidedTrainWith = params.get("trainWith") === "1";
   const initialExercise = params.get("exercise") || "Barbell Squat";
 
   const [selectedExercise, setSelectedExercise] = useState<string>(initialExercise);
@@ -448,15 +451,11 @@ export default function VideoCoach() {
     enabled: guidedMode && !!guidedWorkoutLogId,
   });
 
-  const { data: activeUserProgram } = useQuery<UserProgram | null>({
-    queryKey: ["/api/active-program"],
-    enabled: guidedMode,
-  });
-
-  const guidedProgramId = activeUserProgram?.programId;
-  const { data: guidedProgram } = useQuery<Program>({
-    queryKey: ["/api/programs", guidedProgramId],
-    enabled: guidedMode && !!guidedProgramId,
+  // The workout's own start, so the finished session's duration is the whole
+  // workout (as the logger records it), not just the time on this page.
+  const { data: guidedLog } = useQuery<{ startedAt: string | null }>({
+    queryKey: ["/api/workout-logs", guidedWorkoutLogId],
+    enabled: guidedMode && !!guidedWorkoutLogId,
   });
 
   // Map of programExerciseId -> last known weight, seeded from prior set logs
@@ -1200,31 +1199,45 @@ export default function VideoCoach() {
 
       if (lastSetOfExercise) {
         if (lastExercise) {
-          // Finalize the workout the same way /workout's Finish button does:
-          // PATCH the workout-log with elapsed duration, then advance the
-          // user-program's currentDay/currentWeek by mirroring program.daysPerWeek
-          // and program.totalWeeks. This lands the athlete on a truly finalized
-          // workout summary state when we navigate back.
+          // Finish the workout with the same single request as /workout's
+          // Finish button: `isFinished` makes it finished history (it used to
+          // send only `duration`, so a guided session stayed open and never
+          // counted as Last Session, progression or PRs), and the server moves
+          // the program this workout belongs to in the same transaction (it
+          // used to be a second client PATCH on the *active* program, which
+          // could be lost). A creator's train-with session isn't her program.
           setTimeout(async () => {
             voiceRef.current.speak("Workout complete", "high", "completion");
             try {
-              const duration = Math.round((Date.now() - guidedStartTimeRef.current) / 60000);
-              await apiRequest("PATCH", `/api/workout-logs/${guidedWorkoutLogId}`, { duration });
-              if (activeUserProgram && guidedProgram) {
-                let nextDay = (activeUserProgram.currentDay ?? 1) + 1;
-                let nextWeek = activeUserProgram.currentWeek ?? 1;
-                if (nextDay > guidedProgram.daysPerWeek) {
-                  nextDay = 1;
-                  nextWeek = nextWeek + 1;
-                  if (nextWeek > guidedProgram.totalWeeks) nextWeek = guidedProgram.totalWeeks;
-                }
-                await apiRequest("PATCH", `/api/user-programs/${activeUserProgram.id}`, {
-                  currentWeek: nextWeek, currentDay: nextDay,
-                });
-              }
+              const started = guidedLog?.startedAt ? new Date(guidedLog.startedAt).getTime() : NaN;
+              const startMs = Number.isFinite(started) && started <= Date.now() ? started : guidedStartTimeRef.current;
+              const duration = Math.round((Date.now() - startMs) / 60000);
+              // Counted like the logger: exercises with at least one completed
+              // set (before this page or on it) out of the workout's exercises.
+              // A doming regression can move past an exercise, so not every
+              // exercise is necessarily done.
+              const exercisesTotal = guidedProgramExercises?.length ?? guidedSteps?.length ?? 0;
+              const exercisesCompleted = (guidedProgramExercises ?? []).filter(pe =>
+                (existingSetLogs ?? []).some(s => s.programExerciseId === pe.id && s.completed)
+                || (completedSetsByPeRef.current.get(pe.id)?.length ?? 0) > 0).length;
+              const finishRes = await apiRequest("PATCH", `/api/workout-logs/${guidedWorkoutLogId}`, {
+                duration,
+                isFinished: true,
+                advanceProgram: !guidedTrainWith,
+                endedEarly: exercisesCompleted < exercisesTotal,
+                exercisesCompleted,
+                exercisesTotal,
+              });
+              // The summary reads this log from the cache: replace the copy
+              // read before finishing (duration 0) with the saved one (Codex on #51).
+              const finished = await finishRes.json().catch(() => null);
+              if (finished) queryClient.setQueryData(["/api/workout-logs", guidedWorkoutLogId], finished);
               queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
               queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
-              queryClient.invalidateQueries({ queryKey: ["/api/workout-logs", guidedWorkoutLogId, "sets"] });
+              queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
+              // Prefix match: the log and its sets.
+              queryClient.invalidateQueries({ queryKey: ["/api/workout-logs", guidedWorkoutLogId] });
+              if (guidedTrainWith) queryClient.invalidateQueries({ queryKey: ["/api/train-with/following"] });
             } catch {
               toast({ title: "Couldn't finalize workout", description: "Your sets are saved. Open the workout tab to finish manually.", variant: "destructive" });
             }
