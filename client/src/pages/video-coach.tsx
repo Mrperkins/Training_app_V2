@@ -1220,7 +1220,7 @@ export default function VideoCoach() {
               const exercisesCompleted = (guidedProgramExercises ?? []).filter(pe =>
                 (existingSetLogs ?? []).some(s => s.programExerciseId === pe.id && s.completed)
                 || (completedSetsByPeRef.current.get(pe.id)?.length ?? 0) > 0).length;
-              await apiRequest("PATCH", `/api/workout-logs/${guidedWorkoutLogId}`, {
+              const finishRes = await apiRequest("PATCH", `/api/workout-logs/${guidedWorkoutLogId}`, {
                 duration,
                 isFinished: true,
                 advanceProgram: !guidedTrainWith,
@@ -1228,10 +1228,15 @@ export default function VideoCoach() {
                 exercisesCompleted,
                 exercisesTotal,
               });
+              // The summary reads this log from the cache: replace the copy
+              // read before finishing (duration 0) with the saved one (Codex on #51).
+              const finished = await finishRes.json().catch(() => null);
+              if (finished) queryClient.setQueryData(["/api/workout-logs", guidedWorkoutLogId], finished);
               queryClient.invalidateQueries({ queryKey: ["/api/active-program"] });
               queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
               queryClient.invalidateQueries({ queryKey: ["/api/workout-logs/in-progress"] });
-              queryClient.invalidateQueries({ queryKey: ["/api/workout-logs", guidedWorkoutLogId, "sets"] });
+              // Prefix match: the log and its sets.
+              queryClient.invalidateQueries({ queryKey: ["/api/workout-logs", guidedWorkoutLogId] });
               if (guidedTrainWith) queryClient.invalidateQueries({ queryKey: ["/api/train-with/following"] });
             } catch {
               toast({ title: "Couldn't finalize workout", description: "Your sets are saved. Open the workout tab to finish manually.", variant: "destructive" });

@@ -131,6 +131,9 @@ test("Finishing a guided video-coach session finishes the workout and moves the 
   await page.goto(`/video-coach?guided=1&workoutLogId=${log.id}&programWorkoutId=${day1.id}`);
   await finishLastGuidedSet(page);
   await evidence(page, "guided-finish-summary");
+  // The summary shows (and shares) the saved duration, not the copy of the
+  // workout the guided page read before finishing it (Codex on #51).
+  await expect(page.getByTestId("text-summary-duration")).toHaveText(/^(39|40|41)$/);
 
   // Finished history, not an open workout, with the whole workout's numbers.
   const after = await json<Log>(page.request, `/api/workout-logs/${log.id}`);
