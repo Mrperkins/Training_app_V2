@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 export const PASSWORD = "E2e-passw0rd-long";
 
 export function uniqueEmail(prefix: string): string {
-  return `${prefix}+${Date.now()}${Math.floor(Math.random() * 1e4)}@e2e.test`;
+  // 48 random bits: specs create several accounts in the same millisecond.
+  return `${prefix}+${Date.now()}.${randomUUID().replace(/-/g, "").slice(0, 12)}@e2e.test`;
 }
 
 /** Signs up through the real sign-up screen, exactly like a new user (role intent → /api/post-login). */

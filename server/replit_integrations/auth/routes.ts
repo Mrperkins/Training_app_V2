@@ -18,6 +18,14 @@ const registerSchema = z.object({
   intent: z.enum(["athlete", "coach"]).optional().default("athlete"),
 });
 
+/** Postgres unique violation on users.email (raw, or wrapped by the driver/ORM as `cause`). */
+export function isEmailTaken(error: unknown): boolean {
+  for (let e: any = error, depth = 0; e && depth < 3; e = e.cause, depth++) {
+    if (e.code === "23505" && e.constraint === "users_email_unique") return true;
+  }
+  return false;
+}
+
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
@@ -87,6 +95,11 @@ export function registerAuthRoutes(app: Express): void {
         });
       });
     } catch (error) {
+      // Two sign-ups with one email at once both pass the check above; the
+      // unique index lets one through. The other gets the same 409.
+      if (isEmailTaken(error)) {
+        return res.status(409).json({ message: "An account with this email already exists" });
+      }
       console.error("Registration error:", error);
       res.status(500).json({ message: "Registration failed" });
     }
