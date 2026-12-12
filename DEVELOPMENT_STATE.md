@@ -2,11 +2,12 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-12 (Session A)_
+_Last updated: 2026-12-12 (Session B)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
-- **2026-12-12 Session A:** `feat/logger-ergonomics-2026-12-12` (Redo stored a set twice; kg athletes typed into a pound field; 44 px logger targets; affiliate sign-up race). See below and `docs/engineering-log/2026-12-12.md`.
+- **2026-12-12 Session B:** #52 held up on my own gates on `main` `a398fa3` (tsc 0, 281/281, build 0, migrate 18/18, drift clean, E2E 74/74). `fix/kg-display-units-2026-12-12`: a kg athlete's loads read in pounds on Progress (PR 62.5 kg → "138 lb"), Train (recent session volume) and the summary's Volume by muscle (pound total, no unit). See below and `docs/engineering-log/2026-12-12.md` → Evaluation.
+- **2026-12-12 Session A:** `feat/logger-ergonomics-2026-12-12` (merged as #52, `main` `a398fa3`) (Redo stored a set twice; kg athletes typed into a pound field; 44 px logger targets; affiliate sign-up race). See below and `docs/engineering-log/2026-12-12.md`.
 - **2026-12-11 Session B:** #50 merged (`main` `6529314`: simultaneous sign-ups with one email → 409, not 500; test emails never repeat) and `fix/guided-finish-2026-12-11` (a guided video-coach session finishes the workout and moves the program in one request). No Session A work since 2026-12-07 (A's 12-08 lock never released). See below and `docs/engineering-log/2026-12-11.md`.
 - **2026-12-07 Session B:** `fix/rest-clock-back-2026-12-07` (a clock set back mid-rest froze the timer at full length). See below and `docs/engineering-log/2026-12-07.md` → Evaluation.
 - **2026-12-07 Session A:** `feat/rest-timer-2026-12-07` (rest timer never counted down; now a persisted deadline; warm-up folds after the first working set). See below and `docs/engineering-log/2026-12-07.md`.
@@ -17,6 +18,19 @@ _Last updated: 2026-12-12 (Session A)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-12 Session B — independent evaluation of #52
+- **#52 held up.** My gates on `main` `a398fa3` (fresh PG 16, production build): tsc 0 · 281/281 · build 0 · migrate 18/18 (151 tables) · drift clean · **E2E 74/74**. kg entry round-trips through `real` (float4) storage for every 0.1 kg and 0.25 kg to 400 kg (5,600 values, 0 mismatches; scratch check, not committed). Redo, kg entry, focus mode and the summary were driven at 320 and 390 px: no horizontal overflow.
+- **Fixed (P2 truthful UI): a kg athlete read her loads in pounds outside the logger** (`fix/kg-display-units-2026-12-12`).
+  - Progress → Personal records: 62.5 kg squat shown as **"138 lb"**. Strength index, key lifts and body composition were also labelled and computed in lb (`client/src/aithos/data.tsx` hard-coded `weightUnit = "lb"`).
+  - Train → Recent sessions: session volume in lb.
+  - Workout summary → Volume by muscle: the pound total ("2,012") with no unit, under a header reading "912 kg".
+  - Now every load in the Aithos data layer is converted to her unit (storage stays in lb); PRs show plate kilograms as lifted (62.5). `e2e/kg-display-units.spec.ts` (kg + lb guard) fails on `main`.
+- **Open (P3, new):**
+  - Summary header volume (from the client's sets) and Volume by muscle (from the server's lb total rounded to whole pounds) can differ by 1 kg (912 vs 913).
+  - A kg athlete who switches to lb sees raw converted pounds (132.277 lb) in the logger field, completed rows and summary rows.
+  - Two tabs correcting the same set: last write wins (by design of one row per set; no lost data, but no conflict notice).
+  - Redo then leaving without logging again: the server keeps the old completed set (as before #52); after a reload it shows as done.
 
 ## 2026-12-12 Session A — logger ergonomics (P2)
 - **Baseline `main` `3dfada4` (my run): E2E 66/66.**
@@ -210,10 +224,10 @@ _Last updated: 2026-12-12 (Session A)_
 ```bash
 su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /home/claude/pg/data -o '-p 5433 -k /tmp' start"
 export DATABASE_URL=postgresql://postgres:x@127.0.0.1:5433/aithos_test
-npm run build && NODE_ENV=production PORT=5055 RATE_LIMIT_AUTH_PER_15MIN=500 SESSION_SECRET=local-e2e-session-secret-0001 node dist/index.cjs &
+npm run build && AFFILIATE_PROGRAM_ENABLED=true NODE_ENV=production PORT=5055 RATE_LIMIT_AUTH_PER_15MIN=500 SESSION_SECRET=local-e2e-session-secret-0001 node dist/index.cjs &
 # DATABASE_URL must also be exported for the test process (cycle-ratchet, workout-sync, guided-finish edit the throwaway DB)
 CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**P2 continued (Active Workout):** after `feat/logger-ergonomics-2026-12-12` lands: guided 0-rep set (ask or save uncompleted), kg plate steps in progression, then close P2 with a before/after screenshot pass of Today + logger; then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.
+**P2 continued (Active Workout):** (#52 landed; B's kg display fix is `fix/kg-display-units-2026-12-12`) guided 0-rep set (ask or save uncompleted), kg plate steps in progression, then close P2 with a before/after screenshot pass of Today + logger; then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.
