@@ -255,6 +255,7 @@ export interface IStorage {
   getSetLogs(workoutLogId: number): Promise<SetLog[]>;
   getAllSetLogs(userId: string): Promise<SetLog[]>;
   createSetLog(log: InsertSetLog & { loadCapPct?: number | null }): Promise<SetLog>;
+  saveSetLog(log: InsertSetLog & { loadCapPct?: number | null }): Promise<{ set: SetLog; replaced: boolean }>;
   updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog>;
   getLastSetLogs(exerciseId: number, userId: string, opts?: SetHistoryOpts): Promise<SetLog[]>;
   getExerciseSetHistory(exerciseId: number, userId: string, opts?: SetHistoryOpts): Promise<SetLog[]>;
@@ -1389,6 +1390,38 @@ export class DatabaseStorage implements IStorage {
   async createSetLog(log: InsertSetLog & { loadCapPct?: number | null }): Promise<SetLog> {
     const [created] = await db.insert(setLogs).values(log).returning();
     return created;
+  }
+
+  /**
+   * One stored row per set: a workout's set N of an exercise is a single set.
+   * Logging it again (Redo, then Log, to fix a typo; or a request replayed
+   * from the offline queue with different numbers) replaces the stored values
+   * instead of adding a second set that would count twice in volume, history
+   * and progression. Requests for one workout are serialised on its row, so
+   * two at once can't both insert.
+   */
+  async saveSetLog(log: InsertSetLog & { loadCapPct?: number | null }): Promise<{ set: SetLog; replaced: boolean }> {
+    return db.transaction(async (tx) => {
+      await tx.select({ id: workoutLogs.id }).from(workoutLogs).where(eq(workoutLogs.id, log.workoutLogId)).for("update");
+      const [existing] = await tx.select().from(setLogs).where(and(
+        eq(setLogs.workoutLogId, log.workoutLogId),
+        eq(setLogs.programExerciseId, log.programExerciseId),
+        eq(setLogs.setNumber, log.setNumber),
+      )).orderBy(asc(setLogs.id)).limit(1);
+      if (existing) {
+        const [updated] = await tx.update(setLogs).set({
+          exerciseId: log.exerciseId,
+          weight: log.weight ?? null,
+          reps: log.reps ?? null,
+          rpe: log.rpe ?? null,
+          completed: log.completed ?? false,
+          loadCapPct: log.loadCapPct ?? null,
+        }).where(eq(setLogs.id, existing.id)).returning();
+        return { set: updated, replaced: true };
+      }
+      const [created] = await tx.insert(setLogs).values(log).returning();
+      return { set: created, replaced: false };
+    });
   }
 
   async updateSetLog(id: number, data: Partial<SetLog>): Promise<SetLog> {

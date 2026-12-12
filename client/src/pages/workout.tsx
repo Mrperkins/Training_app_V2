@@ -8,7 +8,7 @@
 
 import { brandName } from "@/lib/tenant";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import confetti from "canvas-confetti";
 import { useCapabilities } from "@/lib/capabilities";
@@ -33,6 +33,7 @@ import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, U
 import type { CircadianSwap } from "@shared/circadian";
 import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-adjust";
 import { previousPerformance } from "@shared/previous-performance";
+import { entryMatchesLb, entryTextToLb, lbToEntryText, spokenWeight, type EntryWeightUnit } from "@shared/weight-entry";
 import { adjustRest, followClockBack, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
 
 type ProgramExerciseWithCircadian = ProgramExercise & {
@@ -74,6 +75,36 @@ interface SetEntry {
   reps: string;
   rpe: string;
   completed: boolean;
+}
+
+/**
+ * The set's weight field, in the athlete's own unit. The logger's state stays
+ * in pounds (what is saved, autofilled and compared); a kg athlete types and
+ * reads kilograms. Her own text is kept while she types ("60."), and replaced
+ * only when the pounds change from outside (autofill, Same weight).
+ */
+function UnitWeightInput({ lb, unit, onLbChange, ...rest }: {
+  lb: string;
+  unit: EntryWeightUnit;
+  onLbChange: (lb: string) => void;
+} & Omit<ComponentProps<typeof Input>, "value" | "onChange" | "type">) {
+  const [text, setText] = useState(() => lbToEntryText(lb, unit));
+  useEffect(() => {
+    setText(prev => (entryMatchesLb(prev, lb, unit) ? prev : lbToEntryText(lb, unit)));
+  }, [lb, unit]);
+  return (
+    <Input
+      {...rest}
+      type="number"
+      inputMode="decimal"
+      step="any"
+      value={text}
+      onChange={e => {
+        setText(e.target.value);
+        onLbChange(entryTextToLb(e.target.value, unit));
+      }}
+    />
+  );
 }
 
 /** The server's own message from an apiRequest error ("409: {\"message\":…}"). */
@@ -2133,7 +2164,7 @@ export default function Workout() {
     if (voiceCoachRef.current) {
       const w = Number.isFinite(weightNum) ? weightNum : 0;
       const r = Number.isFinite(repsNum) ? repsNum : 0;
-      speak(`Set complete. ${w} pounds, ${r} reps`);
+      speak(`Set complete. ${spokenWeight(w, weightUnit)}, ${r} reps`);
     }
 
     const exercise = exerciseMap.get(pe.exerciseId);
@@ -2153,9 +2184,11 @@ export default function Workout() {
     }
   };
 
+  // Redo reopens the set with her numbers still in it, so fixing a typo is
+  // one field and one tap. Logging it again replaces the stored set (the
+  // server keeps one row per set), it never adds a second one.
   const handleRedoSet = (peId: number, setIndex: number) => {
     handleSetUpdate(peId, setIndex, "completed", false);
-    handleSetUpdate(peId, setIndex, "weight", "");
   };
 
   // Resolve autofill values for a set: last session matching set number →
@@ -2551,12 +2584,12 @@ export default function Workout() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5 text-center">Weight</p>
-                  <Input
-                    type="number"
-                    inputMode="decimal"
-                    placeholder="lb"
-                    value={focusActiveSet.weight}
-                    onChange={e => handleSetUpdate(currentPE.id, focusActiveSetIndex, "weight", e.target.value)}
+                  <UnitWeightInput
+                    unit={weightUnit}
+                    placeholder={weightUnit}
+                    aria-label={`Weight in ${weightUnit === "kg" ? "kilograms" : "pounds"}`}
+                    lb={focusActiveSet.weight}
+                    onLbChange={v => handleSetUpdate(currentPE.id, focusActiveSetIndex, "weight", v)}
                     className="text-center text-2xl font-black h-14"
                     data-testid={`input-focus-weight-${currentPE.id}`}
                   />
@@ -3412,7 +3445,8 @@ export default function Workout() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="text-xs h-7 px-2"
+                      className="text-xs h-11 px-3 -my-2"
+                      aria-label={`Redo set ${si + 1}`}
                       onClick={() => handleRedoSet(currentPE.id, si)}
                       data-testid={`button-redo-set-${currentPE.id}-${si}`}
                     >
@@ -3435,12 +3469,12 @@ export default function Workout() {
                   >
                     <div className="flex items-center gap-2">
                       <div className="flex-1 relative">
-                        <Input
-                          type="number"
-                          inputMode="decimal"
-                          placeholder="Weight (lb)"
-                          value={setEntry.weight}
-                          onChange={e => handleSetUpdate(currentPE.id, si, "weight", e.target.value)}
+                        <UnitWeightInput
+                          unit={weightUnit}
+                          placeholder={`Weight (${weightUnit})`}
+                          aria-label={`Weight in ${weightUnit === "kg" ? "kilograms" : "pounds"}`}
+                          lb={setEntry.weight}
+                          onLbChange={v => handleSetUpdate(currentPE.id, si, "weight", v)}
                           className="text-center text-lg font-bold"
                           data-testid={`input-weight-${currentPE.id}-${si}`}
                         />
@@ -3468,7 +3502,7 @@ export default function Workout() {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="flex-1 h-7 text-xs text-muted-foreground"
+                            className="flex-1 h-11 text-xs text-muted-foreground"
                             disabled={!sameWeightAvail}
                             onClick={() => handleCopySame(currentPE, si, "weight")}
                             data-testid={`button-same-weight-${currentPE.id}-${si}`}
@@ -3479,7 +3513,7 @@ export default function Workout() {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="flex-1 h-7 text-xs text-muted-foreground"
+                            className="flex-1 h-11 text-xs text-muted-foreground"
                             disabled={!sameRepsAvail}
                             onClick={() => handleCopySame(currentPE, si, "reps")}
                             data-testid={`button-same-reps-${currentPE.id}-${si}`}
