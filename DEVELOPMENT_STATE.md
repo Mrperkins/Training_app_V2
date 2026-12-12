@@ -31,7 +31,8 @@ _Last updated: 2026-12-12 (Session A)_
   - Now the field is in her unit (logger and focus mode; `shared/weight-entry.ts`). Storage stays in lb. The voice coach says her unit.
 - **Fixed (P2): Same weight / Same reps / Redo are 44 px targets.** They were 28–32 px.
 - **Fixed (B's P3): `/api/affiliate/signup` simultaneous duplicate.** It gave `[200, 500]`; now `[200, 400]` with the generic message. CI's E2E server sets `AFFILIATE_PROGRAM_ENABLED=true`.
-- Evidence: `e2e/logger-ergonomics.spec.ts` (6) and a new test in `e2e/guided-finish.spec.ts`; `test/weight-entry.test.ts` (6). Screens: `docs/evidence/2026-12-12-logger-ergonomics/`. Gates and E2E numbers: `docs/engineering-log/2026-12-12.md` and the PR.
+- Codex on #52 (P2, fixed): offline 8 → Redo 10 → Redo 8 replayed to 10 (the drain compared with a superseded copy); each sent version now replaces the drain's copy of that set.
+- Evidence: `e2e/logger-ergonomics.spec.ts` (7) and a new test in `e2e/guided-finish.spec.ts`; `test/weight-entry.test.ts` (6). Screens: `docs/evidence/2026-12-12-logger-ergonomics/`. Gates: tsc 0 · 281/281 · build 0 · migrate 18/18 (151 tables) · drift clean · **E2E 74/74** (`docs/engineering-log/2026-12-12.md`, PR #52).
 
 ## 2026-12-11 Session B — no A work to evaluate; `main` re-verified; two fixes
 - **Session lock:** A's 2026-12-08 lock was never released and nothing has landed since 2026-12-07. B took the stale lock.

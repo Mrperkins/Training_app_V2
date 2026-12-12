@@ -178,7 +178,15 @@ async function drainOnce(ownerId: string, onProgress?: (remaining: number) => vo
       await deleteItem(db, item.localId!);
       if (r.ok) {
         sent++;
-        storedByLog.get(item.body.workoutLogId)?.push({ ...item.body });
+        // The server keeps one row per set number: this version replaces any
+        // earlier one it held, so a later identical replay (8 → 10 → 8 after
+        // two Redos) is compared with what is stored now, not a superseded copy.
+        const stored = storedByLog.get(item.body.workoutLogId);
+        if (stored) {
+          const kept = stored.filter(s => !(s.programExerciseId === item.body.programExerciseId && s.setNumber === item.body.setNumber));
+          kept.push({ ...item.body });
+          storedByLog.set(item.body.workoutLogId, kept);
+        }
       } else refused++;
       onProgress?.(await getPendingCount(ownerId));
     } else {

@@ -89,6 +89,30 @@ test("Correcting a set that is still queued from a Wi-Fi drop keeps the correcti
   expect((await storedSets(page, log.id)).map(s => [s.setNumber, s.weight, s.reps])).toEqual([[1, 100, 10]]);
 });
 
+// Codex on #52: offline, set 1 logged as 8, then Redo → 10, then Redo → 8.
+// The drain remembered every version it had sent, so the final 8 matched the
+// superseded first one and was dropped as "already stored": 10 was kept.
+test("Offline: two corrections of one set replay to her last numbers", async ({ page, context }) => {
+  await athleteWithProgram(page);
+  const log = await openLogger(page);
+  await context.setOffline(true);
+  const reps = page.locator('[data-testid^="input-reps-"]').first();
+  await page.locator('[data-testid^="input-weight-"]').first().fill("100");
+  for (const [i, r] of ["8", "10", "8"].entries()) {
+    if (i > 0) await page.locator('[data-testid^="button-redo-set-"]').first().click();
+    await reps.fill(r);
+    await page.getByRole("button", { name: /log set 1\//i }).click();
+    await expect(page.locator('[data-testid^="row-completed-set-"]').first()).toContainText(`100 lb x ${r}`);
+  }
+  await expect(page.getByText(/3 sets queued/i)).toBeVisible();
+  await context.setOffline(false);
+  await expect.poll(async () => (await storedSets(page, log.id)).map(s => [s.setNumber, s.weight, s.reps]), { timeout: 20_000 })
+    .toEqual([[1, 100, 8]]);
+  // And it stays 8 once the queue is empty.
+  await expect(page.getByText(/sets? queued/i)).toHaveCount(0, { timeout: 20_000 });
+  expect((await storedSets(page, log.id)).map(s => [s.setNumber, s.weight, s.reps])).toEqual([[1, 100, 8]]);
+});
+
 test("Set N of an exercise is one stored set: a replay with new numbers and two requests at once never add a second row", async ({ page }) => {
   await athleteWithProgram(page);
   const log = await openLogger(page);
