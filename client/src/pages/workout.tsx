@@ -1967,6 +1967,19 @@ export default function Workout() {
           getPendingCount(ownerId!).then(setPendingSyncCount);
           return data;
         }
+        // Older sets still queued (a request that dropped on flaky Wi-Fi):
+        // this one goes after them, in order. Sent straight away it would
+        // arrive first, and the older queued copy of the same set (before her
+        // Redo) would then replace her correction.
+        if (ownerId && await getPendingCount(ownerId).catch(() => 0) > 0) {
+          await enqueueSetLog(data, ownerId);
+          // A drain already running read the queue before this set joined it,
+          // so a second pass sends it.
+          const r = await drainQueue(ownerId, setPendingSyncCount).then(() => drainQueue(ownerId, setPendingSyncCount));
+          setPendingSyncCount(r.remaining);
+          if (r.refused > 0) reportRefusedSets(r.refused);
+          return data;
+        }
         try {
           const res = await apiRequest("POST", "/api/set-logs", data);
           return res.json();
@@ -3440,7 +3453,7 @@ export default function Workout() {
                     </div>
                     <span style={{ flex: 1, color: C.t1, fontSize: 13, fontWeight: 700 }}>Set {si + 1}</span>
                     <span style={{ color: C.emerald, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                      {(weightUnit === "kg" ? ((Number(setEntry.weight) || 0) / 2.20462262185).toFixed(1) : (Number(setEntry.weight) || 0))} {weightUnit} x {setEntry.reps}
+                      {lbToEntryText(String(Number(setEntry.weight) || 0), weightUnit)} {weightUnit} x {setEntry.reps}
                     </span>
                     <Button
                       variant="ghost"

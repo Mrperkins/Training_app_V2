@@ -31,7 +31,12 @@ export function lbToEntryText(lb: string | number | null | undefined, unit: Entr
   if (unit === "lb") return s;
   const n = Number(s);
   if (!Number.isFinite(n)) return "";
-  return String(roundTo(n / LB_PER_KG, 1));
+  const kg = n / LB_PER_KG;
+  // Plate-sized kilograms (61.25, 62.5) show as typed; anything else (a
+  // converted pound load) to one decimal, like the rest of the screen.
+  const quarter = Math.round(kg * 4) / 4;
+  if (Math.abs(kg - quarter) < 0.005) return String(quarter);
+  return String(roundTo(kg, 1));
 }
 
 /** Pound value (as the logger's string state) for what she typed ("" when blank or not a number). */
@@ -50,11 +55,11 @@ export function entryTextToLb(text: string, unit: EntryWeightUnit): string {
  * value when the pounds changed from outside (autofill, "Same weight", Redo).
  */
 export function entryMatchesLb(text: string, lb: string, unit: EntryWeightUnit): boolean {
-  const shown = lbToEntryText(lb, unit);
-  const typed = text.trim();
-  if (typed === "" || shown === "") return typed === "" && shown === "";
-  // Compared in her unit at the field's precision: 45.4 kg stands for 100 lb.
-  return Math.abs(Number(typed) - Number(shown)) < 1e-9;
+  const fromText = entryTextToLb(text, unit);
+  const stored = String(lb).trim();
+  if (fromText === "" || stored === "") return fromText === "" && stored === "";
+  // Compared in pounds, so any precision she types (61.25 kg) is kept.
+  return Math.abs(Number(fromText) - Number(stored)) < 0.005;
 }
 
 /** Spoken unit for the voice coach. */

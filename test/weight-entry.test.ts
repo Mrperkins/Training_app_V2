@@ -25,13 +25,26 @@ test("weight entry: half-typed text is kept while it means the same weight", () 
   assert.equal(entryMatchesLb("60", "100", "kg"), false, "an outside change (autofill) replaces the text");
   assert.equal(entryMatchesLb("", "", "kg"), true);
   assert.equal(entryMatchesLb("", "100", "kg"), false);
-  assert.equal(entryMatchesLb("45.4", "100", "kg"), true, "the rounded display of 100 lb stands for 100 lb");
+  // An outside 100 lb shows as 45.4; re-showing it gives the same text, so the field is stable.
+  assert.equal(lbToEntryText("100", "kg"), "45.4");
+});
+
+test("weight entry: two-decimal kilograms are kept while typing and shown as typed", () => {
+  for (const kg of ["61.25", "60.75", "62.55", "1.25"]) {
+    assert.equal(entryMatchesLb(kg, entryTextToLb(kg, "kg"), "kg"), true, kg);
+  }
+  assert.equal(lbToEntryText(entryTextToLb("61.25", "kg"), "kg"), "61.25");
+  assert.equal(lbToEntryText(entryTextToLb("63.75", "kg"), "kg"), "63.75");
 });
 
 test("weight entry: every kg value to one decimal survives the round trip", () => {
   for (let tenths = 0; tenths <= 3000; tenths++) {
     const kg = String(tenths / 10);
     assert.equal(lbToEntryText(entryTextToLb(kg, "kg"), "kg"), String(Number(kg)), kg);
+  }
+  for (let quarters = 0; quarters <= 1200; quarters++) {
+    const kg = String(quarters / 4);
+    assert.equal(lbToEntryText(entryTextToLb(kg, "kg"), "kg"), kg, kg);
   }
 });
 

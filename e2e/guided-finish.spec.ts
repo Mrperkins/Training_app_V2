@@ -196,3 +196,56 @@ test("A guided finish of a creator's train-with session (opened from the logger)
   const active = await json<Active>(page.request, "/api/active-program");
   expect([active.currentWeek, active.currentDay]).toEqual([1, 1]);
 });
+
+// Session A 2026-12-12 (cold review of the one-row-per-set change): moving to
+// the next exercise reset the guided set counter to 0, so the first guided set
+// of an exercise she had already started in the logger was stored as set 1.
+// The server now keeps one row per set number, so that replaced her logged
+// set 1. The stored number now follows the sets the workout already has.
+test("A guided set on an exercise she already started in the logger is a new set, not a replacement", async ({ page }) => {
+  const { day1 } = await athleteWithProgram(page);
+  await page.goto("/workout");
+  await expect(page.getByRole("button", { name: /log set 1\//i })).toBeVisible({ timeout: 30_000 });
+  const log = await json<{ id: number }>(page.request, "/api/workout-logs/in-progress");
+  const pes = (await json<PE[]>(page.request, `/api/program-workouts/${day1.id}/exercises`)).sort((a, b) => a.orderIndex - b.orderIndex);
+  expect(pes.length).toBeGreaterThan(1);
+  const [a, b] = pes;
+  const post = (pe: PE, n: number, weight: number, reps: number) => page.request.post("/api/set-logs", {
+    data: { workoutLogId: log.id, programExerciseId: pe.id, exerciseId: pe.exerciseId, setNumber: n, weight, reps, rpe: 7, completed: true },
+  });
+  // Exercise A: all but its last set. Exercise B: set 1 only (100 × 10).
+  for (let n = 1; n < a.sets; n++) expect((await post(a, n, 50, 8)).ok()).toBe(true);
+  expect((await post(b, 1, 100, 10)).ok()).toBe(true);
+
+  await fakeCameraAndPose(page);
+  await page.goto(`/video-coach?guided=1&workoutLogId=${log.id}&programWorkoutId=${day1.id}`);
+  await page.getByTestId("button-start-camera").click();
+  const start = page.getByTestId("button-start-tracking");
+  const intro = page.getByTestId("button-voice-intro-continue");
+  await expect(start).toBeEnabled({ timeout: 30_000 });
+  if (await intro.isVisible()) await intro.click();
+  await expect(intro).toBeHidden();
+  // A's last set, then the page moves on to B.
+  await start.click();
+  await page.getByTestId("button-finish-set").click();
+  await expect.poll(async () => (await json<Array<{ programExerciseId: number }>>(page.request, `/api/workout-logs/${log.id}/sets`))
+    .filter(s => s.programExerciseId === a.id).length, { timeout: 15_000 }).toBe(a.sets);
+  // B's first guided set: once the page has moved on to B (it counts her
+  // logged set: "Set 2"), past the rest between exercises.
+  await expect(page.getByText(/^Set 2 of \d+ · target/)).toBeVisible({ timeout: 15_000 });
+  // The page ignores Finish until its 1.5 s hand-over to the next exercise
+  // has run (the refreshed set list can show B a moment earlier).
+  await page.waitForTimeout(2_000);
+  const skipRest = page.getByTestId("button-skip-rest");
+  if (await skipRest.isVisible()) await skipRest.click();
+  await expect(skipRest).toBeHidden();
+  await expect(start).toBeEnabled({ timeout: 15_000 });
+  await start.click();
+  const posted = page.waitForResponse(r => r.url().endsWith("/api/set-logs") && r.request().method() === "POST", { timeout: 15_000 });
+  await page.getByTestId("button-finish-set").click();
+  expect((await posted).status()).toBe(200);
+
+  await expect.poll(async () => (await json<Array<{ programExerciseId: number; setNumber: number; weight: number; reps: number }>>(page.request, `/api/workout-logs/${log.id}/sets`))
+    .filter(s => s.programExerciseId === b.id).map(s => [s.setNumber, s.weight, s.reps]).sort((x, y) => x[0] - y[0]), { timeout: 15_000 })
+    .toEqual([[1, 100, 10], [2, 100, 0]]);
+});

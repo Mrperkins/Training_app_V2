@@ -57,6 +57,38 @@ test("Redo keeps her numbers, and logging the set again corrects it instead of s
   await expect(page.locator('[data-testid^="row-completed-set-"]').first()).toContainText("100 lb x 10");
 });
 
+// Cold review: a set queued by a Wi-Fi drop waits for the next drain (reload
+// or Finish). If she then corrects it (Redo → Log) and that request goes
+// straight through, the older queued copy arrives later and replaces her
+// correction. Her correction now queues behind it and is sent in order.
+test("Correcting a set that is still queued from a Wi-Fi drop keeps the correction", async ({ page }) => {
+  await athleteWithProgram(page);
+  const log = await openLogger(page);
+  let dropped = 0;
+  await page.route("**/api/set-logs", route => {
+    if (route.request().method() !== "POST" || dropped > 0) return route.continue();
+    dropped++;
+    return route.abort("connectionreset");
+  });
+  await page.locator('[data-testid^="input-weight-"]').first().fill("100");
+  await page.locator('[data-testid^="input-reps-"]').first().fill("8");
+  await page.getByRole("button", { name: /log set 1\//i }).click();
+  await expect.poll(() => dropped).toBe(1);
+  await expect(page.getByTestId("banner-syncing")).toBeVisible({ timeout: 10_000 });
+  await page.unroute("**/api/set-logs");
+
+  await page.locator('[data-testid^="button-redo-set-"]').first().click();
+  await page.locator('[data-testid^="input-reps-"]').first().fill("10");
+  await page.getByRole("button", { name: /log set 1\//i }).click();
+  await expect(page.locator('[data-testid^="row-completed-set-"]').first()).toContainText("100 lb x 10");
+
+  // Finish sends anything still queued; the stored set is her correction.
+  await page.getByTestId("button-end-early").click();
+  await page.getByRole("button", { name: /end now/i }).click();
+  await expect(page.getByTestId("screen-comprehensive-summary")).toBeVisible({ timeout: 30_000 });
+  expect((await storedSets(page, log.id)).map(s => [s.setNumber, s.weight, s.reps])).toEqual([[1, 100, 10]]);
+});
+
 test("Set N of an exercise is one stored set: a replay with new numbers and two requests at once never add a second row", async ({ page }) => {
   await athleteWithProgram(page);
   const log = await openLogger(page);
@@ -97,7 +129,7 @@ test("An athlete who chose kilograms types kilograms, and her 60 kg is saved and
   await weight.fill("60");
   await page.locator('[data-testid^="input-reps-"]').first().fill("5");
   await page.getByRole("button", { name: /log set 1\//i }).click();
-  await expect(page.locator('[data-testid^="row-completed-set-"]').first()).toContainText("60.0 kg x 5");
+  await expect(page.locator('[data-testid^="row-completed-set-"]').first()).toContainText("60 kg x 5");
 
   const [stored] = await storedSets(page, log.id);
   expect(stored.weight).toBeCloseTo(60 * 2.20462262185, 2); // pounds, exactly 60 kg
@@ -105,7 +137,10 @@ test("An athlete who chose kilograms types kilograms, and her 60 kg is saved and
   // Same weight on set 2 copies 60 kg, in kg.
   await page.locator('[data-testid^="button-same-weight-"]').first().click();
   await expect(page.locator('[data-testid^="input-weight-"]').first()).toHaveValue("60");
-  // Half-typed decimals are hers until she's done.
+  // Typed key by key, two-decimal kilograms are hers (a first draft cut 61.25 to 61.2).
+  await page.locator('[data-testid^="input-weight-"]').first().fill("");
+  await page.locator('[data-testid^="input-weight-"]').first().pressSequentially("61.25", { delay: 30 });
+  await expect(page.locator('[data-testid^="input-weight-"]').first()).toHaveValue("61.25");
   await page.locator('[data-testid^="input-weight-"]').first().fill("62.5");
   await expect(page.locator('[data-testid^="input-weight-"]').first()).toHaveValue("62.5");
   await evidence(page, "kg-entry");
