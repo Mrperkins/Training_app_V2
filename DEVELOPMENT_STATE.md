@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-11 (Session B)_
+_Last updated: 2026-12-12 (Session A)_
 
 ## Repository
-- `main`: `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-12 Session A:** `feat/logger-ergonomics-2026-12-12` (Redo stored a set twice; kg athletes typed into a pound field; 44 px logger targets; affiliate sign-up race). See below and `docs/engineering-log/2026-12-12.md`.
 - **2026-12-11 Session B:** #50 merged (`main` `6529314`: simultaneous sign-ups with one email → 409, not 500; test emails never repeat) and `fix/guided-finish-2026-12-11` (a guided video-coach session finishes the workout and moves the program in one request). No Session A work since 2026-12-07 (A's 12-08 lock never released). See below and `docs/engineering-log/2026-12-11.md`.
 - **2026-12-07 Session B:** `fix/rest-clock-back-2026-12-07` (a clock set back mid-rest froze the timer at full length). See below and `docs/engineering-log/2026-12-07.md` → Evaluation.
 - **2026-12-07 Session A:** `feat/rest-timer-2026-12-07` (rest timer never counted down; now a persisted deadline; warm-up folds after the first working set). See below and `docs/engineering-log/2026-12-07.md`.
@@ -16,6 +17,22 @@ _Last updated: 2026-12-11 (Session B)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-12 Session A — logger ergonomics (P2)
+- **Baseline `main` `3dfada4` (my run): E2E 66/66.**
+- **Fixed (P2 integrity): Redo stored a set twice.**
+  - On `main`, Redo → Log stored set 1 as both 100 × 8 and 100 × 10.
+  - Now `POST /api/set-logs` keeps one row per (workout, program exercise, set number): `storage.saveSetLog` updates the existing row, serialised on the workout row. Redo keeps her numbers.
+  - Review follow-ups:
+    - a correction made while an older copy is still queued is queued behind it, so it isn't overwritten;
+    - the guided video coach stores the next free set number, not its counter, which reset to 0 per exercise and now starts from the sets already logged.
+- **Fixed (P2 truthful UI/data): kg athletes typed into "Weight (lb)".**
+  - On `main` her 60 kg was saved as 60 lb and shown as 27.2 kg.
+  - Now the field is in her unit (logger and focus mode; `shared/weight-entry.ts`). Storage stays in lb. The voice coach says her unit.
+- **Fixed (P2): Same weight / Same reps / Redo are 44 px targets.** They were 28–32 px.
+- **Fixed (B's P3): `/api/affiliate/signup` simultaneous duplicate.** It gave `[200, 500]`; now `[200, 400]` with the generic message. CI's E2E server sets `AFFILIATE_PROGRAM_ENABLED=true`.
+- Codex on #52 (P2, fixed): offline 8 → Redo 10 → Redo 8 replayed to 10 (the drain compared with a superseded copy); each sent version now replaces the drain's copy of that set.
+- Evidence: `e2e/logger-ergonomics.spec.ts` (7) and a new test in `e2e/guided-finish.spec.ts`; `test/weight-entry.test.ts` (6). Screens: `docs/evidence/2026-12-12-logger-ergonomics/`. Gates: tsc 0 · 281/281 · build 0 · migrate 18/18 (151 tables) · drift clean · **E2E 74/74** (`docs/engineering-log/2026-12-12.md`, PR #52).
 
 ## 2026-12-11 Session B — no A work to evaluate; `main` re-verified; two fixes
 - **Session lock:** A's 2026-12-08 lock was never released and nothing has landed since 2026-12-07. B took the stale lock.
@@ -165,7 +182,10 @@ _Last updated: 2026-12-11 (Session B)_
 - **P3** (B, 2026-12-11) Guided mode with nobody in frame (0 tracked reps): "Finish Set" stores a completed 0-rep set.
 - **P3** (B, 2026-12-11) The guided page goes to the summary even when the finish request fails (a toast says so; the workout stays open).
 - **P3** (B, 2026-12-11) Google sign-in with an email that already has a password account hits `users_email_unique` (`upsertUser` keyed on the Google id), so that sign-in fails. Account linking is a product and security decision.
-- **P3** (B, 2026-12-11) `/api/affiliate/signup` has the same simultaneous-duplicate race (500 instead of its generic 400).
+- ~~**P3** (B, 2026-12-11) `/api/affiliate/signup` simultaneous-duplicate race~~: fixed 2026-12-12 Session A.
+- **P3** (A, 2026-12-12) Duplicate set rows from before 2026-12-12 stay (a re-log updates only the oldest); a dedupe would be destructive (founder approval).
+- **P3** (A, 2026-12-12) Progression rounds in pound plate steps, so a kg athlete's suggestion can be an odd kg value (135 lb = 61.2 kg).
+- **P3** (A, 2026-12-12) Guided page ignores Finish for 1.5 s after moving to the next exercise (test-only so far).
 - **P3** Rest that ends while the phone is locked can't alert her (needs notification permission or push; product decision). Video-coach has its own separate rest countdown, not reviewed (A, 2026-12-07).
 - **P3** Offline queue: a set refused for a postpartum core lock (409) is reported as "workout already finished or discarded"; startup drain has no timeout (resume read waits on a hanging connection) (B, 2026-12-06).
 - **P3** About 75 hand-written `queryFn` fetches have no enforced `r.ok` check (B, 2026-12-05).
@@ -196,4 +216,4 @@ CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**P2 continued (Active Workout):** logger ergonomics (the guided video-coach finish is done; `e2e/guided-finish.spec.ts` has a reusable camera/pose seam); then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.
+**P2 continued (Active Workout):** after `feat/logger-ergonomics-2026-12-12` lands: guided 0-rep set (ask or save uncompleted), kg plate steps in progression, then close P2 with a before/after screenshot pass of Today + logger; then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.

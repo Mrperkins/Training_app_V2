@@ -462,6 +462,8 @@ export default function VideoCoach() {
   // so the first guided set carries forward the user's most recent load and
   // we never persist a misleading weight: 0.
   const lastWeightByPeRef = useRef<Map<number, number>>(new Map());
+  // Highest set number this page has stored per program-exercise.
+  const postedSetNumberByPeRef = useRef<Map<number, number>>(new Map());
   useEffect(() => {
     if (!existingSetLogs) return;
     const m = lastWeightByPeRef.current;
@@ -1162,6 +1164,12 @@ export default function VideoCoach() {
       // there is no prior set anywhere for this program-exercise.
       const peId = currentGuidedStep.programExercise.id;
       const carriedWeight = lastWeightByPeRef.current.get(peId) ?? 0;
+      // The stored set number follows the sets this workout already has for
+      // the exercise (logged here or in the logger), not the on-screen
+      // counter: the server keeps one row per set number, so reusing one
+      // would replace a set she logged earlier.
+      const storedMax = Math.max(0, ...(existingSetLogs ?? []).filter(s => s.programExerciseId === peId).map(s => s.setNumber ?? 0));
+      const nextSetNumber = Math.max(storedMax, postedSetNumberByPeRef.current.get(peId) ?? 0) + 1;
       // Await persistence before advancing/finalizing — matches the awaited
       // saveSetMutation pattern in workout.tsx so we never advance past a
       // failed write or finalize a workout missing its last set.
@@ -1170,7 +1178,7 @@ export default function VideoCoach() {
           workoutLogId: guidedWorkoutLogId,
           programExerciseId: peId,
           exerciseId: currentGuidedStep.exercise.id,
-          setNumber: guidedSetsDoneThisStep + 1,
+          setNumber: nextSetNumber,
           weight: carriedWeight,
           reps,
           rpe: currentGuidedStep.programExercise.rpe ?? 7,
@@ -1183,6 +1191,7 @@ export default function VideoCoach() {
         return;
       }
 
+      postedSetNumberByPeRef.current.set(peId, nextSetNumber);
       // Track for the end-of-workout summary so we can show duration + volume + reps.
       const peLog = completedSetsByPeRef.current.get(peId) ?? [];
       peLog.push({ reps, weight: carriedWeight });
@@ -1256,7 +1265,8 @@ export default function VideoCoach() {
           setTimeout(() => {
             const nextIdx = guidedIndex + 1;
             setGuidedIndex(nextIdx);
-            setGuidedSetsDoneThisStep(0);
+            // Sets she already logged for the next exercise still count.
+            setGuidedSetsDoneThisStep(guidedSteps?.[nextIdx]?.completedSets ?? 0);
             setRepCount(0);
             repCountRef.current = 0;
             finishCalledRef.current = false;

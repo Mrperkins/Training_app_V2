@@ -5371,7 +5371,8 @@ export async function registerRoutes(
     } catch (capErr) {
       console.warn("[set-logs/load-cap] lookup failed:", (capErr as Error).message);
     }
-    const created = await storage.createSetLog({ ...parsed.data, loadCapPct });
+    // Set N of this exercise is one row: logging it again corrects it.
+    const { set: created } = await storage.saveSetLog({ ...parsed.data, loadCapPct });
     // If this set was logged against a programExercise that has an active
     // approved progression override, mark the override applied — this is the
     // moment the new target actually takes effect in the client's program.
@@ -22350,12 +22351,24 @@ async function registerWearableAndBillingRoutes(
       const passwordHash = await bcrypt.hash(password, 12);
       const [firstName, ...rest] = name.split(/\s+/);
       const lastName = rest.join(" ") || null;
-      const newUser = await authStorage.upsertUser({
-        email,
-        firstName: firstName || null,
-        lastName,
-        passwordHash,
-      });
+      let newUser: Awaited<ReturnType<typeof authStorage.upsertUser>>;
+      try {
+        newUser = await authStorage.upsertUser({
+          email,
+          firstName: firstName || null,
+          lastName,
+          passwordHash,
+        });
+      } catch (e) {
+        // Two sign-ups with one email at the same moment both pass the check
+        // above; the unique index refuses the second. It gets the same answer
+        // as any existing email, not a 500.
+        const { isEmailTaken } = await import("./replit_integrations/auth/routes");
+        if (isEmailTaken(e)) {
+          return res.status(400).json({ error: "We couldn't create that account. Try a different email or sign in." });
+        }
+        throw e;
+      }
       // Tag the profile as an affiliate-only account. This drives the
       // post-login redirect (→ /affiliate) and the trimmed app-shell nav
       // so they aren't shown fitness-only sections they'll never use.
