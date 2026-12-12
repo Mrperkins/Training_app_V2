@@ -5459,8 +5459,8 @@ function ComprehensiveWorkoutSummary(props: {
                   <div style={{ flex: 1, height: 6, background: C.seam }}>
                     <div style={{ height: "100%", width: `${percent}%`, background: C.sapphire, minWidth: 2 }} />
                   </div>
-                  <p style={{ color: C.t4, fontSize: 10, width: 70, textAlign: "right", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
-                    {volumeLbs.toLocaleString()} <span style={{ color: C.t5 }}>({percent}%)</span>
+                  <p style={{ color: C.t4, fontSize: 10, width: 96, textAlign: "right", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+                    {Math.round(weightUnit === "kg" ? volumeLbs / 2.20462262185 : volumeLbs).toLocaleString()} {weightUnit} <span style={{ color: C.t5 }}>({percent}%)</span>
                   </p>
                 </div>
               ))}

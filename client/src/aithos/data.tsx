@@ -11,6 +11,8 @@ import { createContext, useContext, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PATHWAYS } from "@shared/pathways";
 import { resolveNutritionTarget } from "@shared/nutrition-target";
+import { lbToEntryText, LB_PER_KG } from "@shared/weight-entry";
+import { useUnits } from "@/hooks/use-units";
 
 // Keyed by what each photo actually shows (the file names are historical):
 // a lift is only illustrated by a photo of that movement pattern, otherwise
@@ -96,7 +98,10 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   const kicker = today.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   const kickerShort = today.toLocaleDateString("en-US", { weekday: "long" }) + " · " +
     today.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const weightUnit = "lb"; // the app stores and logs loads in lb throughout
+  // Loads and body weight are stored in pounds; every number shown here is in
+  // the athlete's own unit (a kg athlete's 62.5 kg squat is not "138 lb").
+  const { weightUnit } = useUnits();
+  const inUnit = (lb: number) => (weightUnit === "kg" ? lb / LB_PER_KG : lb);
 
   // ── Recovery metrics ──────────────────────────────────────────────
   const ctx = recovery?.context ?? {};
@@ -156,7 +161,8 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   }
   const sessionsThisWeek = (dashboard?.recentWorkouts ?? []).filter((w: any) => w?.completedAt && new Date(w.completedAt) >= monday).length;
   const totalWorkouts = adherence?.totalWorkouts ?? dashboard?.totalWorkouts ?? 0;
-  const recentWorkouts: any[] = dashboard?.recentWorkouts ?? [];
+  const recentWorkouts: any[] = (dashboard?.recentWorkouts ?? []).map((w: any) =>
+    (w?.volume ? { ...w, volume: inUnit(w.volume) } : w));
   const hasTrainingHistory = totalWorkouts > 0;
 
   // ── Nutrition ─────────────────────────────────────────────────────
@@ -265,7 +271,7 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   const curves: any = analytics?.strengthCurves ?? {};
   const curveList: any[] = Object.values(curves);
   const topCurve = curveList.slice().sort((a, b) => (b.bestE1rm ?? 0) - (a.bestE1rm ?? 0))[0];
-  const topPoints: number[] = (topCurve?.dataPoints ?? []).map((p: any) => Math.round(p.e1rm));
+  const topPoints: number[] = (topCurve?.dataPoints ?? []).map((p: any) => Math.round(inUnit(p.e1rm)));
   const hasStrength = topPoints.length >= 3;
   const strengthTrajectory: number[] = hasStrength ? topPoints : [];
   const strengthIndex = hasStrength ? topPoints[topPoints.length - 1] : null;
@@ -276,7 +282,7 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
 
   const pickLift = (needle: RegExp): number[] => {
     const c = curveList.find(c => needle.test((c.exerciseName ?? "").toLowerCase()));
-    return c?.dataPoints?.map((p: any) => Math.round(p.e1rm)) ?? [];
+    return c?.dataPoints?.map((p: any) => Math.round(inUnit(p.e1rm))) ?? [];
   };
   const liftSeries = {
     squat: pickLift(/^(back |barbell )?squat/), bench: pickLift(/^(barbell )?bench press/),
@@ -303,8 +309,8 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
   const bc: any[] = Array.isArray(bodyComposition) ? [...bodyComposition] : [];
   bc.sort((a, b) => String(a.recordedAt ?? a.recordedDate ?? a.date).localeCompare(String(b.recordedAt ?? b.recordedDate ?? b.date)));
   const col = (...keys: string[]) => bc.map(e => keys.map(k => e[k]).find(v => v != null)).filter((v: any) => v != null);
-  const bcWeight = col("weightLb", "weightKg", "weight");
-  const bcLean = col("leanMassLb", "leanMassKg", "leanMass");
+  const bcWeight = col("weightLb", "weight").map(inUnit);
+  const bcLean = col("leanMassLb", "leanMass").map(inUnit);
   const bcFat = col("bodyFatPercent", "bodyFat");
   const hasBodyComp = bc.length >= 2 && (bcLean.length >= 2 || bcFat.length >= 2 || bcWeight.length >= 2);
   const bodyComp = hasBodyComp ? { weight: bcWeight, leanMass: bcLean, bodyFat: bcFat } : null;
@@ -316,8 +322,9 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
       const name = r.exercise?.name ?? "Lift";
       return {
         name,
-        value: best?.weight != null ? `${Math.round(best.weight)}`
-          : best?.e1rm != null ? `${Math.round(best.e1rm)}` : "—",
+        // A kg athlete's PR reads as she lifted it (62.5), anything else rounded.
+        value: best?.weight != null ? (weightUnit === "kg" ? lbToEntryText(best.weight, "kg") : `${Math.round(best.weight)}`)
+          : best?.e1rm != null ? `${Math.round(inUnit(best.e1rm))}` : "—",
         unit: weightUnit,
         date: best?.date ?? "",
         delta: "",
