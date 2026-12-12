@@ -1185,6 +1185,9 @@ export default function Workout() {
   // Offline sync state
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  // Read by the set save without a device-storage round trip on every set.
+  const pendingSyncCountRef = useRef(0);
+  pendingSyncCountRef.current = pendingSyncCount;
   const { user: authUser } = useAuth();
   const ownerId = authUser?.id ?? null;
   const [startupDrainDone, setStartupDrainDone] = useState(false);
@@ -1971,7 +1974,7 @@ export default function Workout() {
         // this one goes after them, in order. Sent straight away it would
         // arrive first, and the older queued copy of the same set (before her
         // Redo) would then replace her correction.
-        if (ownerId && await getPendingCount(ownerId).catch(() => 0) > 0) {
+        if (ownerId && pendingSyncCountRef.current > 0) {
           await enqueueSetLog(data, ownerId);
           // A drain already running read the queue before this set joined it,
           // so a second pass sends it.

@@ -131,6 +131,8 @@ test("An athlete who chose kilograms types kilograms, and her 60 kg is saved and
   await page.getByRole("button", { name: /log set 1\//i }).click();
   await expect(page.locator('[data-testid^="row-completed-set-"]').first()).toContainText("60 kg x 5");
 
+  // The set is saved in the background after the row ticks: wait for it.
+  await expect.poll(async () => (await storedSets(page, log.id)).length).toBe(1);
   const [stored] = await storedSets(page, log.id);
   expect(stored.weight).toBeCloseTo(60 * 2.20462262185, 2); // pounds, exactly 60 kg
 
