@@ -1732,7 +1732,6 @@ export default function VideoCoach() {
                   pattern="[0-9]*"
                   className="h-11 w-20 rounded-md border bg-background px-3 text-base font-bold tabular-nums"
                   value={zeroRepPrompt.reps}
-                  placeholder={`${currentGuidedStep.targetReps}`}
                   aria-label={`Reps for set ${guidedSetsDoneThisStep + 1}`}
                   disabled={zeroRepPrompt.saving}
                   onChange={e => { const reps = e.target.value.replace(/[^0-9]/g, "").slice(0, 3); setZeroRepPrompt(p => (p ? { ...p, reps } : p)); }}

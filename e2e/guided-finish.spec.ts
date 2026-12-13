@@ -298,7 +298,8 @@ test("Guided: Finish with 0 counted reps asks for her reps and never stores a 0-
   await expect(prompt).toContainText("didn't count any reps");
   // Blank (a one-tap default would invent reps), focus on the question, Save off.
   await expect(page.getByTestId("input-zero-rep-reps")).toHaveValue("");
-  await expect(page.getByTestId("input-zero-rep-reps")).toHaveAttribute("placeholder", String(targetReps(first)));
+  // No grey target in the field either: it read as a filled-in value.
+  await expect(page.getByTestId("input-zero-rep-reps")).not.toHaveAttribute("placeholder");
   await expect(page.locator("#zero-rep-title")).toBeFocused();
   await expect(page.getByTestId("button-zero-rep-save")).toBeDisabled();
   await evidence(page, "guided-zero-rep-prompt");

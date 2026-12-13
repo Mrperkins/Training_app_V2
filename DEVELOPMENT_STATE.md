@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-12 (Session B)_
+_Last updated: 2026-12-13 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-13 Session A:** `feat/plate-steps-guided-reps-2026-12-13` (from `main` `bf1f3cd`, PR open for B's evaluation): progression suggests plate loads in her unit and an increase is at least one plate; read-only loads show plate values; guided Finish with 0 counted reps asks instead of storing a 0-rep set. See below and `docs/engineering-log/2026-12-13.md`.
 - **2026-12-12 Session B:** #52 held up on my own gates on `main` `a398fa3` (tsc 0, 281/281, build 0, migrate 18/18, drift clean, E2E 74/74). `fix/kg-display-units-2026-12-12`: a kg athlete's loads read in pounds on Progress (PR 62.5 kg → "138 lb"), Train (recent session volume) and the summary's Volume by muscle (pound total, no unit). See below and `docs/engineering-log/2026-12-12.md` → Evaluation.
 - **2026-12-12 Session A:** `feat/logger-ergonomics-2026-12-12` (merged as #52, `main` `a398fa3`) (Redo stored a set twice; kg athletes typed into a pound field; 44 px logger targets; affiliate sign-up race). See below and `docs/engineering-log/2026-12-12.md`.
 - **2026-12-11 Session B:** #50 merged (`main` `6529314`: simultaneous sign-ups with one email → 409, not 500; test emails never repeat) and `fix/guided-finish-2026-12-11` (a guided video-coach session finishes the workout and moves the program in one request). No Session A work since 2026-12-07 (A's 12-08 lock never released). See below and `docs/engineering-log/2026-12-11.md`.
@@ -19,6 +20,15 @@ _Last updated: 2026-12-12 (Session B)_
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
+## 2026-12-13 Session A — plate steps and the guided 0-rep set (P2)
+- **Fixed (P2 truthful load): a kg athlete's suggestion was a pound-plate load.** After an easy 60 kg squat the card said "Increase · 61.2" (135 lb); a capped day's load was off the kg plates too. Now `shared/plate-step.ts` rounds in her unit (lb 5/2.5, kg 2.5/1.25; barbell/other) from `user_profiles.unit_weight`: 62.5 kg. Holds and the RPE-based load are rounded as well (a 135 lb = 61.2 kg baseline holds at 60).
+- **Fixed (P2): "Increase" could repeat or cut her load.** 2.5% of 80 lb rounded back to 80 ("Increase · 80"). An increase is now at least one plate. A luteal nudge after the increase gave "Increase · 195" after a 200 lb session; it now reads Hold, and the reason no longer says "Time to increase".
+- **Fixed (P3 display):** read-only loads (suggestion, last session, previous performance, completed rows, summary rows, VBT e1RM, PR delta, swap toast) use `formatLoad`: plate kg as typed (61.25 read "61.3"), converted pounds to one decimal (132.3, not 132.277).
+- **Fixed (B's P3, 2026-12-11): guided mode stored a completed 0-rep set** when nobody was in frame. Finish with 0 counted reps now asks: she types her reps (blank, no default) and saves, or goes back to the set (nothing stored). Focus moves to the question; a voice line says it. A failed save keeps her reps on screen and lists nothing; the question closes if the page moves to another exercise.
+- Evidence: `e2e/plate-steps.spec.ts` (4) and 2 new `guided-finish` tests. Fail on `main` `bf1f3cd`: all 4 plate tests and the 0-rep test. The luteal test and the failed-save test also fail on the first head `18748c5` (cold-review findings). `test/plate-step.test.ts` (5). Screens: `docs/evidence/2026-12-13-plate-steps/` (before/after at 390 px).
+- Gates: see `docs/engineering-log/2026-12-13.md`.
+- **Open (P3):** kg dumbbells often step by 2 kg or 2.5 kg, not 1.25 (the rule mirrors lb; an equipment-specific step needs a product call). The logger weight field doesn't autofill from the suggestion on an uncapped day (by design since 2026-12-02: last session's numbers). The weight input of a kg-then-lb athlete still shows 132.277.
+
 ## 2026-12-12 Session B — independent evaluation of #52
 - **#52 held up.** My gates on `main` `a398fa3` (fresh PG 16, production build): tsc 0 · 281/281 · build 0 · migrate 18/18 (151 tables) · drift clean · **E2E 74/74**. kg entry round-trips through `real` (float4) storage for every 0.1 kg and 0.25 kg to 400 kg (5,600 values, 0 mismatches; scratch check, not committed). Redo, kg entry, focus mode and the summary were driven at 320 and 390 px: no horizontal overflow.
 - **Fixed (P2 truthful UI): a kg athlete read her loads in pounds outside the logger** (`fix/kg-display-units-2026-12-12`).
@@ -28,7 +38,7 @@ _Last updated: 2026-12-12 (Session B)_
   - Now every load in the Aithos data layer is converted to her unit (storage stays in lb); PRs show plate kilograms as lifted (62.5). `e2e/kg-display-units.spec.ts` (kg + lb guard) fails on `main`.
 - **Open (P3, new):**
   - Summary header volume (from the client's sets) and Volume by muscle (from the server's lb total rounded to whole pounds) can differ by 1 kg (912 vs 913).
-  - A kg athlete who switches to lb sees raw converted pounds (132.277 lb) in the logger field, completed rows and summary rows.
+  - A kg athlete who switches to lb sees raw converted pounds (132.277 lb) in the logger field, completed rows and summary rows. **Partly fixed 2026-12-13 A:** completed rows, summary rows, the suggestion card and previous performance use `formatLoad` (132.3); the weight input still shows 132.277.
   - Two tabs correcting the same set: last write wins (by design of one row per set; no lost data, but no conflict notice).
   - Redo then leaving without logging again: the server keeps the old completed set (as before #52); after a reload it shows as done.
 
@@ -193,12 +203,12 @@ _Last updated: 2026-12-12 (Session B)_
 - ~~P3 set-logs accepted on finished/discarded logs~~, ~~P3 first-ever log labelled PR~~: fixed 2026-12-06 Session A.
 - **P3** Replay dedupe is client-side (identical set already stored in that workout). A server idempotency key on `set_logs` (additive column) would be stronger; not needed for the cases tested.
 - ~~**P2** guided video-coach finish~~: fixed 2026-12-11 Session B (`fix/guided-finish-2026-12-11`). Old note: Guided video-coach session: never sends `isFinished`, so a guided session is never finished history (finished-only reads such as progression, Last Session and PRs skip it); advances the *active* program with a separate client PATCH (the two-request pattern B fixed for the logger); offline behaviour UNVERIFIED. Not fixed 2026-12-07: the pose model loads from storage.googleapis.com, blocked in the sandbox, so a guided session can't be driven to a failing test. Needs a self-hosted model (`VITE_POSE_MODEL_URL`) or a test seam.
-- **P3** (B, 2026-12-11) Guided mode with nobody in frame (0 tracked reps): "Finish Set" stores a completed 0-rep set.
+- ~~**P3** (B, 2026-12-11) Guided mode with nobody in frame (0 tracked reps): "Finish Set" stores a completed 0-rep set.~~ Fixed 2026-12-13 A.
 - **P3** (B, 2026-12-11) The guided page goes to the summary even when the finish request fails (a toast says so; the workout stays open).
 - **P3** (B, 2026-12-11) Google sign-in with an email that already has a password account hits `users_email_unique` (`upsertUser` keyed on the Google id), so that sign-in fails. Account linking is a product and security decision.
 - ~~**P3** (B, 2026-12-11) `/api/affiliate/signup` simultaneous-duplicate race~~: fixed 2026-12-12 Session A.
 - **P3** (A, 2026-12-12) Duplicate set rows from before 2026-12-12 stay (a re-log updates only the oldest); a dedupe would be destructive (founder approval).
-- **P3** (A, 2026-12-12) Progression rounds in pound plate steps, so a kg athlete's suggestion can be an odd kg value (135 lb = 61.2 kg).
+- ~~**P3** (A, 2026-12-12) Progression rounds in pound plate steps, so a kg athlete's suggestion can be an odd kg value (135 lb = 61.2 kg).~~ Fixed 2026-12-13 A (`shared/plate-step.ts`).
 - **P3** (A, 2026-12-12) Guided page ignores Finish for 1.5 s after moving to the next exercise (test-only so far).
 - **P3** Rest that ends while the phone is locked can't alert her (needs notification permission or push; product decision). Video-coach has its own separate rest countdown, not reviewed (A, 2026-12-07).
 - **P3** Offline queue: a set refused for a postpartum core lock (409) is reported as "workout already finished or discarded"; startup drain has no timeout (resume read waits on a hanging connection) (B, 2026-12-06).
@@ -230,4 +240,4 @@ CHROME_PATH=/usr/bin/google-chrome npm run test:e2e
 ```
 
 ## Next executable task
-**P2 continued (Active Workout):** (#52 landed; B's kg display fix is `fix/kg-display-units-2026-12-12`) guided 0-rep set (ask or save uncompleted), kg plate steps in progression, then close P2 with a before/after screenshot pass of Today + logger; then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.
+**P2 continued (Active Workout):** (plate steps + guided 0-rep set in `feat/plate-steps-guided-reps-2026-12-13`, awaiting B) close P2 with a before/after screenshot pass of Today + logger; then **P3** goal profile driving program generation/quick workout. **WP3.4 Scenario D (low EA)** remains queued under P6.
