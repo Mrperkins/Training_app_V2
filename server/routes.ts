@@ -5580,14 +5580,17 @@ export async function registerRoutes(
 
     // Rounded to a plate step in her unit (shared/plate-step.ts): a kilogram
     // athlete gets 62.5 kg, not 135 lb shown as 61.2 kg.
-    const unitProfile = await storage.getUserProfile(userId);
+    // One profile read for the unit and the pathway/cycle/wedding modulators below.
+    const unitProfile = await storage.getUserProfile(userId).catch(() => undefined);
     const plateUnit: PlateUnit = unitProfile?.unitWeight === "kg" ? "kg" : "lb";
     const roundWeight = (w: number) => roundLoadLb(w, exercise.equipment, plateUnit);
 
     const effectiveTargetRpe = targetRpe || 8;
     const effectiveTargetReps = targetReps || last.totalReps / last.sets.length;
 
-    let suggestedWeight = last.bestWeight;
+    // A hold is her last load on the nearest plate (a kg load logged in a
+    // pound field, 135 lb = 61.2 kg, holds at 60 kg).
+    let suggestedWeight = roundWeight(last.bestWeight);
     let suggestedAction: "increase" | "hold" | "deload" | "new" = "hold";
     let progressionReason = "";
 
@@ -5607,7 +5610,7 @@ export async function registerRoutes(
     if (baselineIsCapped) {
       // Only lighter (capped) days on record: their RPE and reps say nothing
       // about the athlete's normal load, so hold rather than progress.
-      suggestedWeight = last.bestWeight;
+      suggestedWeight = roundWeight(last.bestWeight);
       suggestedAction = "hold";
       progressionReason = "Your recent sessions on this lift were lighter days. Holding that weight until you've trained it at full load.";
     } else if (suggestedAction === "hold") {
@@ -5617,11 +5620,11 @@ export async function registerRoutes(
         suggestedAction = "increase";
         progressionReason = `RPE was ${last.avgRpe.toFixed(1)} (under target ${effectiveTargetRpe}) and reps were hit. Time to increase.`;
       } else if (Math.abs(last.avgRpe - effectiveTargetRpe) <= 0.5 && repsHit) {
-        suggestedWeight = last.bestWeight;
+        suggestedWeight = roundWeight(last.bestWeight);
         suggestedAction = "hold";
         progressionReason = `RPE is on target (${last.avgRpe.toFixed(1)}). Hold weight and focus on form.`;
       } else if (last.avgRpe > effectiveTargetRpe + 1 || !repsHit) {
-        suggestedWeight = last.bestWeight;
+        suggestedWeight = roundWeight(last.bestWeight);
         suggestedAction = "hold";
         progressionReason = !repsHit
           ? `Reps were below target. Hold weight until all reps are completed.`
@@ -5674,8 +5677,7 @@ export async function registerRoutes(
       reason: string;
     } | null = null;
     try {
-      const profile = await storage.getUserProfile(userId);
-      const pathway = profile?.pathway ?? null;
+      const pathway = unitProfile?.pathway ?? null;
       if (pathway === "hypertrophy" || pathway === "recomp") {
         const lvpRow = await storage.getLoadVelocityProfile(userId, exerciseId);
         const { vbtFreshE1Rm } = await import("./algorithms");
@@ -5721,7 +5723,7 @@ export async function registerRoutes(
     let cycleFactor = 1;
     let cycleFactorUncapped = 1;
     try {
-      const profileForCycle = await storage.getUserProfile(userId);
+      const profileForCycle = unitProfile;
       const trackingOn = !!profileForCycle?.cycleTrackingOptIn && profileForCycle?.sex !== "male";
       if (trackingOn) {
         const { computeCyclePhase } = await import("@shared/cycle-phase");
@@ -5824,7 +5826,7 @@ export async function registerRoutes(
       blockSummary: string;
     } | null = null;
     try {
-      const profileForWedding = await storage.getUserProfile(userId);
+      const profileForWedding = unitProfile;
       if (profileForWedding?.pathway === "wedding" && profileForWedding.weddingEventDate) {
         const { computeWeddingPrepBlock } = await import("@shared/wedding-prep");
         const wp = computeWeddingPrepBlock({
@@ -5895,9 +5897,16 @@ export async function registerRoutes(
       if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
         suggestedWeight = roundWeight(suggestedWeight * loadFactor);
       }
-      if (rpeBasedSuggestedWeight != null) {
-        rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * loadFactor);
-      }
+    }
+    // The RPE-based load, on a plate, with today's factor applied once.
+    if (rpeBasedSuggestedWeight != null) {
+      rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * loadFactor);
+    }
+    // A lighter-phase nudge can take an increase back to her last load
+    // (205 × 0.97 → 200). Don't call that an increase.
+    if (suggestedAction === "increase" && suggestedWeight <= last.bestWeight + 0.001) {
+      suggestedAction = "hold";
+      progressionReason = progressionReason.replace("Time to increase.", "You're ready to go up; today holds your load.");
     }
     if (anyCapToday) {
       // A one-day "reduce" (readiness or a pain reduce_load) is a lighter

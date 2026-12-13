@@ -3883,7 +3883,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
             {progression.plateauWeeks >= 3 &&
               chip(C.amber, "activity", `Plateau (${progression.plateauWeeks} sessions)`, "badge-plateau-warning")}
             {progression.vbt && progression.vbt.source === "vbt" &&
-              chip(C.sapphire, "activity", `VBT-derived · e1RM ${weightUnit === "kg" ? (progression.vbt.e1RmLb / 2.20462262185).toFixed(1) : progression.vbt.e1RmLb} ${weightUnit}`, "badge-vbt-derived")}
+              chip(C.sapphire, "activity", `VBT-derived · e1RM ${formatLoad(progression.vbt.e1RmLb, weightUnit)} ${weightUnit}`, "badge-vbt-derived")}
             {chip(config.color, config.iconName, config.label, "badge-suggested-action")}
           </div>
         </div>
@@ -5166,7 +5166,7 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
               <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{ex.exerciseName}</p>
               {ex.isSessionPR && (
                 <span data-testid={`badge-pr-${ex.exerciseId}`} style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>
-                  PR{prDelta !== null ? ` +${weightUnit === "kg" ? (prDelta / 2.20462262185).toFixed(1) : prDelta} ${weightUnit}` : ""}
+                  PR{prDelta !== null ? ` +${formatLoad(prDelta, weightUnit)} ${weightUnit}` : ""}
                 </span>
               )}
               {ex.isFirstLog && (

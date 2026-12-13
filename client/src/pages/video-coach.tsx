@@ -356,7 +356,12 @@ export default function VideoCoach() {
   const [analyzingForm, setAnalyzingForm] = useState(false);
   const [showResults, setShowResults] = useState(false);
   // Guided: Finish with 0 counted reps asks her for the reps she did.
-  const [zeroRepPrompt, setZeroRepPrompt] = useState<{ reps: string } | null>(null);
+  const [zeroRepPrompt, setZeroRepPrompt] = useState<{ reps: string; peId: number; saving: boolean } | null>(null);
+  const zeroRepTitleRef = useRef<HTMLParagraphElement>(null);
+  const startButtonRef = useRef<HTMLButtonElement>(null);
+  const zeroRepOpen = !!zeroRepPrompt;
+  // Focus moves to the question when it opens (Finish, which had focus, is gone).
+  useEffect(() => { if (zeroRepOpen) zeroRepTitleRef.current?.focus(); }, [zeroRepOpen]);
 
   // Guided-mode state (set after fetching the program workout's exercises + existing logs).
   const [guidedSteps, setGuidedSteps] = useState<GuidedExerciseStep[] | null>(null);
@@ -512,6 +517,12 @@ export default function VideoCoach() {
   }, [guidedMode, guidedProgramExercises, existingSetLogs, exercises]);
 
   const currentGuidedStep = guidedMode && guidedSteps ? guidedSteps[guidedIndex] : null;
+
+  // The 0-rep question belongs to one exercise: if the page moves on (a
+  // doming regression), it closes instead of saving reps to the next one.
+  useEffect(() => {
+    setZeroRepPrompt(p => (p && p.peId !== currentGuidedStep?.programExercise.id ? null : p));
+  }, [currentGuidedStep?.programExercise.id]);
 
   useEffect(() => {
     if (currentGuidedStep) {
@@ -1124,15 +1135,22 @@ export default function VideoCoach() {
     // Guided mode with no counted reps (nobody in frame, a bad angle): don't
     // store a completed 0-rep set. Ask her what she did; she either enters her
     // reps or goes back to the set (nothing is saved).
-    if (guidedMode && currentGuidedStep && guidedWorkoutLogId && reps <= 0) {
-      setZeroRepPrompt({ reps: String(currentGuidedStep.targetReps) });
+    const guidedSave = !!(guidedMode && currentGuidedStep && guidedWorkoutLogId);
+    if (guidedSave && reps <= 0) {
+      // Blank, not the target: a one-tap default would store reps she may not have done.
+      setZeroRepPrompt({ reps: "", peId: currentGuidedStep!.programExercise.id, saving: false });
+      voiceRef.current.speak("The camera didn't count any reps", "high", "completion");
       finishCalledRef.current = false;
       finishingRef.current = false;
       return;
     }
-    setZeroRepPrompt(null);
-    setCompletedSets(prev => [...prev, { reps }]);
-    setSetCount(prev => prev + 1);
+    if (manualReps != null) setZeroRepPrompt(p => (p ? { ...p, saving: true } : p));
+    // In guided mode the set joins the on-screen list once it is saved (a
+    // failed save used to leave a set on screen that was never stored).
+    if (!guidedSave) {
+      setCompletedSets(prev => [...prev, { reps }]);
+      setSetCount(prev => prev + 1);
+    }
     voiceRef.current.speak("Good job", "high", "completion");
     cuesRef.current.play("complete", { preempt: false }).catch(() => {});
 
@@ -1200,13 +1218,16 @@ export default function VideoCoach() {
       } catch {
         toast({ title: "Couldn't save set", description: "Network error — set was not logged. Please retry.", variant: "destructive" });
         // Reps she entered herself stay on screen to retry.
-        if (manualReps != null) setZeroRepPrompt({ reps: String(manualReps) });
+        if (manualReps != null) setZeroRepPrompt(p => (p ? { ...p, saving: false } : p));
         finishCalledRef.current = false;
         finishingRef.current = false;
         return;
       }
 
       postedSetNumberByPeRef.current.set(peId, nextSetNumber);
+      setZeroRepPrompt(null);
+      setCompletedSets(prev => [...prev, { reps }]);
+      setSetCount(prev => prev + 1);
       // Track for the end-of-workout summary so we can show duration + volume + reps.
       const peLog = completedSetsByPeRef.current.get(peId) ?? [];
       peLog.push({ reps, weight: carriedWeight });
@@ -1687,17 +1708,18 @@ export default function VideoCoach() {
 
         {zeroRepPrompt && currentGuidedStep && (() => {
           const n = Number(zeroRepPrompt.reps);
-          const valid = /^\d{1,3}$/.test(zeroRepPrompt.reps.trim()) && n > 0;
+          const valid = /^\d{1,3}$/.test(zeroRepPrompt.reps.trim()) && n > 0 && !zeroRepPrompt.saving;
           return (
             <div
               role="group"
               aria-labelledby="zero-rep-title"
+              aria-live="assertive"
               className="px-3 py-3 rounded-md border space-y-3"
               style={{ borderColor: "hsl(var(--border))", background: "hsl(var(--muted) / 0.4)" }}
               data-testid="panel-zero-rep-prompt"
             >
               <div>
-                <p id="zero-rep-title" className="text-sm font-bold">The camera didn't count any reps</p>
+                <p id="zero-rep-title" ref={zeroRepTitleRef} tabIndex={-1} className="text-sm font-bold outline-none">The camera didn't count any reps</p>
                 <p className="text-xs text-muted-foreground mt-1">
                   If you did set {guidedSetsDoneThisStep + 1}, enter your reps to save it. Otherwise go back to the set; nothing is saved.
                 </p>
@@ -1710,7 +1732,10 @@ export default function VideoCoach() {
                   pattern="[0-9]*"
                   className="h-11 w-20 rounded-md border bg-background px-3 text-base font-bold tabular-nums"
                   value={zeroRepPrompt.reps}
-                  onChange={e => setZeroRepPrompt({ reps: e.target.value.replace(/[^0-9]/g, "").slice(0, 3) })}
+                  placeholder={`${currentGuidedStep.targetReps}`}
+                  aria-label={`Reps for set ${guidedSetsDoneThisStep + 1}`}
+                  disabled={zeroRepPrompt.saving}
+                  onChange={e => { const reps = e.target.value.replace(/[^0-9]/g, "").slice(0, 3); setZeroRepPrompt(p => (p ? { ...p, reps } : p)); }}
                   data-testid="input-zero-rep-reps"
                 />
               </div>
@@ -1721,12 +1746,13 @@ export default function VideoCoach() {
                   onClick={() => { if (valid) finishSetRef.current?.(n); }}
                   data-testid="button-zero-rep-save"
                 >
-                  {valid ? `Save set · ${n} reps` : "Save set"}
+                  {zeroRepPrompt.saving ? "Saving…" : valid ? `Save set · ${n} reps` : "Save set"}
                 </Button>
                 <Button
                   variant="outline"
                   className="flex-1 h-11 rounded-xl font-bold"
-                  onClick={() => setZeroRepPrompt(null)}
+                  disabled={zeroRepPrompt.saving}
+                  onClick={() => { setZeroRepPrompt(null); setTimeout(() => startButtonRef.current?.focus(), 0); }}
                   data-testid="button-zero-rep-back"
                 >
                   Back to set
@@ -1739,6 +1765,7 @@ export default function VideoCoach() {
         {!zeroRepPrompt && <div className="flex gap-3">
           {!isTracking ? (
             <Button
+              ref={startButtonRef}
               className="flex-1 h-12 rounded-xl font-bold glow-primary"
               onClick={startTracking}
               disabled={!poseReady || restCountdown > 0}
