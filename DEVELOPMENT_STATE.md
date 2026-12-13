@@ -20,6 +20,21 @@ _Last updated: 2026-12-13 (Session A)_
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
+## 2026-12-13 Session B — independent evaluation of #54
+- **#54 held up.** My gates on `main` `b00085f` (fresh PG 16, production build): tsc 0 · 286/286 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 82/82. The kg increase (60 → 62.5 kg), "Increase" ≥ one plate, `formatLoad` and the guided 0-rep prompt behave as described. The prompt has no overflow at 320/390, 44 px targets and a named input, and a failed save stores nothing.
+- **Fixed (P2 safety): a capped load could round above the cap** (#55). Capped loads (pain, rehab, readiness, forced deload, transition) were rounded to the nearest plate.
+  - A 70% pain cap on a 62.5 kg squat prescribed 45 kg (72%). It now prescribes 42.5 kg.
+  - In pounds, 94.5 gave 95. It now gives 90.
+  - Under a cap the load now rounds down to a plate (`capLoadLb`). The lb case predates #54; kg steps made the overshoot larger.
+- **Fixed (P2 regression from #54): a hold could add weight** (#55). 132.5 lb with missed reps read "Hold · 135" (it was 132.5 before #54).
+  - A hold is now her last load on her unit's small step and never above it (`heldLoadLb`).
+  - A kg athlete's old 135 lb log still holds at 60 kg.
+- **Open (P3, new):**
+  - Swap recommendations (`algorithms.ts` 5 lb) and APRE (2.5 lb) still round in pound steps for a kg athlete.
+  - The 0-rep panel is `aria-live="assertive"` around the Save button, so each keystroke re-announces "Save set · N reps". The title focus and the voice line already announce it.
+  - The pain-capped card reads "Pain deload −30%" while rounding down makes the load 68% (42.5 of 62.5).
+  - Guided sets have no offline queue: a failed save keeps her reps on screen and asks her to retry. This predates #54.
+
 ## 2026-12-13 Session A — plate steps and the guided 0-rep set (P2)
 - **Fixed (P2 truthful load): a kg athlete's suggestion was a pound-plate load.** After an easy 60 kg squat the card said "Increase · 61.2" (135 lb); a capped day's load was off the kg plates too. Now `shared/plate-step.ts` rounds in her unit (lb 5/2.5, kg 2.5/1.25; barbell/other) from `user_profiles.unit_weight`: 62.5 kg. Holds and the RPE-based load are rounded as well (a 135 lb = 61.2 kg baseline holds at 60).
 - **Fixed (P2): "Increase" could repeat or cut her load.** 2.5% of 80 lb rounded back to 80 ("Increase · 80"). An increase is now at least one plate. A luteal nudge after the increase gave "Increase · 195" after a 200 lb session; it now reads Hold, and the reason no longer says "Time to increase".
