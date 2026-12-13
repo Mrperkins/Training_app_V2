@@ -47,6 +47,46 @@ export function roundLoadLb(lb: number, equipment: string | null | undefined, un
 }
 
 /**
+ * The heaviest load on `step` (in her unit) that is not above `lb`, in pounds.
+ * A small tolerance absorbs storage precision (a kg load is kept to 3 lb
+ * decimals), so 62.5 kg stored as 137.789 lb floors to 62.5, not 61.25.
+ * Returns 0 when not even one step fits under `lb`.
+ */
+function floorToStepLb(lb: number, step: number, unit: PlateUnit): number {
+  const perUnit = unit === "kg" ? LB_PER_KG : 1;
+  const steps = Math.floor(lb / perUnit / step + 1e-3);
+  const v = steps * step;
+  if (v <= 0) return 0;
+  return unit === "kg" ? round3(v * perUnit) : v;
+}
+
+/**
+ * A capped load (pain, rehab, readiness, forced deload, transition) on her
+ * plates, never above the cap: the cap is a ceiling (`shared/load-cap.ts`).
+ * Nearest-plate rounding could put a pain-capped 43.75 kg at 45 kg, about 72%
+ * of her 62.5 kg instead of 70%. Lighter than one plate step, the nearest
+ * plate is used (there is nothing lighter to load).
+ */
+export function capLoadLb(lb: number, equipment: string | null | undefined, unit: PlateUnit): number {
+  if (!Number.isFinite(lb) || lb <= 0) return 0;
+  const floored = floorToStepLb(lb, plateStep(equipment, unit), unit);
+  return floored > 0 ? floored : roundLoadLb(lb, equipment, unit);
+}
+
+/**
+ * A "hold" of what she last lifted: never heavier than that load. Rounded on
+ * the small step of her unit (2.5 lb, 1.25 kg), so a load she made with
+ * change plates (132.5 lb on a barbell) holds as itself rather than rounding
+ * up to 135 after she missed reps, and a kilogram athlete's old pound log
+ * (135 lb = 61.23 kg) holds at a kg load (60 kg).
+ */
+export function heldLoadLb(lastLb: number, equipment: string | null | undefined, unit: PlateUnit): number {
+  if (!Number.isFinite(lastLb) || lastLb <= 0) return 0;
+  const floored = floorToStepLb(lastLb, plateStep(null, unit), unit);
+  return floored > 0 ? floored : roundLoadLb(lastLb, equipment, unit);
+}
+
+/**
  * An "increase" from `lastLb`: about 2.5%, at least one plate step, on a
  * plate. Rounding 2.5% of a light load to the nearest step can land back on
  * the same weight (80 lb → 82 → 80), which read "Time to increase" next to an

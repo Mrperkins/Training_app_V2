@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { increasedLoadLb, plateStep, roundLoadLb } from "../shared/plate-step";
+import { capLoadLb, heldLoadLb, increasedLoadLb, plateStep, roundLoadLb } from "../shared/plate-step";
 import { formatLoad, lbToEntryText, LB_PER_KG } from "../shared/weight-entry";
 
 const kgOf = (lb: number) => lb / LB_PER_KG;
@@ -78,4 +78,47 @@ test("formatLoad: read-only loads in her unit, plate values as typed", () => {
   assert.equal(formatLoad(101.25, "lb"), "101.25");
   assert.equal(formatLoad(135, "lb"), "135");
   assert.equal(formatLoad(null, "lb"), "0");
+});
+
+// Session B, 2026-12-13: a cap is a ceiling, and a hold never adds weight.
+test("cap: a capped load is on her plates and never above the cap", () => {
+  // 62.5 kg × 0.7 = 43.75 kg. Nearest-plate rounding gave 45 kg (72%).
+  const capped = capLoadLb(62.5 * LB_PER_KG * 0.7, "barbell", "kg");
+  assert.equal(lbToEntryText(capped, "kg"), "42.5");
+  // 135 lb × 0.7 = 94.5 lb. Nearest gave 95.
+  assert.equal(capLoadLb(94.5, "barbell", "lb"), 90);
+  // Exactly on a plate stays put, including a kg load at storage precision.
+  assert.equal(capLoadLb(70, "barbell", "lb"), 70);
+  assert.equal(lbToEntryText(capLoadLb(Number((62.5 * LB_PER_KG).toFixed(3)), "barbell", "kg"), "kg"), "62.5");
+  for (let x = 5; x <= 400; x += 0.37) {
+    for (const unit of ["lb", "kg"] as const) {
+      for (const eq of ["barbell", "dumbbell"]) {
+        const c = capLoadLb(x, eq, unit);
+        const stepLb = plateStep(eq, unit) * (unit === "kg" ? LB_PER_KG : 1);
+        if (x < stepLb) continue; // lighter than one plate: nothing lighter to load
+        assert.ok(c <= x + 0.01, `${unit} ${eq}: cap ${x} → ${c} is above the cap`);
+        assert.ok(x - c < stepLb + 0.01, `${unit} ${eq}: cap ${x} → ${c} is more than a plate under`);
+        if (unit === "kg") assert.ok(onKgStep(c, plateStep(eq, "kg")));
+      }
+    }
+  }
+});
+
+test("hold: never heavier than her last load; change-plate loads hold as themselves", () => {
+  // 132.5 lb on a barbell rounded to 135 ("Hold" after missed reps, +2.5 lb).
+  assert.equal(heldLoadLb(132.5, "barbell", "lb"), 132.5);
+  assert.equal(heldLoadLb(135, "barbell", "lb"), 135);
+  assert.equal(heldLoadLb(133, "barbell", "lb"), 132.5);
+  // A kg athlete's old pound log (135 lb = 61.23 kg) holds at 60 kg, as before.
+  assert.equal(lbToEntryText(heldLoadLb(135, "barbell", "kg"), "kg"), "60");
+  // 61.25 kg typed in kg (nearest 2.5 kg plate would be 62.5) holds at 61.25.
+  assert.equal(lbToEntryText(heldLoadLb(Number((61.25 * LB_PER_KG).toFixed(3)), "barbell", "kg"), "kg"), "61.25");
+  assert.equal(lbToEntryText(heldLoadLb(Number((62.5 * LB_PER_KG).toFixed(3)), "barbell", "kg"), "kg"), "62.5");
+  for (let x = 5; x <= 400; x += 0.37) {
+    for (const unit of ["lb", "kg"] as const) {
+      const h = heldLoadLb(x, "barbell", unit);
+      assert.ok(h <= x + 0.01, `${unit}: hold ${x} → ${h} is heavier`);
+      if (unit === "kg") assert.ok(onKgStep(h, 1.25));
+    }
+  }
 });

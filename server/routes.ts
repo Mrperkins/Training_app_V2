@@ -62,7 +62,7 @@ import {
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
-import { increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
+import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
@@ -5584,13 +5584,20 @@ export async function registerRoutes(
     const unitProfile = await storage.getUserProfile(userId).catch(() => undefined);
     const plateUnit: PlateUnit = unitProfile?.unitWeight === "kg" ? "kg" : "lb";
     const roundWeight = (w: number) => roundLoadLb(w, exercise.equipment, plateUnit);
+    // A hold is never heavier than what she lifted (132.5 lb on a barbell
+    // rounded to the nearest 5 lb read "Hold · 135" after missed reps).
+    const holdWeight = (w: number) => heldLoadLb(w, exercise.equipment, plateUnit);
+    // A capped load is never above the cap (shared/load-cap.ts: the cap is
+    // the ceiling). Nearest-plate rounding put a 70% pain cap of 62.5 kg at
+    // 45 kg (72%).
+    const capWeight = (w: number) => capLoadLb(w, exercise.equipment, plateUnit);
 
     const effectiveTargetRpe = targetRpe || 8;
     const effectiveTargetReps = targetReps || last.totalReps / last.sets.length;
 
-    // A hold is her last load on the nearest plate (a kg load logged in a
-    // pound field, 135 lb = 61.2 kg, holds at 60 kg).
-    let suggestedWeight = roundWeight(last.bestWeight);
+    // A hold is her last load, on her unit's small step and never above it
+    // (a kg load logged in a pound field, 135 lb = 61.2 kg, holds at 60 kg).
+    let suggestedWeight = holdWeight(last.bestWeight);
     let suggestedAction: "increase" | "hold" | "deload" | "new" = "hold";
     let progressionReason = "";
 
@@ -5610,7 +5617,7 @@ export async function registerRoutes(
     if (baselineIsCapped) {
       // Only lighter (capped) days on record: their RPE and reps say nothing
       // about the athlete's normal load, so hold rather than progress.
-      suggestedWeight = roundWeight(last.bestWeight);
+      suggestedWeight = holdWeight(last.bestWeight);
       suggestedAction = "hold";
       progressionReason = "Your recent sessions on this lift were lighter days. Holding that weight until you've trained it at full load.";
     } else if (suggestedAction === "hold") {
@@ -5620,11 +5627,11 @@ export async function registerRoutes(
         suggestedAction = "increase";
         progressionReason = `RPE was ${last.avgRpe.toFixed(1)} (under target ${effectiveTargetRpe}) and reps were hit. Time to increase.`;
       } else if (Math.abs(last.avgRpe - effectiveTargetRpe) <= 0.5 && repsHit) {
-        suggestedWeight = roundWeight(last.bestWeight);
+        suggestedWeight = holdWeight(last.bestWeight);
         suggestedAction = "hold";
         progressionReason = `RPE is on target (${last.avgRpe.toFixed(1)}). Hold weight and focus on form.`;
       } else if (last.avgRpe > effectiveTargetRpe + 1 || !repsHit) {
-        suggestedWeight = roundWeight(last.bestWeight);
+        suggestedWeight = holdWeight(last.bestWeight);
         suggestedAction = "hold";
         progressionReason = !repsHit
           ? `Reps were below target. Hold weight until all reps are completed.`
@@ -5893,14 +5900,16 @@ export async function registerRoutes(
       : suggestedWeight;
     const capFactor = anyCapToday ? effectiveLoadCap(todayCaps.cap, baseline.baselineCap) : 1;
     const loadFactor = capFactor * cycleFactor;
+    // Under a cap, round down to a plate; a cycle nudge alone rounds to the nearest.
+    const toPlate = capFactor < 1 ? capWeight : roundWeight;
     if (loadFactor !== 1) {
       if (typeof suggestedWeight === "number" && suggestedWeight > 0) {
-        suggestedWeight = roundWeight(suggestedWeight * loadFactor);
+        suggestedWeight = toPlate(suggestedWeight * loadFactor);
       }
     }
     // The RPE-based load, on a plate, with today's factor applied once.
     if (rpeBasedSuggestedWeight != null) {
-      rpeBasedSuggestedWeight = roundWeight(rpeBasedSuggestedWeight * loadFactor);
+      rpeBasedSuggestedWeight = toPlate(rpeBasedSuggestedWeight * loadFactor);
     }
     // A lighter-phase nudge can take an increase back to her last load
     // (205 × 0.97 → 200). Don't call that an increase.
