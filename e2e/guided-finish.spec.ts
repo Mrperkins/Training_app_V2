@@ -29,7 +29,20 @@ import { athleteWithProgram, evidence, json } from "./support";
 test.use({ serviceWorkers: "block" });
 
 type Active = { id: number; currentWeek: number; currentDay: number };
-type PE = { id: number; exerciseId: number; sets: number; orderIndex: number };
+type PE = { id: number; exerciseId: number; sets: number; orderIndex: number; reps: string };
+
+/** The guided page's target reps for an exercise ("8-10" → 10). */
+const targetReps = (pe: PE) => Math.max(...(pe.reps.match(/\d+/g) ?? ["10"]).map(Number));
+
+/**
+ * The pose stub sees nobody, so Finish counts 0 reps. Since 2026-12-13 the
+ * page asks for her reps instead of storing a completed 0-rep set; she saves
+ * the prefilled target.
+ */
+async function saveZeroRepSet(page: Page) {
+  await expect(page.getByTestId("panel-zero-rep-prompt")).toBeVisible();
+  await page.getByTestId("button-zero-rep-save").click();
+}
 type Log = { id: number; isFinished: boolean | null; discardedAt: string | null; duration: number | null; endedEarly: boolean | null; exercisesCompleted: number | null; exercisesTotal: number | null; userProgramId: number | null };
 
 const POSE_STUB = `
@@ -101,6 +114,7 @@ async function finishLastGuidedSet(page: Page) {
   await expect(intro).toBeHidden();
   await start.click();
   await page.getByTestId("button-finish-set").click();
+  await saveZeroRepSet(page);
   await page.waitForURL(/\/workout\?summary=/, { timeout: 20_000 });
   await expect(page.getByTestId("screen-guided-workout-summary")).toBeVisible({ timeout: 15_000 });
 }
@@ -228,6 +242,7 @@ test("A guided set on an exercise she already started in the logger is a new set
   // A's last set, then the page moves on to B.
   await start.click();
   await page.getByTestId("button-finish-set").click();
+  await saveZeroRepSet(page);
   await expect.poll(async () => (await json<Array<{ programExerciseId: number }>>(page.request, `/api/workout-logs/${log.id}/sets`))
     .filter(s => s.programExerciseId === a.id).length, { timeout: 15_000 }).toBe(a.sets);
   // B's first guided set: once the page has moved on to B (it counts her
@@ -243,9 +258,69 @@ test("A guided set on an exercise she already started in the logger is a new set
   await start.click();
   const posted = page.waitForResponse(r => r.url().endsWith("/api/set-logs") && r.request().method() === "POST", { timeout: 15_000 });
   await page.getByTestId("button-finish-set").click();
+  await saveZeroRepSet(page);
   expect((await posted).status()).toBe(200);
 
   await expect.poll(async () => (await json<Array<{ programExerciseId: number; setNumber: number; weight: number; reps: number }>>(page.request, `/api/workout-logs/${log.id}/sets`))
     .filter(s => s.programExerciseId === b.id).map(s => [s.setNumber, s.weight, s.reps]).sort((x, y) => x[0] - y[0]), { timeout: 15_000 })
-    .toEqual([[1, 100, 10], [2, 100, 0]]);
+    .toEqual([[1, 100, 10], [2, 100, targetReps(b)]]);
+});
+
+// Session A 2026-12-13 (B's P3 from 2026-12-11): with nobody in frame the
+// camera counts 0 reps, and Finish Set stored a completed 0-rep set (it counted
+// toward the exercise's sets and moved the page on). Now the page asks: she
+// enters the reps she did, or goes back to the set and nothing is stored.
+test("Guided: Finish with 0 counted reps asks for her reps and never stores a 0-rep set", async ({ page }) => {
+  const { day1 } = await athleteWithProgram(page);
+  await page.goto("/workout");
+  await expect(page.getByRole("button", { name: /log set 1\//i })).toBeVisible({ timeout: 30_000 });
+  const log = await json<{ id: number }>(page.request, "/api/workout-logs/in-progress");
+  const [first] = (await json<PE[]>(page.request, `/api/program-workouts/${day1.id}/exercises`)).sort((a, b) => a.orderIndex - b.orderIndex);
+  const setPosts: string[] = [];
+  page.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/api/set-logs")) setPosts.push(r.postData() ?? ""); });
+
+  await fakeCameraAndPose(page);
+  await page.goto(`/video-coach?guided=1&workoutLogId=${log.id}&programWorkoutId=${day1.id}`);
+  await page.getByTestId("button-start-camera").click();
+  const start = page.getByTestId("button-start-tracking");
+  const intro = page.getByTestId("button-voice-intro-continue");
+  await expect(start).toBeEnabled({ timeout: 30_000 });
+  if (await intro.isVisible()) await intro.click();
+  await expect(intro).toBeHidden();
+
+  // Nobody in frame: Finish asks, and nothing is stored.
+  await start.click();
+  await expect(page.getByTestId("button-finish-set")).toHaveText(/0 reps/);
+  await page.getByTestId("button-finish-set").click();
+  const prompt = page.getByTestId("panel-zero-rep-prompt");
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toContainText("didn't count any reps");
+  await expect(page.getByTestId("input-zero-rep-reps")).toHaveValue(String(targetReps(first)));
+  await evidence(page, "guided-zero-rep-prompt");
+
+  // "Back to set": nothing saved, the same set is still next.
+  await page.getByTestId("button-zero-rep-back").click();
+  await expect(prompt).toBeHidden();
+  await expect(start).toHaveText(/Start Set 1/);
+  await page.waitForTimeout(500);
+  expect(setPosts).toEqual([]);
+  expect(await json<unknown[]>(page.request, `/api/workout-logs/${log.id}/sets`)).toEqual([]);
+
+  // Again; 0 can't be saved; she enters 7.
+  await start.click();
+  await page.getByTestId("button-finish-set").click();
+  await expect(prompt).toBeVisible();
+  const reps = page.getByTestId("input-zero-rep-reps");
+  await reps.fill("0");
+  await expect(page.getByTestId("button-zero-rep-save")).toBeDisabled();
+  await reps.fill("7");
+  await expect(page.getByTestId("button-zero-rep-save")).toHaveText("Save set · 7 reps");
+  await page.getByTestId("button-zero-rep-save").click();
+  await expect(prompt).toBeHidden();
+
+  await expect.poll(async () => (await json<Array<{ programExerciseId: number; setNumber: number; reps: number; completed: boolean }>>(page.request, `/api/workout-logs/${log.id}/sets`))
+    .map(s => [s.programExerciseId, s.setNumber, s.reps, s.completed]), { timeout: 15_000 })
+    .toEqual([[first.id, 1, 7, true]]);
+  expect(setPosts.map(p => JSON.parse(p).reps)).toEqual([7]);
+  await expect(page.getByText(/^Set 2 of \d+ · target/)).toBeVisible();
 });

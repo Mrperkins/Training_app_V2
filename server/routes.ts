@@ -62,6 +62,7 @@ import {
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
+import { increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
@@ -5577,9 +5578,11 @@ export async function registerRoutes(
     const last = sessions[0];
     const lastBestSet = last.sets.reduce((best, s) => (s.weight || 0) > (best.weight || 0) ? s : best, last.sets[0]);
 
-    const isBarbell = exercise.equipment?.toLowerCase().includes("barbell");
-    const roundTo = isBarbell ? 5 : 2.5;
-    const roundWeight = (w: number) => Math.round(w / roundTo) * roundTo;
+    // Rounded to a plate step in her unit (shared/plate-step.ts): a kilogram
+    // athlete gets 62.5 kg, not 135 lb shown as 61.2 kg.
+    const unitProfile = await storage.getUserProfile(userId);
+    const plateUnit: PlateUnit = unitProfile?.unitWeight === "kg" ? "kg" : "lb";
+    const roundWeight = (w: number) => roundLoadLb(w, exercise.equipment, plateUnit);
 
     const effectiveTargetRpe = targetRpe || 8;
     const effectiveTargetReps = targetReps || last.totalReps / last.sets.length;
@@ -5609,7 +5612,8 @@ export async function registerRoutes(
       progressionReason = "Your recent sessions on this lift were lighter days. Holding that weight until you've trained it at full load.";
     } else if (suggestedAction === "hold") {
       if (last.avgRpe < effectiveTargetRpe && repsHit) {
-        suggestedWeight = roundWeight(last.bestWeight * 1.025);
+        // At least one plate step: 2.5% of a light load can round back to it.
+        suggestedWeight = increasedLoadLb(last.bestWeight, exercise.equipment, plateUnit);
         suggestedAction = "increase";
         progressionReason = `RPE was ${last.avgRpe.toFixed(1)} (under target ${effectiveTargetRpe}) and reps were hit. Time to increase.`;
       } else if (Math.abs(last.avgRpe - effectiveTargetRpe) <= 0.5 && repsHit) {

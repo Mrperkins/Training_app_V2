@@ -72,3 +72,19 @@ export function spokenWeight(lb: number, unit: EntryWeightUnit): string {
   const v = unit === "kg" ? roundTo(lb / LB_PER_KG, 1) : roundTo(lb, 1);
   return `${v} ${spokenUnit(unit)}`;
 }
+
+/**
+ * A stored pound load as read-only text in her unit (no unit suffix): kg as
+ * the logger field shows it (plate values as typed: 61.25, 62.5), lb to a
+ * plate quarter or one decimal. A kilogram load viewed in pounds read
+ * "132.277"; it reads 132.3 now, and a plate-sized kg value no longer rounds
+ * to a load she can't make (61.25 read "61.3").
+ */
+export function formatLoad(lb: number | string | null | undefined, unit: EntryWeightUnit): string {
+  const n = Number(lb ?? 0);
+  if (!Number.isFinite(n)) return "0";
+  if (unit === "kg") return lbToEntryText(n, "kg") || "0";
+  const quarter = Math.round(n * 4) / 4;
+  if (Math.abs(n - quarter) < 0.005) return String(quarter);
+  return String(roundTo(n, 1));
+}
