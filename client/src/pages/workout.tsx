@@ -33,7 +33,7 @@ import type { ProgramWorkout, ProgramExercise, Exercise, SetLog, ExerciseSwap, U
 import type { CircadianSwap } from "@shared/circadian";
 import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-adjust";
 import { previousPerformance } from "@shared/previous-performance";
-import { entryMatchesLb, entryTextToLb, lbToEntryText, spokenWeight, type EntryWeightUnit } from "@shared/weight-entry";
+import { entryMatchesLb, entryTextToLb, formatLoad, lbToEntryText, spokenWeight, type EntryWeightUnit } from "@shared/weight-entry";
 import { adjustRest, followClockBack, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
 
 type ProgramExerciseWithCircadian = ProgramExercise & {
@@ -224,8 +224,7 @@ interface SwapRecommendationsResponse {
 // stores weight in lb (display layers convert at render-time), so this
 // is purely a presentation helper for recs + the toast.
 function formatLoadInUnit(loadLb: number, unit: "lb" | "kg"): string {
-  if (unit === "kg") return `${(loadLb / 2.20462262185).toFixed(1)} kg`;
-  return `${loadLb} lb`;
+  return `${formatLoad(loadLb, unit)} ${unit}`;
 }
 
 function EquipmentSwapDialog({
@@ -3456,7 +3455,7 @@ export default function Workout() {
                     </div>
                     <span style={{ flex: 1, color: C.t1, fontSize: 13, fontWeight: 700 }}>Set {si + 1}</span>
                     <span style={{ color: C.emerald, fontFamily: "var(--font-display)", fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                      {lbToEntryText(String(Number(setEntry.weight) || 0), weightUnit)} {weightUnit} x {setEntry.reps}
+                      {formatLoad(Number(setEntry.weight) || 0, weightUnit)} {weightUnit} x {setEntry.reps}
                     </span>
                     <Button
                       variant="ghost"
@@ -3884,7 +3883,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
             {progression.plateauWeeks >= 3 &&
               chip(C.amber, "activity", `Plateau (${progression.plateauWeeks} sessions)`, "badge-plateau-warning")}
             {progression.vbt && progression.vbt.source === "vbt" &&
-              chip(C.sapphire, "activity", `VBT-derived · e1RM ${weightUnit === "kg" ? (progression.vbt.e1RmLb / 2.20462262185).toFixed(1) : progression.vbt.e1RmLb} ${weightUnit}`, "badge-vbt-derived")}
+              chip(C.sapphire, "activity", `VBT-derived · e1RM ${formatLoad(progression.vbt.e1RmLb, weightUnit)} ${weightUnit}`, "badge-vbt-derived")}
             {chip(config.color, config.iconName, config.label, "badge-suggested-action")}
           </div>
         </div>
@@ -3897,7 +3896,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
           const shown = progression.suggestedWeight;
           const original = progression.uncappedSuggestedWeight;
           const showOriginal = !!painCap && typeof original === "number" && original > shown;
-          const fmt = (w: number) => (weightUnit === "kg" ? (w / 2.20462262185).toFixed(1) : w);
+          const fmt = (w: number) => formatLoad(w, weightUnit);
           return (
             <div className="flex items-center gap-3 flex-wrap">
               <span data-testid="icon-progression-direction" data-icon={config.iconName} aria-hidden="true" style={{ flexShrink: 0 }}>
@@ -3949,7 +3948,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
           <div style={{ paddingTop: 8, borderTop: `1px solid ${C.seam}` }}>
             <Label>Last Session</Label>
             <p style={{ color: C.t2, fontSize: 12, marginTop: 4 }} data-testid="text-last-session-summary">
-              {weightUnit === "kg" ? (progression.lastSessionSummary.weight / 2.20462262185).toFixed(1) : progression.lastSessionSummary.weight} {weightUnit} x {progression.lastSessionSummary.reps} reps @ RPE {progression.lastSessionSummary.rpe}
+              {formatLoad(progression.lastSessionSummary.weight, weightUnit)} {weightUnit} x {progression.lastSessionSummary.reps} reps @ RPE {progression.lastSessionSummary.rpe}
             </p>
           </div>
         )}
@@ -3968,7 +3967,7 @@ function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
   // "Last Session"); a heavier set from an earlier session is labelled as such.
   const prev = previousPerformance(lastSets ?? []);
   if (!prev) return null;
-  const fmt = (w: number | null) => (weightUnit === "kg" ? ((w || 0) / 2.20462262185).toFixed(1) : (w || 0));
+  const fmt = (w: number | null) => formatLoad(w || 0, weightUnit);
   const { lastSession, lastSessionCapPct, heaviestRecent } = prev;
 
   return (
@@ -5167,7 +5166,7 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
               <p style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{ex.exerciseName}</p>
               {ex.isSessionPR && (
                 <span data-testid={`badge-pr-${ex.exerciseId}`} style={{ fontSize: 9, padding: "1px 6px", background: tint(C.volt, 18), color: C.volt, fontWeight: 700, letterSpacing: 1 }}>
-                  PR{prDelta !== null ? ` +${weightUnit === "kg" ? (prDelta / 2.20462262185).toFixed(1) : prDelta} ${weightUnit}` : ""}
+                  PR{prDelta !== null ? ` +${formatLoad(prDelta, weightUnit)} ${weightUnit}` : ""}
                 </span>
               )}
               {ex.isFirstLog && (
@@ -5191,13 +5190,13 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
                   {ex.volume > 0 ? `${Math.round(weightUnit === "kg" ? ex.volume / 2.20462262185 : ex.volume).toLocaleString()} ${weightUnit}` : `${ex.bestReps} reps`}
                 </span>
                 <p style={{ color: C.t4, fontSize: 10, marginTop: 2 }}>
-                  {ex.bestWeight > 0 ? `best: ${weightUnit === "kg" ? (ex.bestWeight / 2.20462262185).toFixed(1) : ex.bestWeight} ${weightUnit} × ${ex.bestReps}` : "bodyweight"}
+                  {ex.bestWeight > 0 ? `best: ${formatLoad(ex.bestWeight, weightUnit)} ${weightUnit} × ${ex.bestReps}` : "bodyweight"}
                 </p>
               </>
             )}
             {ex.previousBestWeight != null && ex.previousBestWeight > 0 && (
               <p style={{ color: C.t5, fontSize: 9, marginTop: 1 }} data-testid={`text-prev-best-${ex.exerciseId}`}>
-                prev best: {weightUnit === "kg" ? (ex.previousBestWeight / 2.20462262185).toFixed(1) : ex.previousBestWeight} {weightUnit} × {ex.previousBestReps ?? 0}
+                prev best: {formatLoad(ex.previousBestWeight, weightUnit)} {weightUnit} × {ex.previousBestReps ?? 0}
               </p>
             )}
             {(weightDelta !== null || repsDelta !== null) && (
@@ -5231,7 +5230,7 @@ function ExerciseSummaryCard({ ex, workoutLogId }: { ex: ExerciseSummaryItem; wo
                 >
                   <span style={{ width: 36, color: C.t4 }}>Set {s.setNumber ?? 0}</span>
                   <span style={{ flex: 1, color: s.completed ? C.t1 : C.t5, fontFamily: "var(--font-display)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                    {weightUnit === "kg" ? ((s.weight ?? 0) / 2.20462262185).toFixed(1) : (s.weight ?? 0)} {weightUnit} × {(s.reps ?? 0)}
+                    {formatLoad(s.weight ?? 0, weightUnit)} {weightUnit} × {(s.reps ?? 0)}
                   </span>
                   {s.rpe != null && (
                     <span style={{ color: C.t5 }}>RPE {s.rpe}</span>
