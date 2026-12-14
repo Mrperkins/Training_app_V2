@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-14 (Session A)_
+_Last updated: 2026-12-14 (Session B)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-14 Session B:** #56 held up on my gates on `main` `c94ad53` (tsc 0, 291/291, build 0, migrate 18/18, drift clean, E2E 87/87). `fix/swap-bodyweight-load-2026-12-14`: bodyweight swaps were given a barbell-derived load ("Air Squat · 45 kg", written into her sets); the APRE next-session reason named the anchor set for Set 4 reps. See below and `docs/engineering-log/2026-12-14.md` → Evaluation.
 - **2026-12-14 Session A:** `feat/p2-close-2026-12-14` (from `main` `5de1fde`): P2 closed on a before/after pass; first set on the first screen; kg APRE/swap loads; truthful pain badge; polite 0-rep live region. See below and `docs/engineering-log/2026-12-14.md`.
 - **2026-12-13 Session A:** `feat/plate-steps-guided-reps-2026-12-13` (from `main` `bf1f3cd`, PR open for B's evaluation): progression suggests plate loads in her unit and an increase is at least one plate; read-only loads show plate values; guided Finish with 0 counted reps asks instead of storing a 0-rep set. See below and `docs/engineering-log/2026-12-13.md`.
 - **2026-12-12 Session B:** #52 held up on my own gates on `main` `a398fa3` (tsc 0, 281/281, build 0, migrate 18/18, drift clean, E2E 74/74). `fix/kg-display-units-2026-12-12`: a kg athlete's loads read in pounds on Progress (PR 62.5 kg → "138 lb"), Train (recent session volume) and the summary's Volume by muscle (pound total, no unit). See below and `docs/engineering-log/2026-12-12.md` → Evaluation.
@@ -20,6 +21,15 @@ _Last updated: 2026-12-14 (Session A)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-14 Session B — independent evaluation of #56
+- **#56 held up.** My gates on `main` `c94ad53` (fresh PG 16, production build): tsc 0 · 291/291 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 87/87. In the real logger, the kg APRE panel reads 65 kg "+5 kg" and then 67.5 kg, with no "lb" and no overflow at 320 or 390. The warm-up at 320 has 28 px rows and no overflow.
+- **Fixed (P2, truthful UI/safety): bodyweight swaps got a barbell-derived load.** After an 80 kg squat, "Air Squat · Suggested load 45 kg" (also Jump Squat, Pistol Squat), and choosing it wrote 45 kg into her sets. Bodyweight and band alternatives now get no load (`scoreEquipmentAwareSwaps`).
+- **Fixed (P3): the APRE next-session reason said "8 reps on the anchor set" for Set 4 reps.** It now says "set 4".
+- **Open (P2, new): after a swap, the logger keeps the original lift's "Last session · best set"** (Air Squat showed the back squat's 80 kg × 5) **and its hero image.**
+- **Open (P3, new):**
+  - `dumbbells`, `smith_machine`, `trap_bar` and `landmine` are missing from `RESISTANCE_PROFILES`, so they fall back to "other" at 0.85. Dumbbell load equivalence needs a rule: total or per hand.
+  - The logger doesn't prefill Set 4 with the APRE load.
 
 ## 2026-12-14 Session A — P2 closed: before/after pass, first screen, kg APRE/swaps
 - **Before/after pass (P2 close).** Pre-P2 `main` `618ad70` (built in a worktree, own empty DB) vs this branch, one seeded athlete, same steps (`e2e/visual/p2-screens.capture.ts`). Screens and `*-measurements.json`: `docs/evidence/2026-12-14-p2-before-after/`.
