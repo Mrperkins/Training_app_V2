@@ -9,6 +9,7 @@
  * updated". A bodyweight (or band) move has no plate load to suggest, so it
  * now gets none and her sets keep no invented weight. Loaded swaps are
  * unchanged: a dumbbell or kettlebell swap still gets a load on her plates.
+ * A weight she had already typed for the barbell lift is cleared too.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { athleteWithProgram, evidence, json } from "./support";
@@ -55,6 +56,9 @@ test("Choosing a bodyweight swap in the logger writes no weight into her sets", 
   await kgSquatterWithHistory(page);
   await page.goto("/workout");
   await expect(page.locator('[data-testid^="input-weight-"]').first()).toBeVisible({ timeout: 30_000 });
+  // She had typed her squat weight before deciding to swap (Codex review of
+  // #57: a null load left this 80 kg on the air squat).
+  await page.locator('[data-testid^="input-weight-"]').first().fill("80");
   await page.getByTestId("button-swap-exercise").click();
   const dialog = page.getByTestId("dialog-equipment-swap");
   await expect(dialog).toBeVisible();
@@ -67,7 +71,8 @@ test("Choosing a bodyweight swap in the logger writes no weight into her sets", 
   await airSquat.getByRole("button", { name: "Select" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Working weight updated")).toHaveCount(0);
-  // On main the field read 45 (kg) for an air squat.
-  await expect(page.locator('[data-testid^="input-weight-"]').first()).not.toHaveValue("45");
+  // On main the field read 45 (kg) for an air squat; on #57's first head it
+  // kept her 80 kg squat weight. A bodyweight move starts with no weight.
+  await expect(page.locator('[data-testid^="input-weight-"]').first()).toHaveValue("");
   await evidence(page, "swap-air-squat-logger");
 });

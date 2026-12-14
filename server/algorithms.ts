@@ -7,7 +7,7 @@
  */
 
 import { lactationAdjustment } from "@shared/postpartum";
-import { apreLoadLb, swapLoadLb, type PlateUnit } from "@shared/plate-step";
+import { apreLoadLb, isUnloadedEquipment, swapLoadLb, type PlateUnit } from "@shared/plate-step";
 import { formatLoad } from "@shared/weight-entry";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -768,8 +768,6 @@ const LOAD_EQUIV_FACTORS: Record<string, number> = {
   bodyweight: 0.65,
   other: 0.85,
 };
-/** Resistance profiles with no plate load to suggest on a swap. */
-const UNLOADED_PROFILES = new Set(["bodyweight", "band"]);
 export interface EquipmentSwapInput {
   target: SwapCandidate;
   candidates: SwapCandidate[];
@@ -990,9 +988,8 @@ export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[
     }
 
     let recommendedLoadLb: number | null = null;
-    const cProfile = resistanceProfile(c.equipment);
-    if (baseWorkingLoad != null && !UNLOADED_PROFILES.has(cProfile)) {
-      const cFactor = LOAD_EQUIV_FACTORS[cProfile] ?? 1;
+    if (baseWorkingLoad != null && !isUnloadedEquipment(c.equipment)) {
+      const cFactor = LOAD_EQUIV_FACTORS[resistanceProfile(c.equipment)] ?? 1;
       const raw = baseWorkingLoad * (cFactor / targetFactor);
       // Nearest 5 lb (2.5 kg for a kilogram athlete); clamp to >= 0.
       recommendedLoadLb = swapLoadLb(raw, loadUnit);

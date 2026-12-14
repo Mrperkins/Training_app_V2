@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apreLoadLb, capLoadLb, heldLoadLb, increasedLoadLb, plateStep, roundLoadLb, swapLoadLb } from "../shared/plate-step";
+import { apreLoadLb, capLoadLb, isUnloadedEquipment, heldLoadLb, increasedLoadLb, plateStep, roundLoadLb, swapLoadLb } from "../shared/plate-step";
 import { apreAdjustment, scoreEquipmentAwareSwaps } from "../server/algorithms";
 import { formatLoad, lbToEntryText, LB_PER_KG } from "../shared/weight-entry";
 
@@ -189,4 +189,9 @@ test("swap: a bodyweight or band alternative gets no plate load; a loaded one ke
     assert.equal(by.get(3), null, `${loadUnit} band squat`);
     assert.ok((by.get(4) ?? 0) > 0, `${loadUnit} goblet squat keeps a load`);
   }
+});
+
+test("unloaded equipment: bodyweight, TRX and bands; any case", () => {
+  for (const e of ["bodyweight", "Bodyweight", "trx", "band", "Resistance Band"]) assert.equal(isUnloadedEquipment(e), true, e);
+  for (const e of ["barbell", "dumbbells", "kettlebell", "machine", "cable", "", null, undefined]) assert.equal(isUnloadedEquipment(e), false, String(e));
 });

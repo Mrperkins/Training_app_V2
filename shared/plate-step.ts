@@ -141,3 +141,15 @@ export function swapLoadLb(rawLb: number, unit: PlateUnit): number {
   if (unit === "kg") return round3(Math.round(rawLb / LB_PER_KG / 2.5) * 2.5 * LB_PER_KG);
   return Math.round(rawLb / 5) * 5;
 }
+
+/**
+ * Equipment with no plate load to suggest or carry over on a swap
+ * (bodyweight, suspension trainer, bands). A swap to one starts with no
+ * weight: 65% of a barbell load ("Air Squat · 45 kg") was suggested and
+ * written into her sets before 2026-12-14, and a weight she had typed for
+ * the barbell lift stayed on the air squat.
+ */
+export function isUnloadedEquipment(equipment: string | null | undefined): boolean {
+  const e = (equipment ?? "").trim().toLowerCase();
+  return e === "bodyweight" || e === "trx" || e === "band" || e === "resistance band";
+}

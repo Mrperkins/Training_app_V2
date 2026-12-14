@@ -24,7 +24,7 @@ _Last updated: 2026-12-14 (Session B)_
 
 ## 2026-12-14 Session B — independent evaluation of #56
 - **#56 held up.** My gates on `main` `c94ad53` (fresh PG 16, production build): tsc 0 · 291/291 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 87/87. In the real logger, the kg APRE panel reads 65 kg "+5 kg" and then 67.5 kg, with no "lb" and no overflow at 320 or 390. The warm-up at 320 has 28 px rows and no overflow.
-- **Fixed (P2, truthful UI/safety): bodyweight swaps got a barbell-derived load.** After an 80 kg squat, "Air Squat · Suggested load 45 kg" (also Jump Squat, Pistol Squat), and choosing it wrote 45 kg into her sets. Bodyweight and band alternatives now get no load (`scoreEquipmentAwareSwaps`).
+- **Fixed (P2, truthful UI/safety): bodyweight swaps got a barbell-derived load.** After an 80 kg squat, "Air Squat · Suggested load 45 kg" (also Jump Squat, Pistol Squat), and choosing it wrote 45 kg into her sets. Bodyweight and band alternatives now get no load (`scoreEquipmentAwareSwaps`), and swapping to one clears the unfinished weights (Codex: a typed 80 kg stayed on the air squat).
 - **Fixed (P3): the APRE next-session reason said "8 reps on the anchor set" for Set 4 reps.** It now says "set 4".
 - **Open (P2, new): after a swap, the logger keeps the original lift's "Last session · best set"** (Air Squat showed the back squat's 80 kg × 5) **and its hero image.**
 - **Open (P3, new):**
