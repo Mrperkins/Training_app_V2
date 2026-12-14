@@ -182,6 +182,23 @@ test("A pain-capped kg load is on a plate at or under the cap: 62.5 kg × 70% �
   await evidence(page, "plate-caps-kg-pain");
 });
 
+test("The pain badge states pain's own cut when a stricter cap sets the load (acute rehab 50% + knee pain 70%)", async ({ page }) => {
+  // Cold review of the badge change: the load carries the strictest cap, so
+  // 1 − shown/original read "−50%" for a 30% pain cut under a 50% rehab cap.
+  const { day1 } = await athleteWithProgram(page);
+  const squat = await squatRow(page, day1.id);
+  const url = `/api/exercises/${squat.exerciseId}/progression?targetRpe=7&targetReps=10`;
+  await finishedSession(page, day1.id, squat, 200, 7);
+  await kneePain(page);
+  const rehab = await page.request.post("/api/rehab/protocols/start", { data: { region: "knee" } });
+  expect(rehab.ok(), await rehab.text()).toBeTruthy();
+  const prog = await json<Capped>(page.request, url);
+  expect(prog.painCap?.capPct).toBe(0.7);
+  expect(prog.loadCap?.capPct).toBe(0.5);
+  await page.goto("/workout");
+  await expect(page.getByTestId("badge-pain-deload")).toHaveText(/−30%/, { timeout: 30_000 });
+});
+
 test("A pain-capped lb load never rounds above the cap: 135 lb × 70% → 90, not 95", async ({ page }) => {
   const { day1 } = await athleteWithProgram(page);
   const squat = await squatRow(page, day1.id);

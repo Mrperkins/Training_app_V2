@@ -149,11 +149,15 @@ test("APRE: a kg athlete's load is on 1.25 kg steps and moves in the chart's dir
 });
 
 test("APRE: a pound athlete's loads are unchanged (2.5 lb grid)", () => {
-  for (let lb = 45; lb <= 405; lb += 2.5) {
+  // Off-grid loads too (a former kg log of 132.277, a typed 137): cold review
+  // found "same" rounding them down to 130/135 where main gave 132.5/137.5.
+  for (let lb = 45; lb <= 405; lb += 0.7) {
     for (const d of [-10, -5, -2.5, 0, 5, 10, 15]) {
       assert.equal(apreLoadLb(lb, d, "lb"), Math.max(0, Math.round((lb + d) / 2.5) * 2.5), `${lb} ${d}`);
     }
   }
+  assert.equal(apreAdjustment("apre-6", 6, 137, true).proposedWeightLb, 137.5);
+  assert.equal(apreLoadLb(132.277, 0, "lb"), 132.5);
   assert.equal(apreAdjustment("apre-3", 18, 315, false).proposedWeightLb, 330);
   assert.match(apreAdjustment("apre-3", 18, 315, false).reasoning, /\+15 lb/);
 });

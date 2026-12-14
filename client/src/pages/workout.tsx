@@ -3903,6 +3903,9 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
           // The badge states the cut she sees. A capped load rounds down to
           // her plates (the cap is a ceiling), so a 70% cap of 62.5 kg is
           // 42.5 kg, −32%; "−30%" there was not what the numbers showed.
+          // Only when pain is the cap that set the load: a stricter forced
+          // deload or readiness cap would otherwise read as pain's cut.
+          const painBinds = !!painCap && painCap.capPct <= (progression.loadCap?.capPct ?? painCap.capPct) + 1e-6;
           return (
             <div className="flex items-center gap-3 flex-wrap">
               <span data-testid="icon-progression-direction" data-icon={config.iconName} aria-hidden="true" style={{ flexShrink: 0 }}>
@@ -3931,7 +3934,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
                     }}
                     data-testid="badge-pain-deload"
                   >
-                    Pain deload −{showOriginal ? Math.round((1 - shown / original!) * 100) : painCap.reductionPct}%
+                    Pain deload −{painBinds && showOriginal ? Math.round((1 - shown / original!) * 100) : painCap.reductionPct}%
                   </span>
                 )}
               </div>

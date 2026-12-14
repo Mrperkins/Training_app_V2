@@ -108,14 +108,16 @@ export function increasedLoadLb(lastLb: number, equipment: string | null | undef
  * An APRE load: her current load plus the chart delta (Mann's chart is in
  * pounds), on the small step of her unit (2.5 lb, 1.25 kg).
  *
- * Pounds keep the chart's own 2.5 lb grid, as before. Before 2026-12-14 a
+ * Pounds are unchanged (nearest 2.5 lb, for every load). Before 2026-12-14 a
  * kilogram athlete's APRE load was rounded to 2.5 lb as well (60 kg + 5 lb =
  * 137.5 lb = 62.4 kg, which no plates make). A non-zero delta always moves
  * the load at least one step in its direction (a −2.5 lb decrease on a kg bar
- * is −1.25 kg, never 0), and "same" never adds weight.
+ * is −1.25 kg, never 0), and a kilogram "same" never adds weight.
  */
 export function apreLoadLb(currentLb: number, deltaLb: number, unit: PlateUnit): number {
   if (!Number.isFinite(currentLb) || currentLb <= 0) return 0;
+  // Pounds: exactly the chart's own rounding, as before (nearest 2.5 lb).
+  if (unit === "lb") return Math.max(0, Math.round((currentLb + deltaLb) / 2.5) * 2.5);
   if (!deltaLb) return heldLoadLb(currentLb, null, unit);
   const step = plateStep(null, unit);
   const perUnit = unit === "kg" ? LB_PER_KG : 1;
