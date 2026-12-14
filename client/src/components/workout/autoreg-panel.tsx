@@ -151,6 +151,7 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
         programExerciseId: programExercise.id,
         set4Reps: set4Set.reps,
         currentWeightLb: set4Set.weight,
+        setNumber: set4Idx + 1,
         workoutLogId: workoutLogId ?? null,
       });
       return await res.json();

@@ -34,6 +34,7 @@ import type { CircadianSwap } from "@shared/circadian";
 import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-adjust";
 import { previousPerformance } from "@shared/previous-performance";
 import { entryMatchesLb, entryTextToLb, formatLoad, lbToEntryText, spokenWeight, type EntryWeightUnit } from "@shared/weight-entry";
+import { isUnloadedEquipment } from "@shared/plate-step";
 import { adjustRest, followClockBack, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
 
 type ProgramExerciseWithCircadian = ProgramExercise & {
@@ -3206,7 +3207,16 @@ export default function Workout() {
                       // correct weight rather than the original
                       // prescription. Completed sets are left untouched.
                       const recLoad = equipmentContext.loadAdjustmentLb;
-                      if (typeof recLoad === "number" && recLoad > 0) {
+                      // A bodyweight or band move starts with no weight: a
+                      // weight typed for the lift she is replacing must not
+                      // be logged as an air squat's load.
+                      if (isUnloadedEquipment(exerciseMap.get(newExerciseId)?.equipment)) {
+                        setSets(prev => {
+                          const arr = prev[currentPE.id] ?? [];
+                          if (arr.length === 0) return prev;
+                          return { ...prev, [currentPE.id]: arr.map(s => s.completed ? s : { ...s, weight: "" }) };
+                        });
+                      } else if (typeof recLoad === "number" && recLoad > 0) {
                         setSets(prev => {
                           const arr = prev[currentPE.id] ?? [];
                           if (arr.length === 0) return prev;

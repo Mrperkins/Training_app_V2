@@ -7,7 +7,7 @@
  */
 
 import { lactationAdjustment } from "@shared/postpartum";
-import { apreLoadLb, swapLoadLb, type PlateUnit } from "@shared/plate-step";
+import { apreLoadLb, isUnloadedEquipment, swapLoadLb, type PlateUnit } from "@shared/plate-step";
 import { formatLoad } from "@shared/weight-entry";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -833,6 +833,9 @@ const INJURY_TO_TOKENS: Record<string, string[]> = {
  *   targetWorkingLoad = targetE1RM × workingPercent
  *   candidateLoad     = targetWorkingLoad × (candidateFactor / targetFactor)
  *   …rounded to the nearest 5 lb (2.5 kg when loadUnit is "kg").
+ * A bodyweight or band candidate gets no load (null): it has no plates to
+ * load, and 65% of her barbell load ("Air Squat · 45 kg") was written into
+ * her sets when she chose one (Session B, 2026-12-14).
  */
 export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[] {
   const {
@@ -985,7 +988,7 @@ export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[
     }
 
     let recommendedLoadLb: number | null = null;
-    if (baseWorkingLoad != null) {
+    if (baseWorkingLoad != null && !isUnloadedEquipment(c.equipment)) {
       const cFactor = LOAD_EQUIV_FACTORS[resistanceProfile(c.equipment)] ?? 1;
       const raw = baseWorkingLoad * (cFactor / targetFactor);
       // Nearest 5 lb (2.5 kg for a kilogram athlete); clamp to >= 0.
@@ -2195,6 +2198,10 @@ export function apreAdjustment(
   currentWeightLb: number,
   isUpperBody: boolean,
   unit: PlateUnit = "lb",
+  /** Which set the reps were on, as she reads it ("set 4" for the next-session
+   *  call; the anchor otherwise). Before 2026-12-14 the next-session reason
+   *  said "8 reps on the anchor set" for her Set 4 reps, under "Anchor: Set 3". */
+  setName = "the anchor set",
 ): ApreAdjustmentResult {
   if (currentWeightLb <= 0 || !Number.isFinite(currentWeightLb)) {
     return {
@@ -2224,8 +2231,8 @@ export function apreAdjustment(
   const shown = Math.round((Number(formatLoad(proposed, unit)) - Number(formatLoad(currentWeightLb, unit))) * 100) / 100;
   const sign = shown > 0 ? `+${shown}` : `${shown}`;
   const reasoning = delta === 0
-    ? `${reps} reps on the anchor set — ${labels[row.bucket]} for ${protocol.toUpperCase()}. Hold the load.`
-    : `${reps} reps on the anchor set — ${labels[row.bucket]} for ${protocol.toUpperCase()}. ${sign} ${unit} (${isUpperBody ? "upper" : "lower"} increment).`;
+    ? `${reps} reps on ${setName} — ${labels[row.bucket]} for ${protocol.toUpperCase()}. Hold the load.`
+    : `${reps} reps on ${setName} — ${labels[row.bucket]} for ${protocol.toUpperCase()}. ${sign} ${unit} (${isUpperBody ? "upper" : "lower"} increment).`;
 
   return {
     protocol,
