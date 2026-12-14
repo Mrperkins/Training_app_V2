@@ -7,6 +7,8 @@
  */
 
 import { lactationAdjustment } from "@shared/postpartum";
+import { apreLoadLb, swapLoadLb, type PlateUnit } from "@shared/plate-step";
+import { formatLoad } from "@shared/weight-entry";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ONE-REP MAX ESTIMATOR — Epley + Brzycki Ensemble
@@ -788,6 +790,9 @@ export interface EquipmentSwapInput {
    *  Candidates whose muscleGroup, primaryMover, or jointActions overlap any
    *  of these tokens are excluded with `unsafeReason="injury:<location>"`. */
   injuryLocations?: string[];
+  /** The athlete's weight unit: a kilogram athlete's recommended load is
+   *  rounded to 2.5 kg instead of 5 lb (`shared/plate-step.ts`). */
+  loadUnit?: PlateUnit;
 }
 
 /** Mapping from coarse pain-report locations to the biomech tokens we
@@ -827,7 +832,7 @@ const INJURY_TO_TOKENS: Record<string, string[]> = {
  * recommendedLoadLb is computed when targetEstimated1RmLb is provided:
  *   targetWorkingLoad = targetE1RM × workingPercent
  *   candidateLoad     = targetWorkingLoad × (candidateFactor / targetFactor)
- *   …rounded to the nearest 5 lb.
+ *   …rounded to the nearest 5 lb (2.5 kg when loadUnit is "kg").
  */
 export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[] {
   const {
@@ -836,6 +841,7 @@ export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[
     targetEstimated1RmLb, workingPercent = 0.75,
     limit = 8,
     injuryLocations = [],
+    loadUnit = "lb",
   } = input;
 
   // Build the unsafe-token set from active injury locations. Each pain
@@ -982,8 +988,8 @@ export function scoreEquipmentAwareSwaps(input: EquipmentSwapInput): ScoredSwap[
     if (baseWorkingLoad != null) {
       const cFactor = LOAD_EQUIV_FACTORS[resistanceProfile(c.equipment)] ?? 1;
       const raw = baseWorkingLoad * (cFactor / targetFactor);
-      // Round to nearest 5 lb; clamp to >= 0.
-      recommendedLoadLb = Math.max(0, Math.round(raw / 5) * 5);
+      // Nearest 5 lb (2.5 kg for a kilogram athlete); clamp to >= 0.
+      recommendedLoadLb = swapLoadLb(raw, loadUnit);
     }
 
     return {
@@ -2174,7 +2180,7 @@ export interface ApreAdjustmentResult {
   anchorReps: number;
   bucket: ApreAdjustmentBucket;
   deltaLb: number;
-  proposedWeightLb: number;        // currentWeight + delta, snapped to nearest 2.5 lb
+  proposedWeightLb: number;        // currentWeight + delta, on her unit's small step (2.5 lb / 1.25 kg)
   reasoning: string;
 }
 
@@ -2188,6 +2194,7 @@ export function apreAdjustment(
   anchorReps: number,
   currentWeightLb: number,
   isUpperBody: boolean,
+  unit: PlateUnit = "lb",
 ): ApreAdjustmentResult {
   if (currentWeightLb <= 0 || !Number.isFinite(currentWeightLb)) {
     return {
@@ -2202,9 +2209,9 @@ export function apreAdjustment(
   const reps = Math.max(0, Math.floor(anchorReps));
   const row = pickApreRow(protocol, reps);
   const delta = isUpperBody ? row.upperLb : row.lowerLb;
-  // Round to nearest 2.5 lb plate increment, but never below 0.
-  const raw = currentWeightLb + delta;
-  const proposed = Math.max(0, Math.round(raw / 2.5) * 2.5);
+  // On her unit's small step (2.5 lb / 1.25 kg), never below 0; a non-zero
+  // delta always moves the load (shared/plate-step.ts).
+  const proposed = apreLoadLb(currentWeightLb, delta, unit);
 
   const labels: Record<ApreAdjustmentBucket, string> = {
     decrease_lg: "well below target reps",
@@ -2213,10 +2220,12 @@ export function apreAdjustment(
     increase_sm: "above target reps",
     increase_lg: "well above target reps",
   };
-  const sign = delta > 0 ? `+${delta}` : `${delta}`;
+  // The change she will load, in her unit (a kg athlete reads "+2.5 kg", not "+5 lb").
+  const shown = Math.round((Number(formatLoad(proposed, unit)) - Number(formatLoad(currentWeightLb, unit))) * 100) / 100;
+  const sign = shown > 0 ? `+${shown}` : `${shown}`;
   const reasoning = delta === 0
     ? `${reps} reps on the anchor set — ${labels[row.bucket]} for ${protocol.toUpperCase()}. Hold the load.`
-    : `${reps} reps on the anchor set — ${labels[row.bucket]} for ${protocol.toUpperCase()}. ${sign} lb (${isUpperBody ? "upper" : "lower"} increment).`;
+    : `${reps} reps on the anchor set — ${labels[row.bucket]} for ${protocol.toUpperCase()}. ${sign} ${unit} (${isUpperBody ? "upper" : "lower"} increment).`;
 
   return {
     protocol,

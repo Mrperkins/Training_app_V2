@@ -1713,13 +1713,12 @@ export default function VideoCoach() {
             <div
               role="group"
               aria-labelledby="zero-rep-title"
-              aria-live="assertive"
               className="px-3 py-3 rounded-md border space-y-3"
               style={{ borderColor: "hsl(var(--border))", background: "hsl(var(--muted) / 0.4)" }}
               data-testid="panel-zero-rep-prompt"
             >
               <div>
-                <p id="zero-rep-title" ref={zeroRepTitleRef} tabIndex={-1} className="text-sm font-bold outline-none">The camera didn't count any reps</p>
+                <p id="zero-rep-title" ref={zeroRepTitleRef} tabIndex={-1} aria-live="polite" className="text-sm font-bold outline-none">The camera didn't count any reps</p>
                 <p className="text-xs text-muted-foreground mt-1">
                   If you did set {guidedSetsDoneThisStep + 1}, enter your reps to save it. Otherwise go back to the set; nothing is saved.
                 </p>

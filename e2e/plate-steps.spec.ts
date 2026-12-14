@@ -172,6 +172,12 @@ test("A pain-capped kg load is on a plate at or under the cap: 62.5 kg × 70% �
 
   await page.goto("/workout");
   await expect(page.getByTestId("text-suggested-weight")).toHaveText("42.5", { timeout: 30_000 });
+  // The badge states the cut she sees (42.5 of 62.5 = −32%), not the rule's
+  // −30% (on main it read "Pain deload −30%" next to a 68% load), and the
+  // reason calls 70% a ceiling.
+  await expect(page.getByTestId("text-suggested-weight-original")).toContainText("62.5");
+  await expect(page.getByTestId("badge-pain-deload")).toHaveText(/−32%/);
+  await expect(page.getByTestId("text-progression-reason")).toContainText("capped at 70%");
   await page.getByTestId("section-suggested").scrollIntoViewIfNeeded();
   await evidence(page, "plate-caps-kg-pain");
 });
