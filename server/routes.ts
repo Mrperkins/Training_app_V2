@@ -4694,13 +4694,15 @@ export async function registerRoutes(
     set4Reps: z.number().int().min(0).max(50),
     currentWeightLb: z.number().positive(),
     workoutLogId: z.number().int().nullable().optional(),
+    // The set those reps were on (Set 4 of the standard scheme), for the reason text.
+    setNumber: z.number().int().min(1).max(20).optional(),
   });
   app.post("/api/workout/apre/next-week", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
       const parsed = apreNextWeekSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-      const { programExerciseId, set4Reps, currentWeightLb } = parsed.data;
+      const { programExerciseId, set4Reps, currentWeightLb, setNumber } = parsed.data;
       const pe = await loadProgramExerciseForUser(userId, programExerciseId);
       if (!pe) return res.status(404).json({ message: "Program exercise not found" });
       const mode = pe.progressionMode;
@@ -4714,7 +4716,7 @@ export async function registerRoutes(
       );
       const { apreAdjustment } = await import("./algorithms");
       const apreUnit: PlateUnit = (await storage.getUserProfile(userId).catch(() => undefined))?.unitWeight === "kg" ? "kg" : "lb";
-      const nextWeek = apreAdjustment(mode, set4Reps, currentWeightLb, isUpper, apreUnit);
+      const nextWeek = apreAdjustment(mode, set4Reps, currentWeightLb, isUpper, apreUnit, `set ${setNumber ?? 4}`);
 
       const coach = await storage.getCoachForClient(userId);
       let suggestion = null;

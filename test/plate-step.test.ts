@@ -174,3 +174,19 @@ test("swap: a kg athlete's suggested load is the nearest 2.5 kg, a lb athlete's 
     .filter(r => r.exerciseId === 2);
   assert.equal((lb.recommendedLoadLb ?? 0) % 5, 0);
 });
+
+test("swap: a bodyweight or band alternative gets no plate load; a loaded one keeps one", () => {
+  // On main an 80 kg squatter was told "Air Squat · 45 kg" (65% of her load),
+  // and choosing it wrote 45 kg into her sets.
+  const target = { exerciseId: 1, name: "Back Squat", muscleGroup: "legs", equipment: "barbell", primaryMover: "quads" } as any;
+  const air = { exerciseId: 2, name: "Air Squat", muscleGroup: "legs", equipment: "bodyweight", primaryMover: "quads" } as any;
+  const band = { exerciseId: 3, name: "Band Squat", muscleGroup: "legs", equipment: "band", primaryMover: "quads" } as any;
+  const goblet = { exerciseId: 4, name: "Goblet Squat", muscleGroup: "legs", equipment: "dumbbell", primaryMover: "quads" } as any;
+  for (const loadUnit of ["kg", "lb"] as const) {
+    const recs = scoreEquipmentAwareSwaps({ target, candidates: [target, air, band, goblet], targetEstimated1RmLb: 100 * LB_PER_KG, loadUnit });
+    const by = new Map(recs.map(r => [r.exerciseId, r.recommendedLoadLb]));
+    assert.equal(by.get(2), null, `${loadUnit} air squat`);
+    assert.equal(by.get(3), null, `${loadUnit} band squat`);
+    assert.ok((by.get(4) ?? 0) > 0, `${loadUnit} goblet squat keeps a load`);
+  }
+});
