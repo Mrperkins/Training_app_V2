@@ -921,7 +921,7 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
   return (
     <div
       className="mx-4 mt-4"
-      style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}
+      style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.amber}`, padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8 }}
       data-testid={`card-${type}`}
     >
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -955,13 +955,16 @@ function WarmupCooldown({ type, muscleGroups, onSkip, checkedItems, onToggleItem
           </Button>
         </div>
       </div>
-      <div className="space-y-2" id={`list-${type}`}>
+      {/* Rows touch (each row is a ≥ 24 px target on its own): with an 8 px
+          gap and 32 px rows the open list pushed Log Set 1 below the fold on
+          a 390 × 844 phone (P2 before/after pass, 2026-12-14). */}
+      <div id={`list-${type}`}>
         {items.map((item, i) => {
           const isChecked = checkedSet.has(item);
           return (
             // The whole row is the label: it names the checkbox for screen
             // readers and makes the text a tap target, not just the 16px box.
-            <label key={i} htmlFor={`${type}-item-${i}`} className="flex items-center gap-2 cursor-pointer" style={{ minHeight: 32 }} data-testid={`label-${type}-${i}`}>
+            <label key={i} htmlFor={`${type}-item-${i}`} className="flex items-center gap-2 cursor-pointer" style={{ minHeight: 28 }} data-testid={`label-${type}-${i}`}>
               <Checkbox
                 id={`${type}-item-${i}`}
                 checked={isChecked}
@@ -3897,6 +3900,12 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
           const original = progression.uncappedSuggestedWeight;
           const showOriginal = !!painCap && typeof original === "number" && original > shown;
           const fmt = (w: number) => formatLoad(w, weightUnit);
+          // The badge states the cut she sees. A capped load rounds down to
+          // her plates (the cap is a ceiling), so a 70% cap of 62.5 kg is
+          // 42.5 kg, −32%; "−30%" there was not what the numbers showed.
+          // Only when pain is the cap that set the load: a stricter forced
+          // deload or readiness cap would otherwise read as pain's cut.
+          const painBinds = !!painCap && painCap.capPct <= (progression.loadCap?.capPct ?? painCap.capPct) + 1e-6;
           return (
             <div className="flex items-center gap-3 flex-wrap">
               <span data-testid="icon-progression-direction" data-icon={config.iconName} aria-hidden="true" style={{ flexShrink: 0 }}>
@@ -3925,7 +3934,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
                     }}
                     data-testid="badge-pain-deload"
                   >
-                    Pain deload −{painCap.reductionPct}%
+                    Pain deload −{painBinds && showOriginal ? Math.round((1 - shown / original!) * 100) : painCap.reductionPct}%
                   </span>
                 )}
               </div>

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { capLoadLb, heldLoadLb, increasedLoadLb, plateStep, roundLoadLb } from "../shared/plate-step";
+import { apreLoadLb, capLoadLb, heldLoadLb, increasedLoadLb, plateStep, roundLoadLb, swapLoadLb } from "../shared/plate-step";
+import { apreAdjustment, scoreEquipmentAwareSwaps } from "../server/algorithms";
 import { formatLoad, lbToEntryText, LB_PER_KG } from "../shared/weight-entry";
 
 const kgOf = (lb: number) => lb / LB_PER_KG;
@@ -121,4 +122,55 @@ test("hold: never heavier than her last load; change-plate loads hold as themsel
       if (unit === "kg") assert.ok(onKgStep(h, 1.25));
     }
   }
+});
+
+test("APRE: a kg athlete's load is on 1.25 kg steps and moves in the chart's direction", () => {
+  const sixty = 60 * LB_PER_KG; // 132.277 lb, as the logger stores 60 kg
+  // On main: 60 kg + 5 lb rounded to 2.5 lb = 137.5 lb = 62.37 kg (no plates make it).
+  const up = apreAdjustment("apre-6", 9, sixty, true, "kg");
+  assert.equal(formatLoad(up.proposedWeightLb, "kg"), "62.5");
+  assert.ok(onKgStep(up.proposedWeightLb, 1.25));
+  assert.match(up.reasoning, /\+2\.5 kg/);
+  assert.doesNotMatch(up.reasoning, / lb\b/);
+  // −2.5 lb (−1.13 kg) is one 1.25 kg step down, never no change.
+  assert.equal(formatLoad(apreAdjustment("apre-10", 7, sixty, true, "kg").proposedWeightLb, "kg"), "58.75");
+  // "Same" holds; never above her load (61.23 kg from an old 135 lb log holds at 60).
+  assert.equal(formatLoad(apreAdjustment("apre-6", 6, sixty, true, "kg").proposedWeightLb, "kg"), "60");
+  assert.ok(apreAdjustment("apre-6", 6, 135, false, "kg").proposedWeightLb <= 135);
+  // Every delta, from a range of kg loads: on a plate, strictly in the delta's direction.
+  for (let kg = 20; kg <= 200; kg += 1.25) {
+    const lb = Math.round(kg * LB_PER_KG * 1000) / 1000;
+    for (const d of [-15, -10, -5, -2.5, 2.5, 5, 10, 15]) {
+      const v = apreLoadLb(lb, d, "kg");
+      assert.ok(onKgStep(v, 1.25), `${kg} kg ${d}`);
+      assert.ok(d > 0 ? v > lb : v < lb, `${kg} kg ${d} → ${kgOf(v)}`);
+    }
+  }
+});
+
+test("APRE: a pound athlete's loads are unchanged (2.5 lb grid)", () => {
+  // Off-grid loads too (a former kg log of 132.277, a typed 137): cold review
+  // found "same" rounding them down to 130/135 where main gave 132.5/137.5.
+  for (let lb = 45; lb <= 405; lb += 0.7) {
+    for (const d of [-10, -5, -2.5, 0, 5, 10, 15]) {
+      assert.equal(apreLoadLb(lb, d, "lb"), Math.max(0, Math.round((lb + d) / 2.5) * 2.5), `${lb} ${d}`);
+    }
+  }
+  assert.equal(apreAdjustment("apre-6", 6, 137, true).proposedWeightLb, 137.5);
+  assert.equal(apreLoadLb(132.277, 0, "lb"), 132.5);
+  assert.equal(apreAdjustment("apre-3", 18, 315, false).proposedWeightLb, 330);
+  assert.match(apreAdjustment("apre-3", 18, 315, false).reasoning, /\+15 lb/);
+});
+
+test("swap: a kg athlete's suggested load is the nearest 2.5 kg, a lb athlete's the nearest 5 lb", () => {
+  assert.equal(swapLoadLb(137, "lb"), 135);
+  assert.equal(formatLoad(swapLoadLb(127.2, "kg"), "kg"), "57.5"); // 57.7 kg; main gave 125 lb = 56.7 kg
+  const target = { exerciseId: 1, name: "Back Squat", muscleGroup: "legs", equipment: "barbell", primaryMover: "quads" } as any;
+  const cand = { exerciseId: 2, name: "Leg Press", muscleGroup: "legs", equipment: "machine", primaryMover: "quads" } as any;
+  const [kg] = scoreEquipmentAwareSwaps({ target, candidates: [target, cand], targetEstimated1RmLb: 80 * LB_PER_KG, loadUnit: "kg" })
+    .filter(r => r.exerciseId === 2);
+  assert.ok(kg.recommendedLoadLb != null && onKgStep(kg.recommendedLoadLb, 2.5), `${kgOf(kg.recommendedLoadLb ?? 0)}`);
+  const [lb] = scoreEquipmentAwareSwaps({ target, candidates: [target, cand], targetEstimated1RmLb: 176.37 })
+    .filter(r => r.exerciseId === 2);
+  assert.equal((lb.recommendedLoadLb ?? 0) % 5, 0);
 });

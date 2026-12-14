@@ -301,6 +301,11 @@ test("Guided: Finish with 0 counted reps asks for her reps and never stores a 0-
   // No grey target in the field either: it read as a filled-in value.
   await expect(page.getByTestId("input-zero-rep-reps")).not.toHaveAttribute("placeholder");
   await expect(page.locator("#zero-rep-title")).toBeFocused();
+  // Only the question is a live region. On main the whole panel was
+  // aria-live="assertive", so every keystroke re-announced "Save set · N reps".
+  await expect(page.locator("#zero-rep-title")).toHaveAttribute("aria-live", "polite");
+  await expect(prompt).not.toHaveAttribute("aria-live", /.+/);
+  expect(await page.getByTestId("button-zero-rep-save").evaluate(el => !!el.closest("[aria-live]"))).toBe(false);
   await expect(page.getByTestId("button-zero-rep-save")).toBeDisabled();
   await evidence(page, "guided-zero-rep-prompt");
 

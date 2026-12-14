@@ -12,6 +12,21 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { useUnits } from "@/hooks/use-units";
+import { formatLoad } from "@shared/weight-entry";
+
+type LoadUnit = "lb" | "kg";
+
+/** "62.5 kg" / "135 lb": a stored pound load in her unit. */
+function loadText(lb: number, unit: LoadUnit): string {
+  return `${formatLoad(lb, unit)} ${unit}`;
+}
+
+/** "+2.5 kg": the change between two pound loads as she reads them. */
+function changeText(fromLb: number, toLb: number, unit: LoadUnit): string {
+  const d = Math.round((Number(formatLoad(toLb, unit)) - Number(formatLoad(fromLb, unit))) * 100) / 100;
+  return `${d > 0 ? "+" : ""}${d} ${unit}`;
+}
 
 type ApreSet4Result = {
   protocol: string;
@@ -98,6 +113,8 @@ function panelStyles(borderColor: string): React.CSSProperties {
 
 function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
   const toast = useToast();
+  // A kilogram athlete reads kilograms here too (the panel printed "lb").
+  const unit: LoadUnit = useUnits().weightUnit === "kg" ? "kg" : "lb";
   const qc = useQueryClient();
   const proto = (programExercise.progressionMode || "").toUpperCase();
   // The anchor set is set 3 of the standard 4-set APRE scheme. If the
@@ -226,10 +243,10 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
             Most recent adjustment
           </div>
           <div style={{ fontSize: 12, color: "var(--t-1)", fontFamily: "var(--font-display)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-            <span style={{ color: "var(--volt)" }}>{lastAdj.proposedWeightLb} lb</span>
-            {lastAdj.deltaLb != null && lastAdj.deltaLb !== 0 && (
+            <span style={{ color: "var(--volt)" }}>{loadText(lastAdj.proposedWeightLb, unit)}</span>
+            {lastAdj.previousWeightLb != null && lastAdj.deltaLb != null && lastAdj.deltaLb !== 0 && (
               <span style={{ color: "var(--t-4)", fontWeight: 500, marginLeft: 6 }}>
-                ({lastAdj.deltaLb > 0 ? "+" : ""}{lastAdj.deltaLb} lb vs prior)
+                ({changeText(lastAdj.previousWeightLb, lastAdj.proposedWeightLb, unit)} vs prior)
               </span>
             )}
             {lastAdj.previousReps != null && (
@@ -256,9 +273,9 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
             data-testid={`text-apre-set4-${programExercise.id}`}
             style={{ fontSize: 14, color: "var(--t-1)", fontFamily: "var(--font-display)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
           >
-            Set {set4Idx + 1} → <span style={{ color: "var(--volt)" }}>{result.proposedWeightLb} lb</span>
+            Set {set4Idx + 1} → <span style={{ color: "var(--volt)" }}>{loadText(result.proposedWeightLb, unit)}</span>
             <span style={{ color: "var(--t-4)", fontWeight: 500, marginLeft: 8 }}>
-              ({result.deltaLb > 0 ? "+" : ""}{result.deltaLb} lb · {result.bucket.replace("_", " ")})
+              ({anchorSet ? changeText(anchorSet.weight, result.proposedWeightLb, unit) : ""} · {result.bucket.replace("_", " ")})
             </span>
           </div>
           <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "var(--font-sans)", fontStyle: "italic", lineHeight: 1.45 }}>
@@ -284,9 +301,9 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
                 data-testid={`text-apre-nextweek-${programExercise.id}`}
                 style={{ fontSize: 14, color: "var(--t-1)", fontFamily: "var(--font-display)", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}
               >
-                Use <span style={{ color: "var(--volt)" }}>{nextWeek.proposedWeightLb} lb</span>
+                Use <span style={{ color: "var(--volt)" }}>{loadText(nextWeek.proposedWeightLb, unit)}</span>
                 <span style={{ color: "var(--t-4)", fontWeight: 500, marginLeft: 8 }}>
-                  ({nextWeek.deltaLb > 0 ? "+" : ""}{nextWeek.deltaLb} lb · {nextWeek.bucket.replace("_", " ")})
+                  ({changeText(set4Set.weight, nextWeek.proposedWeightLb, unit)} · {nextWeek.bucket.replace("_", " ")})
                 </span>
               </div>
               <div style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "var(--font-sans)", fontStyle: "italic", lineHeight: 1.45 }}>
@@ -308,6 +325,7 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
 }
 
 function VbtBanner({ programExercise, activeWeightLb, workoutLogId }: Props) {
+  const unit: LoadUnit = useUnits().weightUnit === "kg" ? "kg" : "lb";
   const toast = useToast();
   const qc = useQueryClient();
   const [repInput, setRepInput] = useState("");
@@ -367,7 +385,7 @@ function VbtBanner({ programExercise, activeWeightLb, workoutLogId }: Props) {
             data-testid={`text-vbt-e1rm-${programExercise.id}`}
             style={{ fontSize: 11, color: "var(--t-3)", fontFamily: "var(--font-sans)" }}
           >
-            e1RM <span style={{ color: "var(--t-1)", fontWeight: 700 }}>{lvp.e1RmLb} lb</span>
+            e1RM <span style={{ color: "var(--t-1)", fontWeight: 700 }}>{loadText(lvp.e1RmLb, unit)}</span>
             <span style={{ marginLeft: 6, color: "var(--t-4)" }}>(r²={Number(lvp.rSquared).toFixed(2)})</span>
           </div>
         )}

@@ -1,0 +1,21 @@
+{
+  "tag": "before",
+  "baseURL": "http://localhost:5056",
+  "today-1-morning.overflowPx": 0,
+  "previous-session.ok": true,
+  "reset-day.ok": true,
+  "logger-open.ok": true,
+  "logger-1-start.overflowPx": 0,
+  "log-set-1.ok": true,
+  "rest.after6s": "2:00",
+  "rest-reading.ok": true,
+  "logger-2-rest.overflowPx": 0,
+  "logger-3-320.overflowPx": 0,
+  "finish.ok": true,
+  "logger-4-summary.overflowPx": 0,
+  "check-in.ok": true,
+  "today-2-after-checkin.overflowPx": 0,
+  "today-3-320.overflowPx": 0,
+  "deload-open.ok": true,
+  "logger-5-after-checkin.overflowPx": 12
+}

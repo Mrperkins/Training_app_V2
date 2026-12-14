@@ -63,6 +63,7 @@ import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equi
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
+import { formatLoad } from "@shared/weight-entry";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
 import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
@@ -4615,6 +4616,12 @@ export async function registerRoutes(
     }
   });
 
+  // "+2.5 kg" / "−5 lb": the change she loads, in her unit, for the plan-change log.
+  const apreChangeText = (fromLb: number, toLb: number, unit: PlateUnit): string => {
+    const d = Math.round((Number(formatLoad(toLb, unit)) - Number(formatLoad(fromLb, unit))) * 100) / 100;
+    return `${d >= 0 ? "+" : ""}${d} ${unit}`;
+  };
+
   app.post("/api/workout/apre/anchor", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -4633,7 +4640,9 @@ export async function registerRoutes(
         (exercise.muscleGroup || "").toLowerCase(),
       );
       const { apreAdjustment } = await import("./algorithms");
-      const set4 = apreAdjustment(mode, anchorReps, currentWeightLb, isUpper);
+      // Her unit: a kilogram athlete's APRE load is on kg plates (shared/plate-step.ts).
+      const apreUnit: PlateUnit = (await storage.getUserProfile(userId).catch(() => undefined))?.unitWeight === "kg" ? "kg" : "lb";
+      const set4 = apreAdjustment(mode, anchorReps, currentWeightLb, isUpper, apreUnit);
       // For the next-session recommendation we extrapolate one bucket at the
       // anchor reps too — the actual next-week load is finalized after Set 4
       // (a separate /apre/next-week call submits Set-4 reps). Here we just
@@ -4665,7 +4674,7 @@ export async function registerRoutes(
       }
       void logPlanChange({
         userId, domain: "training", rule: mode,
-        change: `${exercise.name}: set 4 at ${set4.proposedWeightLb} lb (${set4.deltaLb >= 0 ? "+" : ""}${set4.deltaLb} lb)`,
+        change: `${exercise.name}: set 4 at ${formatLoad(set4.proposedWeightLb, apreUnit)} ${apreUnit} (${apreChangeText(currentWeightLb, set4.proposedWeightLb, apreUnit)})`,
         trigger: { exercise: exercise.name, anchorReps, currentWeightLb, upperBody: isUpper, bucket: set4.bucket, table: "Mann APRE chart (Training & Conditioning 2017)", suggestionId: suggestion?.id ?? null },
       });
       res.json({ set4, suggestionId: suggestion?.id ?? null });
@@ -4704,7 +4713,8 @@ export async function registerRoutes(
         (exercise.muscleGroup || "").toLowerCase(),
       );
       const { apreAdjustment } = await import("./algorithms");
-      const nextWeek = apreAdjustment(mode, set4Reps, currentWeightLb, isUpper);
+      const apreUnit: PlateUnit = (await storage.getUserProfile(userId).catch(() => undefined))?.unitWeight === "kg" ? "kg" : "lb";
+      const nextWeek = apreAdjustment(mode, set4Reps, currentWeightLb, isUpper, apreUnit);
 
       const coach = await storage.getCoachForClient(userId);
       let suggestion = null;
@@ -4743,7 +4753,7 @@ export async function registerRoutes(
       }
       void logPlanChange({
         userId, domain: "training", rule: mode,
-        change: `${exercise.name}: next session at ${nextWeek.proposedWeightLb} lb (${nextWeek.deltaLb >= 0 ? "+" : ""}${nextWeek.deltaLb} lb)`,
+        change: `${exercise.name}: next session at ${formatLoad(nextWeek.proposedWeightLb, apreUnit)} ${apreUnit} (${apreChangeText(currentWeightLb, nextWeek.proposedWeightLb, apreUnit)})`,
         trigger: { exercise: exercise.name, set4Reps, currentWeightLb, upperBody: isUpper, bucket: nextWeek.bucket, table: "Mann APRE chart (Training & Conditioning 2017)", suggestionId: suggestion?.id ?? null },
       });
       res.json({ nextWeek, suggestionId: suggestion?.id ?? null });
@@ -5450,7 +5460,8 @@ export async function registerRoutes(
         const locations = mods.sources.filter(s => s.outcome === "reduce_load").map(s => s.location.replace(/_/g, " "));
         painCapBlock = {
           active: true, capPct, reductionPct: mods.loadReductionPct, locations,
-          reason: `Working weight cut ${mods.loadReductionPct}% while ${locations.join(", ") || "your reported pain"} settles.`,
+          // A ceiling: the load rounds down to her plates under it (shared/plate-step.ts).
+          reason: `Working weight capped at ${100 - mods.loadReductionPct}% while ${locations.join(", ") || "your reported pain"} settles.`,
         };
       }
     } catch (painErr) {
@@ -14467,6 +14478,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         targetEstimated1RmLb: e1rm,
         injuryLocations,
         limit: 12,
+        loadUnit: profile?.unitWeight === "kg" ? "kg" : "lb",
       });
       res.json({
         target: { id: target.id, name: target.name, equipment: target.equipment },
