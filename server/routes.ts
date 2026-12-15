@@ -3348,8 +3348,28 @@ export async function registerRoutes(
       const plannedExercises = log.programWorkoutId
         ? await storage.getProgramExercises(log.programWorkoutId)
         : [];
-      // plannedSets[exerciseId] = prescribed number of sets (may be adapted by override)
-      const plannedSets = new Map(plannedExercises.map(pe => [pe.exerciseId, pe.sets]));
+      // Planned sets per program slot. A swapped slot's sets are logged as the
+      // replacement exercise, so the plan is matched by slot
+      // (programExerciseId), never by the slot's original exercise: otherwise
+      // three air squats in a back-squat slot read as an unplanned Air Squat
+      // plus "Back Squat · 0/3 · Skipped" (Codex review of #58).
+      const plannedBySlot = new Map(plannedExercises.map(pe => [pe.id, pe.sets]));
+      const swapsForLog = log.userProgramId != null ? await storage.getExerciseSwaps(log.userProgramId, athleteUserId) : [];
+      const replacementBySlot = new Map(swapsForLog.map(sw => [sw.programExerciseId, sw.replacementExerciseId]));
+      // The planned slots each exercise's sets were logged in.
+      const slotsByExercise = new Map<number, Set<number>>();
+      for (const s of setLogs) {
+        if (s.programExerciseId == null || !plannedBySlot.has(s.programExerciseId)) continue;
+        if (!slotsByExercise.has(s.exerciseId)) slotsByExercise.set(s.exerciseId, new Set());
+        slotsByExercise.get(s.exerciseId)!.add(s.programExerciseId);
+      }
+      const plannedSetsFor = (exerciseId: number): number | null => {
+        const slots = slotsByExercise.get(exerciseId);
+        if (!slots || slots.size === 0) return null;
+        let n = 0;
+        slots.forEach(slot => { n += plannedBySlot.get(slot) ?? 0; });
+        return n;
+      };
 
       // Aggregate by exerciseId — spec-mandated field names: exerciseName, muscleGroup,
       // setsCompleted, setsTotal (planned), bestWeight, bestReps, isSessionPR
@@ -3371,7 +3391,7 @@ export async function registerRoutes(
         if (!ex) continue;
         if (!byExercise.has(s.exerciseId)) {
           // setsTotal = planned prescription; fall back to actual logged count if not in plan
-          const planned = plannedSets.get(s.exerciseId) ?? 0;
+          const planned = plannedSetsFor(s.exerciseId) ?? 0;
           byExercise.set(s.exerciseId, {
             exerciseId: s.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
             setsCompleted: 0, setsTotal: planned, bestWeight: 0, bestReps: 0,
@@ -3392,18 +3412,22 @@ export async function registerRoutes(
       // For exercises with no planned prescription, setsTotal should mirror setsCompleted
       // so the breakdown column reads "3/3 sets" rather than a meaningless ratio.
       for (const entry of byExercise.values()) {
-        if (!plannedSets.has(entry.exerciseId)) {
+        if (plannedSetsFor(entry.exerciseId) == null) {
           entry.setsTotal = entry.setsCompleted;
         }
       }
 
-      // Also include planned exercises that were never started (0 sets completed)
+      // Also include planned slots that were never started (0 sets completed),
+      // as the exercise the slot is now (its replacement when swapped).
+      const loggedSlots = new Set(setLogs.map(s => s.programExerciseId));
       for (const pe of plannedExercises) {
-        if (!byExercise.has(pe.exerciseId)) {
-          const ex = exMap.get(pe.exerciseId);
+        if (loggedSlots.has(pe.id)) continue;
+        const slotExerciseId = replacementBySlot.get(pe.id) ?? pe.exerciseId;
+        if (!byExercise.has(slotExerciseId)) {
+          const ex = exMap.get(slotExerciseId);
           if (!ex) continue;
-          byExercise.set(pe.exerciseId, {
-            exerciseId: pe.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
+          byExercise.set(slotExerciseId, {
+            exerciseId: slotExerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
             setsCompleted: 0, setsTotal: pe.sets, bestWeight: 0, bestReps: 0,
             isSessionPR: false, isFirstLog: false, volume: 0,
           });

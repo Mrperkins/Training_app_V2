@@ -148,3 +148,42 @@ test("Redo after a swap re-logs a set as the lift it was done as", async ({ page
   expect(s1.exerciseId, "set 1 is still her back squat").toBe(row.exerciseId);
   expect(s2.exerciseId).toBe(airId);
 });
+
+test("The workout summary counts a swapped slot's sets against its plan, with no phantom skipped original", async ({ page }) => {
+  // Codex review of #58: once sets carry the replacement's id, the summary
+  // keyed the plan by the original lift: three air squats in a back-squat
+  // slot read as Air Squat 3/3 plus "Back Squat · 0/3 · Skipped", and one
+  // air squat after End Early read 1/1 instead of 1/3.
+  const { row, day1, userProgramId } = await kgSquatter(page);
+  const airId = await airSquatId(page);
+  const planned = await json<Array<{ id: number; exerciseId: number; sets: number }>>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  const slot = planned.find(p => p.id === row.id)!;
+  const swap = await page.request.post(`/api/user-programs/${userProgramId}/swaps`, {
+    data: { programExerciseId: row.id, originalExerciseId: row.exerciseId, replacementExerciseId: airId, reason: "equipment_unavailable" },
+  });
+  expect(swap.ok(), await swap.text()).toBeTruthy();
+  type Summary = { exercises: Array<{ exerciseId: number; exerciseName: string; setsCompleted: number; setsTotal: number }> };
+
+  const session = async (sets: number) => {
+    const log = await page.request.post("/api/workout-logs", { data: { userProgramId, programWorkoutId: day1.id } });
+    const { id } = await log.json() as { id: number };
+    for (let n = 1; n <= sets; n++) {
+      const s = await page.request.post("/api/set-logs", {
+        data: { workoutLogId: id, programExerciseId: row.id, exerciseId: airId, setNumber: n, weight: null, reps: 15, rpe: 6, completed: true },
+      });
+      expect(s.ok(), await s.text()).toBeTruthy();
+    }
+    expect((await page.request.patch(`/api/workout-logs/${id}`, { data: { isFinished: true } })).ok()).toBeTruthy();
+    return json<Summary>(page.request, `/api/workout-logs/${id}/summary`);
+  };
+
+  const full = await session(slot.sets);
+  const air = full.exercises.find(e => e.exerciseId === airId)!;
+  expect([air.setsCompleted, air.setsTotal]).toEqual([slot.sets, slot.sets]);
+  expect(full.exercises.filter(e => e.exerciseId === row.exerciseId), "no skipped back squat").toHaveLength(0);
+
+  const early = await session(1);
+  const air1 = early.exercises.find(e => e.exerciseId === airId)!;
+  expect([air1.setsCompleted, air1.setsTotal]).toEqual([1, slot.sets]);
+  expect(early.exercises.filter(e => e.exerciseId === row.exerciseId)).toHaveLength(0);
+});
