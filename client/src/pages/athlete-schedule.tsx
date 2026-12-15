@@ -14,6 +14,8 @@ import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { fetchJson } from "@/lib/queryClient";
 import type { ProgramExercise, Exercise, SetLog } from "@shared/schema";
+import { useUnits } from "@/hooks/use-units";
+import { formatLoad, LB_PER_KG } from "@shared/weight-entry";
 import {
   V, Ico, PhaseProgressBar,
   REST_KEY, RECOVERY_KEY,
@@ -511,23 +513,38 @@ function SessionDetailCard({
     enabled: isPast && log?.id != null,
     queryFn: () => fetchJson(`/api/workout-logs/${log!.id}/sets`),
   });
-  const loggedByExercise = useMemo(() => {
+  // Logged sets per planned slot. A swapped slot's sets are stored as the
+  // replacement exercise (#58), so they are matched by slot
+  // (programExerciseId), never by the slot's original exercise: otherwise
+  // a Back Squat → Air Squat day read "Back Squat · 0 of 3 sets · Not
+  // logged" and her air squats vanished (Session B, 2026-12-15). A set with
+  // no known slot falls back to its exercise.
+  const loggedBySlot = useMemo(() => {
     const m = new Map<number, SetLog[]>();
+    const rows = exQ.data ?? [];
+    const slotIds = new Set(rows.map(pe => pe.id));
     for (const s of (setsQ.data ?? [])) {
-      const arr = m.get(s.exerciseId) ?? [];
+      const slot = s.programExerciseId != null && slotIds.has(s.programExerciseId)
+        ? s.programExerciseId
+        : rows.find(pe => pe.exerciseId === s.exerciseId)?.id;
+      if (slot == null) continue;
+      const arr = m.get(slot) ?? [];
       arr.push(s);
-      m.set(s.exerciseId, arr);
+      m.set(slot, arr);
     }
     m.forEach((arr) => arr.sort((a: SetLog, b: SetLog) => a.setNumber - b.setNumber));
     return m;
-  }, [setsQ.data]);
+  }, [setsQ.data, exQ.data]);
+  // Stored loads are pounds; she reads them in her own unit.
+  const { weightUnit } = useUnits();
+  const unit = weightUnit === "kg" ? "kg" : "lb";
   const totalVolume = useMemo(() => {
     let v = 0;
     for (const s of (setsQ.data ?? [])) {
       if (s.completed && s.weight != null && s.reps != null) v += s.weight * s.reps;
     }
-    return Math.round(v);
-  }, [setsQ.data]);
+    return Math.round(unit === "kg" ? v / LB_PER_KG : v);
+  }, [setsQ.data, unit]);
   const completedSetCount = (setsQ.data ?? []).filter(s => s.completed).length;
   const showLogged = isPast && !!log;
 
@@ -592,7 +609,7 @@ function SessionDetailCard({
             </div>
             <div style={{ flex: 1, display: "flex", gap: 12, flexWrap: "wrap" }}>
               <Stat label="Sets" value={String(completedSetCount)} testid="stat-log-sets" />
-              <Stat label="Volume" value={`${totalVolume.toLocaleString()} lb`} testid="stat-log-volume" />
+              <Stat label="Volume" value={`${totalVolume.toLocaleString("en-US")} ${unit}`} testid="stat-log-volume" />
               {log?.duration != null && (
                 <Stat label="Time" value={`${Math.round(log.duration / 60)} min`} testid="stat-log-time" />
               )}
@@ -607,9 +624,13 @@ function SessionDetailCard({
           <div style={{ fontSize: 12, color: V.muted, padding: "10px 0" }}>Loading exercises…</div>
         )}
         {!exQ.isLoading && (exQ.data ?? []).map((pe, i, arr) => {
-          const logged = showLogged ? (loggedByExercise.get(pe.exerciseId) ?? []) : [];
+          const logged = showLogged ? (loggedBySlot.get(pe.id) ?? []) : [];
           const completedSets = logged.filter(s => s.completed);
           const hasLogged = showLogged && completedSets.length > 0;
+          // The lift she did: a swapped slot names its replacement and says
+          // what was planned.
+          const doneAs = completedSets.find(s => s.exerciseId !== pe.exerciseId)?.exerciseId ?? null;
+          const shownId = doneAs ?? pe.exerciseId;
           return (
             <div key={pe.id} data-testid={`row-exercise-${pe.id}`} style={{
               display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 0",
@@ -625,11 +646,16 @@ function SessionDetailCard({
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12, color: V.off }}>
-                  {exNameById.get(pe.exerciseId) ?? `Exercise #${pe.exerciseId}`}
+                  {exNameById.get(shownId) ?? `Exercise #${shownId}`}
                   {!showLogged && <span style={{ color: V.muted }}> {pe.sets}×{pe.reps}</span>}
                   {showLogged && (
                     <span style={{ color: V.muted, marginLeft: 4 }}>
                       · {completedSets.length} of {pe.sets} sets
+                    </span>
+                  )}
+                  {doneAs != null && (
+                    <span data-testid={`text-swapped-from-${pe.id}`} style={{ display: "block", color: V.muted, fontSize: 10, marginTop: 1 }}>
+                      swapped from {exNameById.get(pe.exerciseId) ?? "the planned lift"}
                     </span>
                   )}
                 </div>
@@ -646,7 +672,7 @@ function SessionDetailCard({
                         borderRadius: 6, padding: "1px 6px",
                         textDecoration: s.completed ? "none" : "line-through",
                       }}>
-                        {s.weight != null ? `${s.weight}×` : ""}{s.reps ?? "—"}
+                        {s.weight != null ? `${formatLoad(s.weight, unit)}×` : ""}{s.reps ?? "—"}
                         {s.rpe != null ? ` @${s.rpe}` : ""}
                       </span>
                     ))}
