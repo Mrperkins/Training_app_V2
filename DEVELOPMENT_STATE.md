@@ -26,7 +26,7 @@ _Last updated: 2026-12-15 (Session B)_
 
 ## 2026-12-15 Session B — independent evaluation of #58
 - **#58 held up** on my gates (above) and in the real app at 390/320 px (`docs/evidence/2026-12-15-session-b/independent-*`).
-- **Fixed:** Schedule past-day card matches sets by slot and names the lift she did ("swapped from …"); her unit for sets and volume; a model-written Quick Workout is checked by `quickPlanViolations` (tolerance/impact + injury rules) and falls back to the catalog plan.
+- **Fixed:** Schedule past-day card matches sets by slot and names the lift she did ("swapped from …"; a slot swapped mid-exercise lists each lift with its own sets, per Codex); her unit for sets and volume; a model-written Quick Workout is checked by `quickPlanViolations` (tolerance/impact + injury rules) and falls back to the catalog plan.
 - **Open:**
   - Return-to-activity Quick Workout can include a barbell Deadlift (3 × 8–15). Clinical-content question: should rehab/postpartum exclude loaded barbell hinges? (founder / professional review)
   - AI build is metered even when the model's plan is refused or fails (pre-existing).

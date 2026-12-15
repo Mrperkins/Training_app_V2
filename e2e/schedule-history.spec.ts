@@ -45,7 +45,7 @@ type Row = { id: number; exerciseId: number; sets: number };
  * An athlete who started her program last Monday and finished Day 1 that
  * day, with its first slot swapped. Returns the past day and the rows.
  */
-async function pastSessionWith(page: Page, db: pg.Client, opts: { unit: "kg" | "lb"; swapTo?: string; weightKg?: number }) {
+async function pastSessionWith(page: Page, db: pg.Client, opts: { unit: "kg" | "lb"; swapTo?: string; weightKg?: number; setsBeforeSwapLb?: { sets: number; weightLb: number } }) {
   const { day1 } = await athleteWithProgram(page);
   if (opts.unit === "kg") {
     expect((await page.request.patch("/api/me/preferences", { data: { unitWeight: "kg" } })).status()).toBe(200);
@@ -73,7 +73,10 @@ async function pastSessionWith(page: Page, db: pg.Client, opts: { unit: "kg" | "
   const weight = opts.weightKg != null ? Number((opts.weightKg * LB_PER_KG).toFixed(3)) : null;
   for (let n = 1; n <= first.sets; n++) {
     const s = await page.request.post("/api/set-logs", {
-      data: { workoutLogId: logId, programExerciseId: first.id, exerciseId: loggedId, setNumber: n, weight, reps: 5, rpe: 7, completed: true },
+      // Sets done before she swapped are the original lift, with its load.
+      data: n <= (opts.setsBeforeSwapLb?.sets ?? 0)
+        ? { workoutLogId: logId, programExerciseId: first.id, exerciseId: first.exerciseId, setNumber: n, weight: opts.setsBeforeSwapLb!.weightLb, reps: 5, rpe: 8, completed: true }
+        : { workoutLogId: logId, programExerciseId: first.id, exerciseId: loggedId, setNumber: n, weight, reps: 5, rpe: 7, completed: true },
     });
     expect(s.ok(), await s.text()).toBeTruthy();
   }
@@ -127,6 +130,31 @@ test.describe("Schedule past-day card (real backend, backdated rows)", () => {
     await row.scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await evidence(page, "schedule-past-day-swapped-slot-320");
+  });
+
+  // Codex review of #59: a slot can hold two lifts (a set before the swap,
+  // the rest after). The card must not label the weighted back squat as an
+  // air squat.
+  test("a slot swapped mid-exercise shows each lift with its own sets", async ({ page }) => {
+    const { day, first, originalName, loggedName } = await pastSessionWith(page, db, {
+      unit: "lb", swapTo: "Air Squat", setsBeforeSwapLb: { sets: 1, weightLb: 225 },
+    });
+    const card = await openDay(page, day);
+    const row = card.getByTestId(`row-exercise-${first.id}`);
+    await expect(row).toContainText(`${originalName} → ${loggedName}`);
+    await expect(row).toContainText(`${first.sets} of ${first.sets} sets`);
+    const exercises = await json<Array<{ id: number; name: string }>>(page.request, "/api/exercises");
+    const idOf = (name: string) => exercises.find(e => e.name === name)!.id;
+    const original = card.getByTestId(`logged-sets-${first.id}-${idOf(originalName)}`);
+    const swapped = card.getByTestId(`logged-sets-${first.id}-${idOf(loggedName)}`);
+    await expect(original).toContainText(originalName);
+    await expect(original).toContainText("225×5");
+    await expect(swapped).toContainText(loggedName);
+    await expect(swapped).not.toContainText("225");
+    // Her original lift is in the slot, so it isn't "swapped from" anything.
+    await expect(row).not.toContainText("swapped from");
+    await row.scrollIntoViewIfNeeded();
+    await evidence(page, "schedule-past-day-mid-exercise-swap");
   });
 
   test("a kilogram athlete's past sets and volume read in kg", async ({ page }) => {

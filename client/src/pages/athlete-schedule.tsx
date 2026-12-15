@@ -629,8 +629,19 @@ function SessionDetailCard({
           const hasLogged = showLogged && completedSets.length > 0;
           // The lift she did: a swapped slot names its replacement and says
           // what was planned.
-          const doneAs = completedSets.find(s => s.exerciseId !== pe.exerciseId)?.exerciseId ?? null;
-          const shownId = doneAs ?? pe.exerciseId;
+          // A slot can hold two lifts: sets before a mid-exercise swap are
+          // the original, the rest the replacement (Codex review of #59).
+          // Each keeps its own name and sets, in the order she did them.
+          const liftIds: number[] = [];
+          for (const s of completedSets) if (!liftIds.includes(s.exerciseId)) liftIds.push(s.exerciseId);
+          const nameOf = (id: number) => exNameById.get(id) ?? `Exercise #${id}`;
+          const title = liftIds.length ? liftIds.map(nameOf).join(" → ") : nameOf(pe.exerciseId);
+          const swappedFrom = liftIds.length > 0 && !liftIds.includes(pe.exerciseId);
+          const setGroups: Array<{ exerciseId: number; sets: SetLog[] }> = [];
+          for (const s of logged) {
+            const g = setGroups.find(x => x.exerciseId === s.exerciseId);
+            if (g) g.sets.push(s); else setGroups.push({ exerciseId: s.exerciseId, sets: [s] });
+          }
           return (
             <div key={pe.id} data-testid={`row-exercise-${pe.id}`} style={{
               display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 0",
@@ -646,24 +657,29 @@ function SessionDetailCard({
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12, color: V.off }}>
-                  {exNameById.get(shownId) ?? `Exercise #${shownId}`}
+                  {title}
                   {!showLogged && <span style={{ color: V.muted }}> {pe.sets}×{pe.reps}</span>}
                   {showLogged && (
                     <span style={{ color: V.muted, marginLeft: 4 }}>
                       · {completedSets.length} of {pe.sets} sets
                     </span>
                   )}
-                  {doneAs != null && (
+                  {swappedFrom && (
                     <span data-testid={`text-swapped-from-${pe.id}`} style={{ display: "block", color: V.muted, fontSize: 10, marginTop: 1 }}>
                       swapped from {exNameById.get(pe.exerciseId) ?? "the planned lift"}
                     </span>
                   )}
                 </div>
                 {hasLogged && (
-                  <div data-testid={`logged-sets-${pe.id}`} style={{
-                    display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4,
+                  <div data-testid={`logged-sets-${pe.id}`} style={{ marginTop: 4 }}>
+                  {setGroups.map(group => (
+                  <div key={group.exerciseId} data-testid={`logged-sets-${pe.id}-${group.exerciseId}`} style={{
+                    display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, marginTop: 2,
                   }}>
-                    {logged.map(s => (
+                    {setGroups.length > 1 && (
+                      <span style={{ fontSize: 10, color: V.muted, marginRight: 2 }}>{nameOf(group.exerciseId)}</span>
+                    )}
+                    {group.sets.map(s => (
                       <span key={s.id} style={{
                         fontSize: 10, fontWeight: 700,
                         color: s.completed ? V.off : V.muted,
@@ -676,6 +692,8 @@ function SessionDetailCard({
                         {s.rpe != null ? ` @${s.rpe}` : ""}
                       </span>
                     ))}
+                  </div>
+                  ))}
                   </div>
                 )}
                 {showLogged && !hasLogged && (
