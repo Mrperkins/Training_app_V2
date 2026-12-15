@@ -30,6 +30,7 @@ _Last updated: 2026-12-15 (Session A)_
 - **P3 slice: Quick Workout is built from her goal profile.** It picked one of four generic goals from the legacy pathway (return-to-activity athlete with pathway general → "Strength": 5-rep barbell primaries, box jumps). Now: chip "My goal · <goal>" by default; with no chip the server reads her stored profile; the profile sets reps, rest, effort cue, selection, lead jump (power/sport), conditioning block (endurance/healthspan), circuit (endurance); return to activity gets no jumps/impact moves and skill ≤ 2, also when she picks a chip. The plan summary states what her goal set. Ten goals → ten distinct sessions (unit-tested). Legacy `intent` clients unchanged.
 - **Fixed (cold review): a clinical pathway now outranks a stored goal** (`goalOfProfile`); a "power" athlete moved to postpartum got a power session.
 - Cold review of `18d3dd6`: 2 × P1, 5 × P2, 4 × P3, all fixed on the final head except the two below.
+- Codex (P2, fixed): the workout summary matched the plan by the original exercise (phantom "Back Squat · 0/3 · Skipped"; 1/1 instead of 1/3); now matched by slot.
 - **Open (P3, new):**
   - `rehabPathway` (coach-set protocol) is not considered by `goalOfProfile`; only `pathway` is. Needs a product rule on what an active coach protocol means for goal-driven sessions.
   - Guided coach still stores `weight: 0` for a set with no carried load (pre-existing).
