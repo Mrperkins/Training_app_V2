@@ -41,7 +41,11 @@ test("new athlete: onboarding → program → workout → history", async ({ pag
   await log.click();
   await expect(page.getByRole("button", { name: /log set 2\//i })).toBeVisible();
   await page.getByPlaceholder(/weight/i).first().fill("35");
+  // The logger saves after the tap; wait for set 2's save to land before
+  // reading the server (CI read /sets first once: 1 of 2 on #58).
+  const set2Saved = page.waitForResponse(r => r.url().endsWith("/api/set-logs") && r.request().method() === "POST" && (r.request().postDataJSON() as { setNumber?: number })?.setNumber === 2);
   await page.getByRole("button", { name: /log set 2\//i }).click();
+  expect((await set2Saved).ok()).toBe(true);
 
   // Sets are persisted server-side as they are logged.
   const inProgress = await json<{ id: number } | null>(page.request, "/api/workout-logs/in-progress");
