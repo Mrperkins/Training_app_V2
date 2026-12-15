@@ -56,7 +56,7 @@ import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from
 import * as formEngine from "@shared/form-engine";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
-  generateQuickWorkout, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
+  generateQuickWorkout, quickGoalFor, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
   type QuickFocus, type QuickGoal, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
@@ -67,7 +67,7 @@ import { resolveLoggedExerciseId } from "@shared/exercise-swap";
 import { formatLoad } from "@shared/weight-entry";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
-import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, type TrainingGoalKey } from "@shared/training-goals";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -19072,7 +19072,10 @@ Return ONLY valid JSON with this exact structure:
   // equipment: ["bodyweight"|"dumbbells"|…]} and keep working.
   const microGenSchema = z.object({
     durationMinutes: z.number().int().min(5).max(90),
-    intent: z.enum(["mobility", "strength", "cardio", "hypertrophy", "general", "fatLoss"]).default("strength"),
+    // Legacy clients send `intent`; the Quick Workout screen sends `goal` only
+    // when she picks a chip for this session. With neither, her own goal
+    // profile (shared/training-goals.ts) builds the session.
+    intent: z.enum(["mobility", "strength", "cardio", "hypertrophy", "general", "fatLoss"]).optional(),
     focus: z.enum(QUICK_FOCUSES).optional(),
     goal: z.enum(QUICK_GOALS).optional(),
     equipment: z.array(z.string().max(40)).max(40).default([]),
@@ -19103,9 +19106,11 @@ Return ONLY valid JSON with this exact structure:
         .filter(isEquipmentToken)));
       const focus: QuickFocus = input.focus
         ?? (input.intent === "mobility" ? "mobility" : input.intent === "cardio" ? "conditioning" : "full");
-      const goal: QuickGoal = input.goal
-        ?? (input.intent === "hypertrophy" ? "hypertrophy" : input.intent === "cardio" || input.intent === "fatLoss" ? "fatLoss" : input.intent === "general" || input.intent === "mobility" ? "general" : "strength");
       const instantProfile = await storage.getUserProfile(userId).catch(() => undefined);
+      const profileGoal: TrainingGoalKey | null = !input.goal && !input.intent ? goalOfProfile(instantProfile) : null;
+      const goal: QuickGoal = input.goal
+        ?? (profileGoal ? quickGoalFor(profileGoal)
+          : input.intent === "hypertrophy" ? "hypertrophy" : input.intent === "cardio" || input.intent === "fatLoss" ? "fatLoss" : input.intent === "general" || input.intent === "mobility" ? "general" : "strength");
       const tier = instantProfile?.experienceTier;
       const instantInput: QuickWorkoutInput = {
         minutes: input.durationMinutes,
@@ -19115,6 +19120,7 @@ Return ONLY valid JSON with this exact structure:
         experience: tier === "novice" ? "beginner" : tier === "intermediate" || tier === "advanced" ? tier : null,
         injuries: (instantProfile?.injuries ?? []).filter(i => i !== "None"),
         seed: input.seed ?? Date.now(),
+        trainingGoal: profileGoal,
       };
 
       if (input.mode === "instant") {
@@ -19176,7 +19182,7 @@ Return ONLY valid JSON with this exact structure:
       }
 
       const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are the Head Coach on the athlete's Aithōs team building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-8 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested focus and goal: mobility = flow/stretch/control, strength = heavy compound resistance, muscle = 8-15 rep hypertrophy work, fat loss / conditioning = HR-elevating circuits and intervals.`;
-      const usr = `Build a ${input.durationMinutes}-minute ${FOCUS_LABELS[focus].toLowerCase()} session for ${GOAL_LABELS[goal].toLowerCase()}.\nEquipment available: ${(equipmentTokens.length ? equipmentTokens : ["bodyweight"]).join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
+      const usr = `Build a ${input.durationMinutes}-minute ${FOCUS_LABELS[focus].toLowerCase()} session for ${(profileGoal ? GOAL_PROFILES[profileGoal].label : GOAL_LABELS[goal]).toLowerCase()}.\nEquipment available: ${(equipmentTokens.length ? equipmentTokens : ["bodyweight"]).join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;
       try {

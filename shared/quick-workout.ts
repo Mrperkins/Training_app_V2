@@ -13,6 +13,7 @@
  */
 import { EXERCISE_CATALOG, type CatalogExercise, type MovementPattern } from "./catalog/exercises";
 import { hasEquipment } from "./equipment";
+import { GOAL_PROFILES, type TrainingGoalKey } from "./training-goals";
 
 export const QUICK_DURATIONS = [10, 15, 20, 30, 45, 60] as const;
 export type QuickDuration = (typeof QUICK_DURATIONS)[number];
@@ -32,6 +33,40 @@ export const GOAL_LABELS: Record<QuickGoal, string> = {
   strength: "Strength", hypertrophy: "Muscle", fatLoss: "Fat loss", general: "General fitness",
 };
 
+/**
+ * The generic dosing family a goal starts from. The goal profile then
+ * refines it (goalProfileDose), so ten goals give ten different sessions,
+ * not four relabelled ones (founder decision 2026-12-01).
+ */
+export function quickGoalFor(goal: TrainingGoalKey): QuickGoal {
+  switch (goal) {
+    case "maximal_strength": case "power": case "athletic_performance": return "strength";
+    case "hypertrophy": case "recomp": return "hypertrophy";
+    case "fat_loss": case "endurance": return "fatLoss";
+    default: return "general";
+  }
+}
+
+// Goal-profile movement families → catalog patterns.
+const FAMILY_PATTERNS: Record<string, MovementPattern[]> = {
+  squat: ["squat"], hinge: ["hinge"], lunge: ["lunge"], single_leg: ["lunge"],
+  h_push: ["h_push"], v_push: ["v_push"], h_pull: ["h_pull"], v_pull: ["v_pull"],
+  isolation: ["curl", "triceps", "chest_iso", "leg_iso", "delts"],
+  plyometric: ["plyo"], ballistic: ["plyo"], olympic: ["plyo"],
+  carry: ["carry"], core: ["core"], rotation: ["core"], calf: ["calves"],
+};
+
+function biasPatterns(goal: TrainingGoalKey): Set<MovementPattern> {
+  return new Set(GOAL_PROFILES[goal].training.selectionBias.flatMap(f => FAMILY_PATTERNS[f] ?? []));
+}
+
+const midpoint = (r: readonly [number, number]) => (r[0] + r[1]) / 2;
+
+/** A tolerance-based goal never gets jumps or high-skill lifts in a quick session. */
+function isToleranceBased(goal: TrainingGoalKey | null | undefined): boolean {
+  return !!goal && GOAL_PROFILES[goal].training.progression === "tolerance_based";
+}
+
 export interface QuickWorkoutInput {
   minutes: number;
   focus: QuickFocus;
@@ -45,6 +80,13 @@ export interface QuickWorkoutInput {
   exclude?: readonly string[];
   /** Variety seed — same seed + same input = same workout. */
   seed?: number;
+  /**
+   * The athlete's own goal (shared/training-goals.ts). When set, the goal
+   * profile — not the four generic chips — sets main-lift reps, rest, effort,
+   * movement preferences and the conditioning share. Absent when she picks
+   * a chip to override it for one session.
+   */
+  trainingGoal?: TrainingGoalKey | null;
 }
 
 export interface QuickExercise {
@@ -136,6 +178,40 @@ function doseFor(ex: CatalogExercise, goal: QuickGoal, focus: QuickFocus, isPrim
   }
 }
 
+/** What the goal profile changes about a dose, and the effort cue it adds. */
+interface GoalDose extends Dose { effort: string | null }
+
+/**
+ * Refine a generic dose with the athlete's goal profile. Only resistance
+ * work changes: conditioning, plyometrics, carries, mobility and timed holds
+ * keep their own dosing. Loaded compound lifts take the profile's main rep
+ * range, isolation lifts its accessory range, the first two lifts its rest
+ * (capped for a short session); every
+ * resistance move gets the profile's reps-in-reserve cue. A quick session has
+ * no ramp-up sets, so no range starts below 3 reps.
+ */
+function goalProfileDose(ex: CatalogExercise, base: Dose, goal: TrainingGoalKey | null | undefined, isPrimary: boolean): GoalDose {
+  if (!goal) return { ...base, effort: null };
+  const t = GOAL_PROFILES[goal].training;
+  const timed = /\d+\s?(s|m|min)\b|hard \//.test(base.reps);
+  if (timed || ["conditioning", "plyo", "carry", "mobility"].includes(ex.pattern)) {
+    return { ...base, effort: null };
+  }
+  const effort = `Leave ${t.rir[0]}–${t.rir[1]} reps in reserve.`;
+  const bw = ex.needs.every(n => n === "bodyweight");
+  const iso = ["curl", "triceps", "delts", "chest_iso", "leg_iso", "calves", "traps", "core", "glute"].includes(ex.pattern);
+  if (bw) return { ...base, effort };
+  const side = /\/side$/.test(base.reps) ? "/side" : "";
+  // Compound lifts take the main range wherever they sit; isolation work the
+  // accessory range. The first two lifts also take the goal's rest, capped
+  // at 150 s so a short session still has room for its working sets.
+  const range = iso ? t.accessoryReps : t.mainReps;
+  const lo = Math.max(3, range[0]);
+  const hi = Math.max(lo, range[1]);
+  const rest = isPrimary && !iso ? Math.max(30, Math.min(150, t.restSec[0])) : base.rest;
+  return { sets: base.sets, reps: `${lo === hi ? lo : `${lo}-${hi}`}${side}`, rest, effort };
+}
+
 function secondsFor(d: Dose, reps: string): number {
   // Interval reps already include their own rest.
   const m = reps.match(/(\d+)s hard \/ (\d+)s easy/);
@@ -158,7 +234,8 @@ function rng(seed: number) {
 
 function eligible(input: QuickWorkoutInput): CatalogExercise[] {
   const available = new Set(["bodyweight", ...input.equipment]);
-  const maxSkill = input.experience === "beginner" ? 2 : 3;
+  const maxSkill = input.experience === "beginner" || isToleranceBased(input.trainingGoal) ? 2 : 3;
+  const noPlyo = isToleranceBased(input.trainingGoal);
   const injuryRules = (input.injuries ?? []).map(i => INJURY_RULES[i]).filter(Boolean);
   const exclude = new Set((input.exclude ?? []).map(n => n.toLowerCase()));
   return EXERCISE_CATALOG.filter(e =>
@@ -166,6 +243,7 @@ function eligible(input: QuickWorkoutInput): CatalogExercise[] {
     && !exclude.has(e.name.toLowerCase())
     && e.skill <= maxSkill
     && hasEquipment(available, e.needs)
+    && !(noPlyo && e.pattern === "plyo")
     && !injuryRules.some(rule => rule(e)));
 }
 
@@ -195,13 +273,14 @@ function score(e: CatalogExercise, input: QuickWorkoutInput, primary: boolean): 
   const tier = Math.max(0, ...e.needs.map(n => LOAD_TIER[n] ?? 0));
   if (input.goal === "strength" || input.goal === "hypertrophy") {
     s += tier;
-    if (primary && input.goal === "strength" && input.experience !== "beginner" && (e.equipment === "barbell" || e.needs.includes("trap_bar"))) s += 1;
+    if (primary && input.goal === "strength" && input.experience !== "beginner" && !isToleranceBased(input.trainingGoal) && (e.equipment === "barbell" || e.needs.includes("trap_bar"))) s += 1;
   } else if (input.goal === "fatLoss") {
     if (e.needs.includes("kettlebell") || e.needs.includes("dumbbells")) s += 1;
   } else {
     s += tier * 0.5;
   }
   if (input.experience === "beginner") s += e.skill === 1 ? 1 : -1;
+  if (input.trainingGoal && biasPatterns(input.trainingGoal).has(e.pattern)) s += 1.2;
   return s;
 }
 
@@ -218,10 +297,22 @@ export function generateQuickWorkout(input: QuickWorkoutInput): QuickPlan {
   const minutes = Math.max(5, Math.min(90, Math.round(input.minutes)));
   const rand = rng(input.seed ?? Date.now());
   const pool = eligible(input);
-  const slots = SLOTS[input.focus] ?? SLOTS.full;
+  const tg = input.trainingGoal ?? null;
+  const profile = tg ? GOAL_PROFILES[tg] : null;
+  let slots = SLOTS[input.focus] ?? SLOTS.full;
+  if (profile && input.focus !== "mobility" && input.focus !== "conditioning" && input.focus !== "core") {
+    // Power and sport goals open with a jump while she is fresh (dropped
+    // when no jump is eligible: knees, ankles, hips, return to activity).
+    const bias = biasPatterns(profile.key);
+    if (bias.has("plyo") && (input.focus === "full" || input.focus === "lower")) slots = [["plyo"], ...slots];
+    // Engine-led goals keep conditioning in even a short session.
+    if (midpoint(profile.training.conditioningShare) >= 0.35) slots = [...slots.slice(0, 2), ["conditioning"], ...slots.slice(2)];
+  }
   const warmup = input.focus === "mobility" ? 0 : minutes >= 20 ? 180 : 60;
   const budget = minutes * 60 - warmup;
-  const circuit = input.focus === "conditioning" || (input.goal === "fatLoss" && input.focus !== "mobility");
+  const circuit = input.focus === "conditioning"
+    || (input.goal === "fatLoss" && input.focus !== "mobility")
+    || (!!profile && input.focus !== "mobility" && midpoint(profile.training.conditioningShare) >= 0.5);
 
   // Pass 1 — pick movements. Each slot is costed at a minimal dose (2 sets)
   // so short sessions still get a balanced spread instead of two exercises.
@@ -229,21 +320,26 @@ export function generateQuickWorkout(input: QuickWorkoutInput): QuickPlan {
   const maxCount = input.focus === "mobility"
     ? Math.max(4, Math.min(10, Math.round(minutes / 1.2)))
     : Math.max(2, Math.min(slots.length, Math.floor(minutes / perExercise) + 1));
-  const chosen: Array<{ ex: CatalogExercise; dose: Dose }> = [];
+  const chosen: Array<{ ex: CatalogExercise; dose: Dose; effort: string | null }> = [];
+  let mainLifts = 0;
   const used = new Set<string>();
   const minCost = (d: Dose) => secondsFor({ ...d, sets: Math.min(d.sets, /hard \/|min$/.test(d.reps) ? d.sets : 2) }, d.reps);
   let floor = 0;
   for (let i = 0; i < slots.length && chosen.length < maxCount; i++) {
-    const primary = i < 2;
+    // The first two strength slots are the main lifts (a lead jump or an
+    // inserted conditioning block is not).
+    const strengthSlot = !slots[i].every(p => p === "plyo" || p === "conditioning");
+    const primary = profile ? strengthSlot && mainLifts < 2 : i < 2;
     const ranked = rankSlot(pool, slots[i], input, primary, rand).filter(e => !used.has(e.name));
     // Avoid back-to-back hits on the same muscle where possible.
     const prev = chosen[chosen.length - 1]?.ex.muscleGroup;
     const pick = ranked.find(e => e.muscleGroup !== prev) ?? ranked[0];
     if (!pick) continue;
-    const dose = doseFor(pick, input.goal, input.focus, primary);
+    const { effort, ...dose } = goalProfileDose(pick, doseFor(pick, input.goal, input.focus, primary), tg, primary);
     const cost = minCost(dose);
     if (chosen.length >= 2 && floor + cost > budget) continue;
-    chosen.push({ ex: pick, dose }); used.add(pick.name); floor += cost;
+    chosen.push({ ex: pick, dose, effort }); used.add(pick.name); floor += cost;
+    if (primary) mainLifts++;
   }
 
   // Pass 2 — start everything at the minimal dose, then add sets back
@@ -277,12 +373,12 @@ export function generateQuickWorkout(input: QuickWorkoutInput): QuickPlan {
     total *= rounds;
   }
 
-  const exercises: QuickExercise[] = chosen.map(({ ex, dose }) => ({
+  const exercises: QuickExercise[] = chosen.map(({ ex, dose, effort }) => ({
     name: ex.name,
     sets: dose.sets,
     reps: dose.reps,
     restSeconds: circuit && dose.rest > 0 ? Math.min(dose.rest, 30) : dose.rest,
-    notes: cueFor(ex),
+    notes: effort ? `${effort} ${cueFor(ex)}`.trim() : cueFor(ex),
     muscleGroup: ex.muscleGroup,
     pattern: ex.pattern,
   }));
@@ -294,9 +390,14 @@ export function generateQuickWorkout(input: QuickWorkoutInput): QuickPlan {
     : circuit
       ? "Circuit: move straight between exercises, rest at the end of each round."
       : "Straight sets: finish every set of one exercise before moving on.";
+  // Say what her goal changed, so the dose is explainable.
+  const goalText = profile && input.focus !== "mobility"
+    ? ` Built for ${profile.label.toLowerCase()}: main lifts ${Math.max(3, profile.training.mainReps[0])}–${Math.max(3, profile.training.mainReps[1])} reps, ${profile.training.rir[0]}–${profile.training.rir[1]} reps in reserve.`
+    : "";
+  const goalLabel = profile ? profile.label : GOAL_LABELS[input.goal];
   return {
-    name: `${minutes}-min ${FOCUS_LABELS[input.focus]}${input.focus === "mobility" || input.focus === "conditioning" ? "" : ` · ${GOAL_LABELS[input.goal]}`}`,
-    summary: `${formatText} ${kitText}${warmup ? ` Includes ${Math.round(warmup / 60)} min to warm up.` : ""}`,
+    name: `${minutes}-min ${FOCUS_LABELS[input.focus]}${input.focus === "mobility" || input.focus === "conditioning" ? "" : ` · ${goalLabel}`}`,
+    summary: `${formatText}${goalText} ${kitText}${warmup ? ` Includes ${Math.round(warmup / 60)} min to warm up.` : ""}`,
     exercises,
     estimatedMinutes: Math.max(1, Math.round((total + warmup) / 60)),
     format: circuit ? "circuit" : "straight",
@@ -317,8 +418,8 @@ export function quickAlternatives(name: string, input: QuickWorkoutInput, limit 
 export function quickExerciseFor(name: string, input: QuickWorkoutInput): QuickExercise | null {
   const ex = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === name.toLowerCase());
   if (!ex) return null;
-  const dose = doseFor(ex, input.goal, input.focus, false);
-  return { name: ex.name, sets: dose.sets, reps: dose.reps, restSeconds: dose.rest, notes: cueFor(ex), muscleGroup: ex.muscleGroup, pattern: ex.pattern };
+  const { effort, ...dose } = goalProfileDose(ex, doseFor(ex, input.goal, input.focus, false), input.trainingGoal, false);
+  return { name: ex.name, sets: dose.sets, reps: dose.reps, restSeconds: dose.rest, notes: effort ? `${effort} ${cueFor(ex)}`.trim() : cueFor(ex), muscleGroup: ex.muscleGroup, pattern: ex.pattern };
 }
 
 function cueFor(ex: CatalogExercise): string {
