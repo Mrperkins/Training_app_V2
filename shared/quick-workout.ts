@@ -420,6 +420,28 @@ export function generateQuickWorkout(input: QuickWorkoutInput): QuickPlan {
 }
 
 /** Same-slot alternatives for swapping one exercise in a generated plan. */
+/**
+ * The exercises in a plan written by a language model that her limits rule
+ * out: impact or jump work for a tolerance-based athlete (return to
+ * activity, rehab, postpartum, intrapartum) and moves her injuries exclude —
+ * the same rules the catalog generator applies. The model is told her
+ * pathway but its output was used unchecked: a postpartum athlete got Box
+ * Jump and Burpee from "Have your Head Coach build it" (Session B,
+ * 2026-12-15). Deterministic engines own clinical constraints; any
+ * violation means the plan is not used.
+ */
+export function quickPlanViolations(names: readonly string[], input: Pick<QuickWorkoutInput, "injuries" | "tolerance" | "trainingGoal">): string[] {
+  const limited = toleranceLimits(input as QuickWorkoutInput);
+  const injuryRules = (input.injuries ?? []).map(i => INJURY_RULES[i]).filter(Boolean);
+  return names.filter(name => {
+    const ex: CatalogExercise = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === name.trim().toLowerCase())
+      // A name outside the catalog is judged by its name alone.
+      ?? ({ name, pattern: /jump|bound|hop\b|plyo/i.test(name) ? "plyo" : "conditioning", equipment: "", needs: [], skill: 1, muscleGroup: "" } as unknown as CatalogExercise);
+    if (limited && (ex.pattern === "plyo" || IMPACT.test(name))) return true;
+    return injuryRules.some(rule => rule(ex));
+  });
+}
+
 export function quickAlternatives(name: string, input: QuickWorkoutInput, limit = 6): string[] {
   const target = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === name.toLowerCase());
   if (!target) return [];

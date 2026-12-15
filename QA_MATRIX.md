@@ -28,4 +28,6 @@ Requirements alignment · functional correctness · real data · persistence · 
 - The E2E server needs `AFFILIATE_PROGRAM_ENABLED=true` (as in `e2e.yml`) and a `SESSION_SECRET` of at least 16 characters.
 - `uniqueEmail` must stay collision-free: specs create several accounts in one millisecond.
 - DB-backed specs (`cycle-ratchet`, `guided-finish`, `plate-steps`, `workout-sync`) read `DATABASE_URL` in the **Playwright runner**, not only the server: export it for `npm run test:e2e`, or 8 tests fail/skip with "needs DATABASE_URL".
+- `e2e/schedule-history.spec.ts` backdates its own `user_programs`/`workout_logs` rows (needs `DATABASE_URL` in the runner) to make a past training day; it guards the Schedule past-day card (swapped slot by slot, her unit).
+- The AI Quick Workout path can be exercised without a real key by pointing `AI_INTEGRATIONS_ANTHROPIC_BASE_URL` at a local stand-in that returns a fixed Messages response (used by B on 2026-12-15 to prove the unchecked-plan defect). This is a test double, not live-model verification.
 - Load rounding (`shared/plate-step.ts`): suggestions round to the nearest plate in her unit; a **capped** load rounds down (the cap is a ceiling) and a **hold** is never above her last load. `e2e/plate-steps.spec.ts` guards both.

@@ -6,6 +6,7 @@ import { EQUIPMENT_TOKENS, FULL_GYM, labelsFromTokens, tokensFromLabels, hasEqui
 import {
   generateQuickWorkout, quickAlternatives, QUICK_DURATIONS, QUICK_FOCUSES, QUICK_GOALS,
 } from "../shared/quick-workout";
+import * as quickWorkout from "../shared/quick-workout";
 
 test("catalog names are unique and every exercise uses known equipment tokens", () => {
   const names = EXERCISE_CATALOG.map(e => e.name.toLowerCase());
@@ -190,4 +191,26 @@ test("return to activity never gets impact work in any focus, and a chip keeps t
       }
     }
   }
+});
+
+// Session B 2026-12-15: "Have your Head Coach build it (AI)" used the model's
+// plan unchecked, so a postpartum athlete got Box Jump and Burpee (proved
+// live against a local stand-in model). The model's plan is now checked by
+// the same deterministic limits as the catalog generator.
+test("a model-written quick plan is checked against her limits", () => {
+  const check = (quickWorkout as Record<string, unknown>).quickPlanViolations as
+    ((names: string[], input: Record<string, unknown>) => string[]) | undefined;
+  assert.equal(typeof check, "function", "quickPlanViolations is exported");
+  const plan = ["Box Jump", "Burpee", "Goblet Squat", "Tuck Jumps (made up)", "Dumbbell Row"];
+  // Return to activity (also rehab, postpartum, intrapartum): no jumps or impact, catalog or not.
+  assert.deepEqual(check!(plan, { tolerance: true }), ["Box Jump", "Burpee", "Tuck Jumps (made up)"]);
+  assert.deepEqual(check!(plan, { trainingGoal: "return_to_activity" }), ["Box Jump", "Burpee", "Tuck Jumps (made up)"]);
+  // Her injuries: knees rule out jumps and burpees even without tolerance limits.
+  assert.deepEqual(check!(plan, { injuries: ["Knees"] }), ["Box Jump", "Burpee", "Tuck Jumps (made up)"]);
+  const barbellHinge = EXERCISE_CATALOG.find(e => e.pattern === "hinge" && e.equipment === "barbell");
+  assert.ok(barbellHinge, "the catalog has a barbell hinge");
+  assert.deepEqual(check!([barbellHinge!.name, "Goblet Squat"], { injuries: ["Lower Back"] }), [barbellHinge!.name]);
+  // No limits: the plan stands.
+  assert.deepEqual(check!(plan, { trainingGoal: "power" }), []);
+  assert.deepEqual(check!(plan, {}), []);
 });

@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-15 (Session A)_
+_Last updated: 2026-12-15 (Session B)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-15 Session B:** #58 held up on my gates on `main` `ad8aa93` (tsc 0, 302/302, build 0, migrate 18/18, drift clean, E2E 96/96). `fix/schedule-past-day-2026-12-15`: the Schedule past-day card dropped a swapped slot's sets ("Back Squat · 0 of 3 · Not logged", a #58 regression) and showed kg sets in pounds; the AI Quick Workout path used the model's plan unchecked (postpartum athlete got Box Jump and Burpee, proved with a local stand-in model). See `docs/engineering-log/2026-12-15.md` → Evaluation.
 - **2026-12-15 Session A:** `feat/swap-truth-2026-12-15` (from `main` `028e3b9`): a swapped lift is stored and shown as the lift she did; Quick Workout is built from her goal profile (P3). See below and `docs/engineering-log/2026-12-15.md`.
 - **2026-12-14 Session B:** #56 held up on my gates on `main` `c94ad53` (tsc 0, 291/291, build 0, migrate 18/18, drift clean, E2E 87/87). `fix/swap-bodyweight-load-2026-12-14`: bodyweight swaps were given a barbell-derived load ("Air Squat · 45 kg", written into her sets); the APRE next-session reason named the anchor set for Set 4 reps. See below and `docs/engineering-log/2026-12-14.md` → Evaluation.
 - **2026-12-14 Session A:** `feat/p2-close-2026-12-14` (from `main` `5de1fde`): P2 closed on a before/after pass; first set on the first screen; kg APRE/swap loads; truthful pain badge; polite 0-rep live region. See below and `docs/engineering-log/2026-12-14.md`.
@@ -22,6 +23,16 @@ _Last updated: 2026-12-15 (Session A)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-15 Session B — independent evaluation of #58
+- **#58 held up** on my gates (above) and in the real app at 390/320 px (`docs/evidence/2026-12-15-session-b/independent-*`).
+- **Fixed:** Schedule past-day card matches sets by slot and names the lift she did ("swapped from …"; a slot swapped mid-exercise lists each lift with its own sets, per Codex); her unit for sets and volume; a model-written Quick Workout is checked by `quickPlanViolations` (tolerance/impact + injury rules) and falls back to the catalog plan.
+- **Open:**
+  - Return-to-activity Quick Workout can include a barbell Deadlift (3 × 8–15). Clinical-content question: should rehab/postpartum exclude loaded barbell hinges? (founder / professional review)
+  - AI build is metered even when the model's plan is refused or fails (pre-existing).
+  - APRE anchor + coach suggestion on a swapped APRE slot use the original exercise (`/api/workout/apre/anchor`); not reproduced.
+  - The AI plan check covers impact and injuries only, not equipment or skill.
+  - Live model behaviour UNVERIFIED (stand-in model only).
 
 ## 2026-12-15 Session A — swapped lifts are the lift she did; goal-driven Quick Workout (P3)
 - **Fixed (P1 integrity, found while fixing B's P2): after a swap, every set was saved as the original lift.** The logger and the guided video coach sent the slot's original exercise id, so ten air squats became a back squat with no weight in her history, Last Session, progression and PRs, and Air Squat never had a history. Pain-engine swaps did the same. Now the logger and guided coach send the replacement; Redo re-logs a set as the exercise it was first logged as (set entries carry `exerciseId`; hydrated from stored sets). `shared/exercise-swap.ts`.

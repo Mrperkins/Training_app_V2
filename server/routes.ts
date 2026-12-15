@@ -56,7 +56,7 @@ import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from
 import * as formEngine from "@shared/form-engine";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
-  generateQuickWorkout, quickGoalFor, isToleranceBased, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
+  generateQuickWorkout, quickGoalFor, isToleranceBased, quickPlanViolations, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
   type QuickFocus, type QuickGoal, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
@@ -19215,6 +19215,11 @@ Return ONLY valid JSON with this exact structure:
         const end = text.lastIndexOf("}");
         const json = start >= 0 && end > start ? text.slice(start, end + 1) : text;
         parsedPlan = microPlanSchema.parse(JSON.parse(json));
+        // Her limits are deterministic: a model plan with a move they rule
+        // out (jumps for return to activity, a knee-loading move for a knee
+        // injury) is not used (shared/quick-workout.ts quickPlanViolations).
+        const violations = quickPlanViolations(parsedPlan.exercises.map(e => e.name), instantInput);
+        if (violations.length) throw new Error(`model plan breaks her limits: ${violations.join(", ")}`);
       } catch (err) {
         console.error("micro generation failed, using fallback:", err);
         // Fall back to the catalog generator — same equipment, goal and
