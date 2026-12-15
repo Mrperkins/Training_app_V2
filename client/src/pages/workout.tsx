@@ -77,6 +77,9 @@ interface SetEntry {
   reps: string;
   rpe: string;
   completed: boolean;
+  /** The exercise this set was logged as. Redo re-logs it as that exercise,
+   *  so a set done before a swap (or a swap reset) keeps the lift she did. */
+  exerciseId?: number;
 }
 
 /**
@@ -1507,7 +1510,7 @@ export default function Workout() {
         const COMPOUND_RX = /squat|deadlift|bench press|overhead press|barbell row|pull[- ]?up|chin[- ]?up|hip thrust|romanian deadlift|\brdl\b|front squat|clean|snatch|press/i;
         const ACCESSORY_GROUPS = new Set(["arms", "biceps", "triceps", "calves", "core", "abs", "forearms", "rear_delts"]);
         list = list.filter(pe => {
-          const ex = exercises?.find(e => e.id === pe.exerciseId);
+          const ex = exercises?.find(e => e.id === effectiveExerciseId(pe, exerciseSwaps));
           if (!ex) return true;
           const isCompound = COMPOUND_RX.test(ex.name);
           if (isCompound) return true;
@@ -1847,6 +1850,7 @@ export default function Workout() {
           reps: sl.reps != null ? String(sl.reps) : "",
           rpe: sl.rpe != null ? String(sl.rpe) : "",
           completed: !!sl.completed,
+          exerciseId: sl.exerciseId ?? undefined,
         };
         next[peId] = arr;
       }
@@ -2128,7 +2132,7 @@ export default function Workout() {
     }
   }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, feedbackAdaptationFetched, inProgressFetched, workoutLogId, resumeConflict]);
 
-  const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean) => {
+  const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean | number) => {
     setSets(prev => {
       const updated = { ...prev };
       updated[peId] = [...(updated[peId] || [])];
@@ -2159,6 +2163,10 @@ export default function Workout() {
       if (!live || live.rpe !== override.rpe) handleSetUpdate(pe.id, setIndex, "rpe", override.rpe);
     }
 
+    // The exercise she did: a swapped slot logs the replacement, so the
+    // original lift's history never absorbs it (shared/exercise-swap.ts). A
+    // set she is correcting (Redo) keeps the exercise it was logged as.
+    const loggedExerciseId = setEntry.exerciseId ?? effectiveExerciseId(pe, exerciseSwaps);
     // Send null for blanks so we never persist a silent zero.
     const weightNum = parseFloat(String(setEntry.weight ?? "").trim());
     const repsNum = parseInt(String(setEntry.reps ?? "").trim(), 10);
@@ -2167,9 +2175,7 @@ export default function Workout() {
       await saveSetMutation.mutateAsync({
         workoutLogId,
         programExerciseId: pe.id,
-        // The exercise she did: a swapped slot logs the replacement, so the
-        // original lift's history never absorbs it (shared/exercise-swap.ts).
-        exerciseId: effectiveExerciseId(pe, exerciseSwaps),
+        exerciseId: loggedExerciseId,
         setNumber: setEntry.setNumber,
         weight: Number.isFinite(weightNum) ? weightNum : null,
         reps: Number.isFinite(repsNum) ? repsNum : null,
@@ -2182,6 +2188,7 @@ export default function Workout() {
       handleSetUpdate(pe.id, setIndex, "completed", false);
       return;
     }
+    handleSetUpdate(pe.id, setIndex, "exerciseId", loggedExerciseId);
 
     if (voiceCoachRef.current) {
       const w = Number.isFinite(weightNum) ? weightNum : 0;
@@ -3999,7 +4006,7 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
 
 function PreviousPerformance({ exerciseId, swappedName }: { exerciseId: number; swappedName: string | null }) {
   const { weightUnit } = useUnits();
-  const { data: lastSets, isFetched } = useQuery<SetLog[]>({
+  const { data: lastSets, isSuccess } = useQuery<SetLog[]>({
     queryKey: ["/api/exercises", exerciseId, "last-sets"],
   });
 
@@ -4012,7 +4019,7 @@ function PreviousPerformance({ exerciseId, swappedName }: { exerciseId: number; 
   if (!prev) {
     // A swapped-in lift she has never logged says so, rather than leaving
     // her to wonder whether the history is missing.
-    if (swappedName && isFetched) {
+    if (swappedName && isSuccess) {
       return (
         <p className="mt-2 text-xs text-muted-foreground" data-testid="text-prev-none">
           No finished {swappedName} sets yet

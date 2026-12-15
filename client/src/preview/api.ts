@@ -8,7 +8,8 @@
 // browser session. AI and payments stay off.
 import { EXERCISE_CATALOG } from "@shared/catalog/exercises";
 import { CATALOG_PROGRAMS } from "@shared/catalog/programs";
-import { generateQuickWorkout, type QuickFocus, type QuickGoal } from "@shared/quick-workout";
+import { generateQuickWorkout, isToleranceBased, quickGoalFor, type QuickFocus, type QuickGoal } from "@shared/quick-workout";
+import { goalOfProfile } from "@shared/training-goals";
 import { isEquipmentToken } from "@shared/equipment";
 
 export type PreviewRole = "athlete" | "coach" | "affiliate" | "landing";
@@ -284,12 +285,16 @@ export function installPreviewApi() {
     }
     // Quick workouts — the instant generator runs right here in the browser.
     if (path === "/api/workouts/micro-session" && method === "POST") {
-      const profile = state.profile as { injuries?: string[]; experienceTier?: string };
+      const profile = state.profile as { injuries?: string[]; experienceTier?: string; trainingGoal?: string | null; goalType?: string | null; pathway?: string | null };
+      // Same rule as the server: no chip → her goal profile builds it.
+      const profileGoal = goalOfProfile(profile);
       const equipment = (Array.isArray(body.equipment) ? body.equipment : []).filter((t: string) => isEquipmentToken(t));
       const plan = generateQuickWorkout({
         minutes: Number(body.durationMinutes) || 30,
         focus: (body.focus as QuickFocus) ?? "full",
-        goal: (body.goal as QuickGoal) ?? "strength",
+        goal: (body.goal as QuickGoal) ?? (body.intent ? "strength" : quickGoalFor(profileGoal)),
+        trainingGoal: body.goal || body.intent ? null : profileGoal,
+        tolerance: isToleranceBased(profileGoal),
         equipment,
         injuries: profile.injuries ?? [],
         experience: profile.experienceTier === "novice" ? "beginner" : (profile.experienceTier as "intermediate" | "advanced") ?? null,

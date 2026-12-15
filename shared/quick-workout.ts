@@ -62,10 +62,18 @@ function biasPatterns(goal: TrainingGoalKey): Set<MovementPattern> {
 
 const midpoint = (r: readonly [number, number]) => (r[0] + r[1]) / 2;
 
-/** A tolerance-based goal never gets jumps or high-skill lifts in a quick session. */
-function isToleranceBased(goal: TrainingGoalKey | null | undefined): boolean {
+/** A tolerance-based goal never gets jumps, impact or high-skill lifts in a quick session. */
+export function isToleranceBased(goal: TrainingGoalKey | null | undefined): boolean {
   return !!goal && GOAL_PROFILES[goal].training.progression === "tolerance_based";
 }
+
+function toleranceLimits(input: QuickWorkoutInput): boolean {
+  return !!input.tolerance || isToleranceBased(input.trainingGoal);
+}
+
+// Impact work a tolerance-based athlete doesn't get, whatever its pattern
+// (Burpee is "conditioning", not "plyo").
+const IMPACT = /jump|burpee|skater|bound|hop\b|tuck|high knees/i;
 
 export interface QuickWorkoutInput {
   minutes: number;
@@ -87,6 +95,12 @@ export interface QuickWorkoutInput {
    * a chip to override it for one session.
    */
   trainingGoal?: TrainingGoalKey | null;
+  /**
+   * Her profile goal is tolerance-based (return to activity, or a clinical
+   * pathway). Set from the profile whatever chip she picks: a chip changes
+   * the dose, never these limits (cold review, 2026-12-15).
+   */
+  tolerance?: boolean;
 }
 
 export interface QuickExercise {
@@ -234,8 +248,8 @@ function rng(seed: number) {
 
 function eligible(input: QuickWorkoutInput): CatalogExercise[] {
   const available = new Set(["bodyweight", ...input.equipment]);
-  const maxSkill = input.experience === "beginner" || isToleranceBased(input.trainingGoal) ? 2 : 3;
-  const noPlyo = isToleranceBased(input.trainingGoal);
+  const limited = toleranceLimits(input);
+  const maxSkill = input.experience === "beginner" || limited ? 2 : 3;
   const injuryRules = (input.injuries ?? []).map(i => INJURY_RULES[i]).filter(Boolean);
   const exclude = new Set((input.exclude ?? []).map(n => n.toLowerCase()));
   return EXERCISE_CATALOG.filter(e =>
@@ -243,7 +257,7 @@ function eligible(input: QuickWorkoutInput): CatalogExercise[] {
     && !exclude.has(e.name.toLowerCase())
     && e.skill <= maxSkill
     && hasEquipment(available, e.needs)
-    && !(noPlyo && e.pattern === "plyo")
+    && !(limited && (e.pattern === "plyo" || IMPACT.test(e.name)))
     && !injuryRules.some(rule => rule(e)));
 }
 
@@ -273,7 +287,7 @@ function score(e: CatalogExercise, input: QuickWorkoutInput, primary: boolean): 
   const tier = Math.max(0, ...e.needs.map(n => LOAD_TIER[n] ?? 0));
   if (input.goal === "strength" || input.goal === "hypertrophy") {
     s += tier;
-    if (primary && input.goal === "strength" && input.experience !== "beginner" && !isToleranceBased(input.trainingGoal) && (e.equipment === "barbell" || e.needs.includes("trap_bar"))) s += 1;
+    if (primary && input.goal === "strength" && input.experience !== "beginner" && !toleranceLimits(input) && (e.equipment === "barbell" || e.needs.includes("trap_bar"))) s += 1;
   } else if (input.goal === "fatLoss") {
     if (e.needs.includes("kettlebell") || e.needs.includes("dumbbells")) s += 1;
   } else {

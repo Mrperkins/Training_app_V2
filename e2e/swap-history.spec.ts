@@ -84,36 +84,67 @@ test("After a swap the logger shows the replacement's own history and logs her s
   expect(stored.reps).toBe(12);
 });
 
-test("A set sent with the original lift of a swapped slot is stored as the replacement (guided coach, offline replay)", async ({ page }) => {
+test("A set queued before a swap and replayed after it keeps the lift she did; the swapped lift has its own history", async ({ page }) => {
+  // Cold review (2026-12-15): a server-side rewrite from today's swaps would
+  // store back squats queued offline before the swap as the replacement.
   const { row, day1, userProgramId } = await kgSquatter(page);
   const airId = await airSquatId(page);
+  const log = await page.request.post("/api/workout-logs", { data: { userProgramId, programWorkoutId: day1.id } });
+  const { id } = await log.json() as { id: number };
   const swap = await page.request.post(`/api/user-programs/${userProgramId}/swaps`, {
     data: { programExerciseId: row.id, originalExerciseId: row.exerciseId, replacementExerciseId: airId, reason: "equipment_unavailable" },
   });
   expect(swap.ok(), await swap.text()).toBeTruthy();
-  const log = await page.request.post("/api/workout-logs", { data: { userProgramId, programWorkoutId: day1.id } });
-  const { id } = await log.json() as { id: number };
-  // The guided video coach sent the slot's original exercise on main.
-  const s = await page.request.post("/api/set-logs", {
-    data: { workoutLogId: id, programExerciseId: row.id, exerciseId: row.exerciseId, setNumber: 1, weight: null, reps: 15, rpe: 6, completed: true },
+  // Set 1: a back squat done offline before the swap, replayed now.
+  const queued = await page.request.post("/api/set-logs", {
+    data: { workoutLogId: id, programExerciseId: row.id, exerciseId: row.exerciseId, setNumber: 1, weight: Number((80 * LB_PER_KG).toFixed(3)), reps: 5, rpe: 8, completed: true },
   });
-  expect(s.ok(), await s.text()).toBeTruthy();
-  expect((await s.json() as SetLog).exerciseId).toBe(airId);
+  expect((await queued.json() as SetLog).exerciseId).toBe(row.exerciseId);
+  // Set 2: air squats after the swap.
+  const air = await page.request.post("/api/set-logs", {
+    data: { workoutLogId: id, programExerciseId: row.id, exerciseId: airId, setNumber: 2, weight: null, reps: 15, rpe: 6, completed: true },
+  });
+  expect((await air.json() as SetLog).exerciseId).toBe(airId);
   expect((await page.request.patch(`/api/workout-logs/${id}`, { data: { isFinished: true } })).ok()).toBeTruthy();
 
-  // Her back squat history is still her back squat; Air Squat has its own.
   const squat = await json<SetLog[]>(page.request, `/api/exercises/${row.exerciseId}/last-sets`);
+  // Her squat history holds only back squats (the replayed set included).
   expect(squat.length).toBeGreaterThan(0);
-  for (const x of squat) expect(x.reps, "no air-squat reps in her squat history").toBe(5);
-  const air = await json<SetLog[]>(page.request, `/api/exercises/${airId}/last-sets`);
-  expect(air.map(x => x.reps)).toEqual([15]);
+  expect(squat.every(x => x.reps === 5 && x.exerciseId === row.exerciseId)).toBe(true);
+  const airSets = await json<SetLog[]>(page.request, `/api/exercises/${airId}/last-sets`);
+  expect(airSets.map(x => x.reps)).toEqual([15]);
+});
 
-  // Resetting the swap: the slot's own lift is logged as itself again.
-  expect((await page.request.delete(`/api/user-programs/${userProgramId}/swaps/${row.id}`)).ok()).toBeTruthy();
-  const log2 = await page.request.post("/api/workout-logs", { data: { userProgramId, programWorkoutId: day1.id } });
-  const { id: id2 } = await log2.json() as { id: number };
-  const s2 = await page.request.post("/api/set-logs", {
-    data: { workoutLogId: id2, programExerciseId: row.id, exerciseId: row.exerciseId, setNumber: 1, weight: Number((80 * LB_PER_KG).toFixed(3)), reps: 5, rpe: 8, completed: true },
-  });
-  expect((await s2.json() as SetLog).exerciseId).toBe(row.exerciseId);
+test("Redo after a swap re-logs a set as the lift it was done as", async ({ page }) => {
+  // Cold review (2026-12-15): Redo sent the slot's current exercise, so
+  // correcting a back squat set after swapping stored it as an air squat.
+  const { row } = await kgSquatter(page);
+  const airId = await airSquatId(page);
+  await page.goto("/workout");
+  await expect(page.getByTestId(`input-weight-${row.id}-0`)).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId(`input-weight-${row.id}-0`).fill("80");
+  await page.getByTestId(`input-reps-${row.id}-0`).fill("5");
+  await page.getByTestId(`button-complete-set-${row.id}-0`).click();
+  const logId = (await json<{ id: number }>(page.request, "/api/workout-logs/in-progress")).id;
+  const mine = async () => (await json<SetLog[]>(page.request, `/api/workout-logs/${logId}/sets`)).filter(s => s.programExerciseId === row.id).sort((a, b) => a.setNumber - b.setNumber);
+  await expect.poll(async () => (await mine()).length, { timeout: 15_000 }).toBe(1);
+
+  await page.getByTestId("button-swap-exercise").click();
+  const dialog = page.getByTestId("dialog-equipment-swap");
+  const airSquat = dialog.locator('[data-testid^="row-rec-"]').filter({ hasText: /^Air Squat/ }).first();
+  await expect(airSquat).toBeVisible({ timeout: 15_000 });
+  await airSquat.getByRole("button", { name: "Select" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByTestId(`input-reps-${row.id}-1`).fill("12");
+  await page.getByTestId(`button-complete-set-${row.id}-1`).click();
+  await expect.poll(async () => (await mine()).length, { timeout: 15_000 }).toBe(2);
+
+  // She fixes set 1's reps (it was 6, not 5).
+  await page.getByTestId(`button-redo-set-${row.id}-0`).click();
+  await page.getByTestId(`input-reps-${row.id}-0`).fill("6");
+  await page.getByTestId(`button-complete-set-${row.id}-0`).click();
+  await expect.poll(async () => (await mine())[0]?.reps, { timeout: 15_000 }).toBe(6);
+  const [s1, s2] = await mine();
+  expect(s1.exerciseId, "set 1 is still her back squat").toBe(row.exerciseId);
+  expect(s2.exerciseId).toBe(airId);
 });

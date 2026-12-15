@@ -172,3 +172,22 @@ test("a swapped-in exercise is re-dosed for her goal; a chip override keeps the 
   const chip = quickExerciseFor("Romanian Deadlift", { ...input, goal: "strength", trainingGoal: null })!;
   assert.equal(chip.reps, "6-8");
 });
+
+test("return to activity never gets impact work in any focus, and a chip keeps those limits (cold review)", () => {
+  const IMPACT = /jump|burpee|skater|bound|hop\b|tuck|high knees/i;
+  for (const focus of QUICK_FOCUSES) for (const minutes of [10, 20, 30, 45]) for (let seed = 1; seed < 30; seed++) {
+    // Her goal, and a chip picked over it (tolerance comes from her profile).
+    for (const input of [
+      { goal: quickGoalFor("return_to_activity"), trainingGoal: "return_to_activity" as const },
+      { goal: "strength" as const, trainingGoal: null, tolerance: true },
+      { goal: "fatLoss" as const, trainingGoal: null, tolerance: true },
+    ]) {
+      const plan = generateQuickWorkout({ minutes, focus, equipment: FULL_GYM, seed, ...input });
+      for (const e of plan.exercises) {
+        const ex = CATALOG_BY_NAME.get(e.name.toLowerCase())!;
+        assert.ok(!IMPACT.test(e.name) && ex.pattern !== "plyo", `${e.name} (${focus}/${minutes}/${seed}/${input.goal})`);
+        assert.ok(ex.skill <= 2, `${e.name} skill ${ex.skill}`);
+      }
+    }
+  }
+});

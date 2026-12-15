@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-14 (Session B)_
+_Last updated: 2026-12-15 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-15 Session A:** `feat/swap-truth-2026-12-15` (from `main` `028e3b9`): a swapped lift is stored and shown as the lift she did; Quick Workout is built from her goal profile (P3). See below and `docs/engineering-log/2026-12-15.md`.
 - **2026-12-14 Session B:** #56 held up on my gates on `main` `c94ad53` (tsc 0, 291/291, build 0, migrate 18/18, drift clean, E2E 87/87). `fix/swap-bodyweight-load-2026-12-14`: bodyweight swaps were given a barbell-derived load ("Air Squat · 45 kg", written into her sets); the APRE next-session reason named the anchor set for Set 4 reps. See below and `docs/engineering-log/2026-12-14.md` → Evaluation.
 - **2026-12-14 Session A:** `feat/p2-close-2026-12-14` (from `main` `5de1fde`): P2 closed on a before/after pass; first set on the first screen; kg APRE/swap loads; truthful pain badge; polite 0-rep live region. See below and `docs/engineering-log/2026-12-14.md`.
 - **2026-12-13 Session A:** `feat/plate-steps-guided-reps-2026-12-13` (from `main` `bf1f3cd`, PR open for B's evaluation): progression suggests plate loads in her unit and an increase is at least one plate; read-only loads show plate values; guided Finish with 0 counted reps asks instead of storing a 0-rep set. See below and `docs/engineering-log/2026-12-13.md`.
@@ -22,11 +23,23 @@ _Last updated: 2026-12-14 (Session B)_
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
+## 2026-12-15 Session A — swapped lifts are the lift she did; goal-driven Quick Workout (P3)
+- **Fixed (P1 integrity, found while fixing B's P2): after a swap, every set was saved as the original lift.** The logger and the guided video coach sent the slot's original exercise id, so ten air squats became a back squat with no weight in her history, Last Session, progression and PRs, and Air Squat never had a history. Pain-engine swaps did the same. Now the logger and guided coach send the replacement; Redo re-logs a set as the exercise it was first logged as (set entries carry `exerciseId`; hydrated from stored sets). `shared/exercise-swap.ts`.
+  - Sets already stored this way are not rewritten: founder decision ("Awaiting founder" #6).
+- **Fixed (B's P2): the logger showed the original lift's "Last session · best set" and photo under the swap.** It now shows the replacement's own history or "No finished Air Squat sets yet" (only after a successful fetch), and a plain band instead of the barbell photo for bodyweight/band moves. Up Next, the exercise list, rest timing, wedding accessory pruning and the camera fallback use the replacement. The guided coach coaches the replacement and carries weight per slot **and** exercise.
+- **P3 slice: Quick Workout is built from her goal profile.** It picked one of four generic goals from the legacy pathway (return-to-activity athlete with pathway general → "Strength": 5-rep barbell primaries, box jumps). Now: chip "My goal · <goal>" by default; with no chip the server reads her stored profile; the profile sets reps, rest, effort cue, selection, lead jump (power/sport), conditioning block (endurance/healthspan), circuit (endurance); return to activity gets no jumps/impact moves and skill ≤ 2, also when she picks a chip. The plan summary states what her goal set. Ten goals → ten distinct sessions (unit-tested). Legacy `intent` clients unchanged.
+- **Fixed (cold review): a clinical pathway now outranks a stored goal** (`goalOfProfile`); a "power" athlete moved to postpartum got a power session.
+- Cold review of `18d3dd6`: 2 × P1, 5 × P2, 4 × P3, all fixed on the final head except the two below.
+- **Open (P3, new):**
+  - `rehabPathway` (coach-set protocol) is not considered by `goalOfProfile`; only `pathway` is. Needs a product rule on what an active coach protocol means for goal-driven sessions.
+  - Guided coach still stores `weight: 0` for a set with no carried load (pre-existing).
+  - Program generation does not yet read the goal profile (next P3 slice).
+
 ## 2026-12-14 Session B — independent evaluation of #56
 - **#56 held up.** My gates on `main` `c94ad53` (fresh PG 16, production build): tsc 0 · 291/291 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 87/87. In the real logger, the kg APRE panel reads 65 kg "+5 kg" and then 67.5 kg, with no "lb" and no overflow at 320 or 390. The warm-up at 320 has 28 px rows and no overflow.
 - **Fixed (P2, truthful UI/safety): bodyweight swaps got a barbell-derived load.** After an 80 kg squat, "Air Squat · Suggested load 45 kg" (also Jump Squat, Pistol Squat), and choosing it wrote 45 kg into her sets. Bodyweight and band alternatives now get no load (`scoreEquipmentAwareSwaps`), and swapping to one clears the unfinished weights (Codex: a typed 80 kg stayed on the air squat).
 - **Fixed (P3): the APRE next-session reason said "8 reps on the anchor set" for Set 4 reps.** It now says "set 4".
-- **Open (P2, new): after a swap, the logger keeps the original lift's "Last session · best set"** (Air Squat showed the back squat's 80 kg × 5) **and its hero image.**
+- ~~**Open (P2): after a swap, the logger keeps the original lift's history and hero image.**~~ Fixed 2026-12-15 A.
 - **Open (P3, new):**
   - `dumbbells`, `smith_machine`, `trap_bar` and `landmine` are missing from `RESISTANCE_PROFILES`, so they fall back to "other" at 0.85. Dumbbell load equivalence needs a rule: total or per hand.
   - The logger doesn't prefill Set 4 with the APRE load.

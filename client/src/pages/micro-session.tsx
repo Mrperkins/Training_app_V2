@@ -22,7 +22,7 @@ import { EquipmentScanner, ScanIcon } from "@/components/equipment-scanner";
 import { EQUIPMENT_INFO, isEquipmentToken, tokensFromLabels, type EquipmentToken } from "@shared/equipment";
 import {
   FOCUS_LABELS, GOAL_LABELS, QUICK_DURATIONS, QUICK_FOCUSES, QUICK_GOALS,
-  quickAlternatives, quickExerciseFor, quickGoalFor,
+  quickAlternatives, quickExerciseFor, quickGoalFor, isToleranceBased,
   type QuickFocus, type QuickGoal, type QuickPlan, type QuickExercise, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { CATALOG_BY_NAME } from "@shared/catalog/exercises";
@@ -130,6 +130,7 @@ export default function QuickWorkoutPage() {
   const genInput = (seed?: number): QuickWorkoutInput => ({
     minutes, focus, goal: effectiveGoal, equipment,
     trainingGoal: goal === null ? profileGoal : null,
+    tolerance: isToleranceBased(profileGoal),
     injuries: (profile?.injuries ?? []).filter(i => i !== "None"),
     experience: profile?.experienceTier === "novice" ? "beginner" : (profile?.experienceTier as QuickWorkoutInput["experience"]) ?? null,
     seed,

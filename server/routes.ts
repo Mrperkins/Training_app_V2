@@ -56,14 +56,13 @@ import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from
 import * as formEngine from "@shared/form-engine";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
-  generateQuickWorkout, quickGoalFor, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
+  generateQuickWorkout, quickGoalFor, isToleranceBased, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
   type QuickFocus, type QuickGoal, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
-import { resolveLoggedExerciseId } from "@shared/exercise-swap";
 import { formatLoad } from "@shared/weight-entry";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
@@ -5350,16 +5349,6 @@ export async function registerRoutes(
     if (!workoutAccess) return;
     const ownerId = workoutAccess.ownerId;
     if (rejectClosedWorkoutLog(res, workoutAccess.log)) return;
-
-    // A swapped slot's set is the replacement exercise, whichever client
-    // sent it (logger, guided video coach, an offline replay): her original
-    // lift's history must not absorb the replacement's sets
-    // (shared/exercise-swap.ts). Resolved before the postpartum lock and the
-    // load cap so both judge the exercise she actually did.
-    if (parsed.data.programExerciseId != null && workoutAccess.log.userProgramId != null && parsed.data.exerciseId != null) {
-      const swaps = await storage.getExerciseSwaps(workoutAccess.log.userProgramId, ownerId);
-      parsed.data.exerciseId = resolveLoggedExerciseId(parsed.data.exerciseId, parsed.data.programExerciseId, swaps);
-    }
 
     // Task #279 — Server-side weeks 0-6 deep-TrA core block enforcement.
     // Refuse to record a set for any locked exercise (core / loaded compound
@@ -19121,6 +19110,8 @@ Return ONLY valid JSON with this exact structure:
         injuries: (instantProfile?.injuries ?? []).filter(i => i !== "None"),
         seed: input.seed ?? Date.now(),
         trainingGoal: profileGoal,
+        // Her profile's limits hold even when a chip sets the dose.
+        tolerance: isToleranceBased(goalOfProfile(instantProfile)),
       };
 
       if (input.mode === "instant") {
