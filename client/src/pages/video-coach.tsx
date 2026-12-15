@@ -25,6 +25,7 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Link, useLocation } from "wouter";
 import type { Exercise, ProgramExercise, SetLog } from "@shared/schema";
+import { effectiveExerciseId } from "@shared/exercise-swap";
 import { useVoiceCues, exerciseContextKeys } from "@/lib/cue-engine";
 import { useTacticalAudio, emitTacticalEvent } from "@/lib/tactical-audio";
 import { VoiceSettingsSheet } from "@/components/voice-settings-sheet";
@@ -460,15 +461,33 @@ export default function VideoCoach() {
 
   // The workout's own start, so the finished session's duration is the whole
   // workout (as the logger records it), not just the time on this page.
-  const { data: guidedLog } = useQuery<{ startedAt: string | null }>({
+  const { data: guidedLog, isFetched: guidedLogFetched } = useQuery<{ startedAt: string | null; userProgramId: number | null }>({
     queryKey: ["/api/workout-logs", guidedWorkoutLogId],
     enabled: guidedMode && !!guidedWorkoutLogId,
   });
 
-  // Map of programExerciseId -> last known weight, seeded from prior set logs
-  // so the first guided set carries forward the user's most recent load and
-  // we never persist a misleading weight: 0.
-  const lastWeightByPeRef = useRef<Map<number, number>>(new Map());
+  // Swaps she made in the logger (or the pain engine made): the guided
+  // session coaches and logs the replacement, as the logger shows it.
+  const guidedUserProgramId = guidedLog?.userProgramId ?? null;
+  const { data: guidedSwaps, isFetched: guidedSwapsFetched } = useQuery<Array<{ programExerciseId: number; replacementExerciseId: number }>>({
+    queryKey: ["/api/user-programs", guidedUserProgramId, "swaps"],
+    enabled: guidedMode && !!guidedUserProgramId,
+  });
+  const guidedSwapMap = useMemo(() => {
+    const m: Record<number, number> = {};
+    guidedSwaps?.forEach(sw => { m[sw.programExerciseId] = sw.replacementExerciseId; });
+    return m;
+  }, [guidedSwaps]);
+  // A log with no program (freeform) has no swaps to wait for, and a failed
+  // log or swap fetch must not stall the coach: it proceeds without swaps.
+  const guidedSwapsReady = guidedLogFetched && (guidedUserProgramId == null || guidedSwapsFetched);
+
+  // Map of "programExerciseId:exerciseId" -> last known weight, seeded from
+  // prior set logs so the first guided set carries forward the user's most
+  // recent load and we never persist a misleading weight: 0. Keyed by the
+  // exercise too: after a swap the air squat must not inherit the squat's
+  // 80 kg (cold review, 2026-12-15).
+  const lastWeightByPeRef = useRef<Map<string, number>>(new Map());
   // Highest set number this page has stored per program-exercise.
   const postedSetNumberByPeRef = useRef<Map<number, number>>(new Map());
   useEffect(() => {
@@ -477,7 +496,7 @@ export default function VideoCoach() {
     const sorted = [...existingSetLogs].sort((a, b) => a.setNumber - b.setNumber);
     for (const s of sorted) {
       if (typeof s.weight === "number" && s.weight > 0) {
-        m.set(s.programExerciseId, s.weight);
+        m.set(`${s.programExerciseId}:${s.exerciseId}`, s.weight);
       }
     }
   }, [existingSetLogs]);
@@ -487,12 +506,12 @@ export default function VideoCoach() {
   const guidedStartTimeRef = useRef<number>(Date.now());
 
   useEffect(() => {
-    if (!guidedMode || !guidedProgramExercises || !existingSetLogs || !exercises) return;
+    if (!guidedMode || !guidedProgramExercises || !existingSetLogs || !exercises || !guidedSwapsReady) return;
     const exerciseById = new Map(exercises.map(e => [e.id, e]));
     const sorted = [...guidedProgramExercises].sort((a, b) => a.orderIndex - b.orderIndex);
     const steps: GuidedExerciseStep[] = sorted
       .map(pe => {
-        const ex = exerciseById.get(pe.exerciseId);
+        const ex = exerciseById.get(effectiveExerciseId(pe, guidedSwapMap));
         if (!ex) return null;
         const done = existingSetLogs.filter(s => s.programExerciseId === pe.id && s.completed).length;
         return {
@@ -514,7 +533,7 @@ export default function VideoCoach() {
       setGuidedSetsDoneThisStep(steps[idx].completedSets);
       targetRepsRef.current = steps[idx].targetReps;
     }
-  }, [guidedMode, guidedProgramExercises, existingSetLogs, exercises]);
+  }, [guidedMode, guidedProgramExercises, existingSetLogs, exercises, guidedSwapsReady, guidedSwapMap]);
 
   const currentGuidedStep = guidedMode && guidedSteps ? guidedSteps[guidedIndex] : null;
 
@@ -1194,7 +1213,7 @@ export default function VideoCoach() {
       // logs match what /workout would have written. Falls back to 0 only if
       // there is no prior set anywhere for this program-exercise.
       const peId = currentGuidedStep.programExercise.id;
-      const carriedWeight = lastWeightByPeRef.current.get(peId) ?? 0;
+      const carriedWeight = lastWeightByPeRef.current.get(`${peId}:${currentGuidedStep.exercise.id}`) ?? 0;
       // The stored set number follows the sets this workout already has for
       // the exercise (logged here or in the logger), not the on-screen
       // counter: the server keeps one row per set number, so reusing one

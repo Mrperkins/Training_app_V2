@@ -22,19 +22,28 @@ import { EquipmentScanner, ScanIcon } from "@/components/equipment-scanner";
 import { EQUIPMENT_INFO, isEquipmentToken, tokensFromLabels, type EquipmentToken } from "@shared/equipment";
 import {
   FOCUS_LABELS, GOAL_LABELS, QUICK_DURATIONS, QUICK_FOCUSES, QUICK_GOALS,
-  quickAlternatives, quickExerciseFor,
+  quickAlternatives, quickExerciseFor, quickGoalFor, isToleranceBased,
   type QuickFocus, type QuickGoal, type QuickPlan, type QuickExercise, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { CATALOG_BY_NAME } from "@shared/catalog/exercises";
+import { GOAL_PROFILES, goalOfProfile } from "@shared/training-goals";
 import type { EquipmentEnvironment, MicroSession, UserProfile } from "@shared/schema";
 
 interface SetState { weight: string; reps: string; completed: boolean }
 type Phase = "setup" | "preview" | "run" | "done";
 
-const PREFS_KEY = "aithos-quick-workout-v1";
-interface Prefs { minutes: number; focus: QuickFocus; goal: QuickGoal; space: string }
+// v2: `goal` is null unless she picked a chip. v1 stored the pathway-derived
+// default as if she had chosen it, so its goal is not carried over.
+const PREFS_KEY = "aithos-quick-workout-v2";
+const PREFS_KEY_V1 = "aithos-quick-workout-v1";
+interface Prefs { minutes: number; focus: QuickFocus; goal: QuickGoal | null; space: string }
 function readPrefs(): Partial<Prefs> {
-  try { return JSON.parse(localStorage.getItem(PREFS_KEY) || "{}"); } catch { return {}; }
+  try {
+    const v2 = localStorage.getItem(PREFS_KEY);
+    if (v2) return JSON.parse(v2);
+    const { goal: _ignored, ...v1 } = JSON.parse(localStorage.getItem(PREFS_KEY_V1) || "{}");
+    return v1;
+  } catch { return {}; }
 }
 function writePrefs(p: Prefs) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* private mode */ }
@@ -45,12 +54,6 @@ const FOCUS_ICON: Record<QuickFocus, string> = {
   core: "scale", conditioning: "fire", mobility: "refresh",
 };
 
-function goalFromPathway(pathway: string | null | undefined): QuickGoal {
-  if (pathway === "fatLoss" || pathway === "wedding") return "fatLoss";
-  if (pathway === "hypertrophy" || pathway === "recomp") return "hypertrophy";
-  if (pathway === "healthspan" || pathway === "rehab" || pathway === "postpartum" || pathway === "intrapartum") return "general";
-  return "strength";
-}
 
 function errText(e: unknown, fallback: string): string {
   if (!(e instanceof Error)) return fallback;
@@ -86,7 +89,10 @@ export default function QuickWorkoutPage() {
   const [confirmFinish, setConfirmFinish] = useState(false);
   const [result, setResult] = useState<{ minutes: number; sets: number; volume: number; saved: boolean } | null>(null);
 
-  const effectiveGoal: QuickGoal = goal ?? goalFromPathway(profile?.pathway);
+  // No chip chosen: her own goal profile builds the session (the server
+  // reads the stored profile; this copy labels the chip and re-doses swaps).
+  const profileGoal = goalOfProfile(profile);
+  const effectiveGoal: QuickGoal = goal ?? quickGoalFor(profileGoal);
   const environments = (profile?.equipmentEnvironments ?? []) as EquipmentEnvironment[];
   const profileTokens = useMemo(() => tokensFromLabels(profile?.equipment), [profile?.equipment]);
 
@@ -123,6 +129,8 @@ export default function QuickWorkoutPage() {
 
   const genInput = (seed?: number): QuickWorkoutInput => ({
     minutes, focus, goal: effectiveGoal, equipment,
+    trainingGoal: goal === null ? profileGoal : null,
+    tolerance: isToleranceBased(profileGoal),
     injuries: (profile?.injuries ?? []).filter(i => i !== "None"),
     experience: profile?.experienceTier === "novice" ? "beginner" : (profile?.experienceTier as QuickWorkoutInput["experience"]) ?? null,
     seed,
@@ -130,11 +138,12 @@ export default function QuickWorkoutPage() {
 
   const generate = useMutation({
     mutationFn: async (mode: "instant" | "ai") => {
-      writePrefs({ minutes, focus, goal: effectiveGoal, space });
+      writePrefs({ minutes, focus, goal, space });
       const res = await apiRequest("POST", "/api/workouts/micro-session", {
-        mode, durationMinutes: minutes, focus, goal: effectiveGoal,
+        mode, durationMinutes: minutes, focus,
+        ...(goal !== null ? { goal, intent: goal } : {}),
         equipment: equipment.filter(t => t !== "bodyweight"),
-        intent: effectiveGoal, seed: Math.floor(Math.random() * 1e9),
+        seed: Math.floor(Math.random() * 1e9),
       });
       return res.json() as Promise<{ session: MicroSession | null; plan: QuickPlan }>;
     },
@@ -259,9 +268,14 @@ export default function QuickWorkoutPage() {
         {focus !== "mobility" && (
           <Section title="Goal">
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6 }}>
+              <button onClick={() => setGoal(null)} aria-pressed={goal === null} data-testid="button-goal-profile"
+                style={{ ...tile(goal === null), gridColumn: "1 / -1", padding: "12px 10px", fontSize: 13, fontWeight: 600, flexDirection: "column", alignItems: "flex-start", gap: 2, textAlign: "left" }}>
+                <span>My goal · {GOAL_PROFILES[profileGoal].label}</span>
+                <span style={{ fontSize: 11, fontWeight: 400, color: C.t3 }}>{GOAL_PROFILES[profileGoal].promise}</span>
+              </button>
               {QUICK_GOALS.map(g => (
-                <button key={g} onClick={() => setGoal(g)} aria-pressed={effectiveGoal === g} data-testid={`button-goal-${g}`}
-                  style={{ ...tile(effectiveGoal === g), padding: "12px 10px", fontSize: 13, fontWeight: 600 }}>
+                <button key={g} onClick={() => setGoal(g)} aria-pressed={goal === g} data-testid={`button-goal-${g}`}
+                  style={{ ...tile(goal === g), padding: "12px 10px", fontSize: 13, fontWeight: 600 }}>
                   {GOAL_LABELS[g]}
                 </button>
               ))}

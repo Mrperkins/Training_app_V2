@@ -253,8 +253,19 @@ export function normalizeGoal(goal: string | null | undefined, pathway?: string 
   return "general_fitness";
 }
 
-/** The athlete's goal: the stored canonical key, else derived from legacy fields. */
+/** Pathways whose clinical / life-stage constraints outrank any stored goal. */
+const CLINICAL_PATHWAYS = new Set(["rehab", "postpartum", "intrapartum"]);
+
+/**
+ * The athlete's goal: the stored canonical key, else derived from legacy
+ * fields. A clinical pathway always wins (as in normalizeGoal): changing
+ * pathway keeps the stored goal, so an athlete whose goal was "power" and
+ * who moved to postpartum or rehab must still read as return to activity —
+ * otherwise a goal-driven session hands her jumps and 3–5 rep barbell work
+ * (cold review, 2026-12-15).
+ */
 export function goalOfProfile(p: { trainingGoal?: string | null; goalType?: string | null; pathway?: string | null } | null | undefined): TrainingGoalKey {
+  if (p?.pathway && CLINICAL_PATHWAYS.has(p.pathway)) return "return_to_activity";
   const stored = p?.trainingGoal;
   if (stored && (TRAINING_GOAL_KEYS as readonly string[]).includes(stored)) return stored as TrainingGoalKey;
   return normalizeGoal(p?.goalType, p?.pathway);

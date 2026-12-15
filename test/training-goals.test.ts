@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GOAL_PROFILES, TRAINING_GOAL_KEYS, normalizeGoal, planForGoals } from "../shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, planForGoals } from "../shared/training-goals";
 
 test("every founder goal has a full, distinct profile", () => {
   assert.deepEqual([...TRAINING_GOAL_KEYS].sort(), [
@@ -78,4 +78,14 @@ test("availability below the goal's minimum is respected and explained", () => {
   assert.equal(plan.sessionsPerWeek, 2);
   assert.equal(plan.weeklySetsPerMuscle, GOAL_PROFILES.hypertrophy.training.weeklySetsPerMuscle[0]);
   assert.ok(plan.tradeoffs[0].includes("3+ sessions"));
+});
+
+test("a clinical pathway outranks a stored goal (a pathway change keeps the old goal)", () => {
+  // Cold review 2026-12-15: trainingGoal "power" + pathway "postpartum" read
+  // as power, so a goal-driven Quick Workout led with skater jumps.
+  for (const pathway of ["rehab", "postpartum", "intrapartum"]) {
+    assert.equal(goalOfProfile({ trainingGoal: "power", pathway }), "return_to_activity", pathway);
+  }
+  assert.equal(goalOfProfile({ trainingGoal: "power", pathway: "hypertrophy" }), "power");
+  assert.equal(goalOfProfile({ trainingGoal: null, goalType: "strength", pathway: null }), "maximal_strength");
 });

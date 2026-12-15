@@ -35,6 +35,7 @@ import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-ad
 import { previousPerformance } from "@shared/previous-performance";
 import { entryMatchesLb, entryTextToLb, formatLoad, lbToEntryText, spokenWeight, type EntryWeightUnit } from "@shared/weight-entry";
 import { isUnloadedEquipment } from "@shared/plate-step";
+import { effectiveExerciseId } from "@shared/exercise-swap";
 import { adjustRest, followClockBack, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
 
 type ProgramExerciseWithCircadian = ProgramExercise & {
@@ -76,6 +77,9 @@ interface SetEntry {
   reps: string;
   rpe: string;
   completed: boolean;
+  /** The exercise this set was logged as. Redo re-logs it as that exercise,
+   *  so a set done before a swap (or a swap reset) keeps the lift she did. */
+  exerciseId?: number;
 }
 
 /**
@@ -1506,7 +1510,7 @@ export default function Workout() {
         const COMPOUND_RX = /squat|deadlift|bench press|overhead press|barbell row|pull[- ]?up|chin[- ]?up|hip thrust|romanian deadlift|\brdl\b|front squat|clean|snatch|press/i;
         const ACCESSORY_GROUPS = new Set(["arms", "biceps", "triceps", "calves", "core", "abs", "forearms", "rear_delts"]);
         list = list.filter(pe => {
-          const ex = exercises?.find(e => e.id === pe.exerciseId);
+          const ex = exercises?.find(e => e.id === effectiveExerciseId(pe, exerciseSwaps));
           if (!ex) return true;
           const isCompound = COMPOUND_RX.test(ex.name);
           if (isCompound) return true;
@@ -1846,6 +1850,7 @@ export default function Workout() {
           reps: sl.reps != null ? String(sl.reps) : "",
           rpe: sl.rpe != null ? String(sl.rpe) : "",
           completed: !!sl.completed,
+          exerciseId: sl.exerciseId ?? undefined,
         };
         next[peId] = arr;
       }
@@ -2127,7 +2132,7 @@ export default function Workout() {
     }
   }, [activeProgram, todayWorkout, checkInFetched, loadingCheckIn, feedbackAdaptationFetched, inProgressFetched, workoutLogId, resumeConflict]);
 
-  const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean) => {
+  const handleSetUpdate = (peId: number, setIndex: number, field: keyof SetEntry, value: string | boolean | number) => {
     setSets(prev => {
       const updated = { ...prev };
       updated[peId] = [...(updated[peId] || [])];
@@ -2158,6 +2163,10 @@ export default function Workout() {
       if (!live || live.rpe !== override.rpe) handleSetUpdate(pe.id, setIndex, "rpe", override.rpe);
     }
 
+    // The exercise she did: a swapped slot logs the replacement, so the
+    // original lift's history never absorbs it (shared/exercise-swap.ts). A
+    // set she is correcting (Redo) keeps the exercise it was logged as.
+    const loggedExerciseId = setEntry.exerciseId ?? effectiveExerciseId(pe, exerciseSwaps);
     // Send null for blanks so we never persist a silent zero.
     const weightNum = parseFloat(String(setEntry.weight ?? "").trim());
     const repsNum = parseInt(String(setEntry.reps ?? "").trim(), 10);
@@ -2166,7 +2175,7 @@ export default function Workout() {
       await saveSetMutation.mutateAsync({
         workoutLogId,
         programExerciseId: pe.id,
-        exerciseId: pe.exerciseId,
+        exerciseId: loggedExerciseId,
         setNumber: setEntry.setNumber,
         weight: Number.isFinite(weightNum) ? weightNum : null,
         reps: Number.isFinite(repsNum) ? repsNum : null,
@@ -2179,6 +2188,7 @@ export default function Workout() {
       handleSetUpdate(pe.id, setIndex, "completed", false);
       return;
     }
+    handleSetUpdate(pe.id, setIndex, "exerciseId", loggedExerciseId);
 
     if (voiceCoachRef.current) {
       const w = Number.isFinite(weightNum) ? weightNum : 0;
@@ -2186,7 +2196,7 @@ export default function Workout() {
       speak(`Set complete. ${spokenWeight(w, weightUnit)}, ${r} reps`);
     }
 
-    const exercise = exerciseMap.get(pe.exerciseId);
+    const exercise = exerciseMap.get(effectiveExerciseId(pe, exerciseSwaps));
     const restSec = getSmartRestDuration(exercise, pe);
 
     const allSets = sets[pe.id] || [];
@@ -2965,6 +2975,7 @@ export default function Workout() {
           <ExerciseListDialog
             sorted={sorted}
             exerciseMap={exerciseMap}
+            exerciseSwaps={exerciseSwaps}
             currentIndex={currentExerciseIndex}
             sets={sets}
             onSelect={setCurrentExerciseIndex}
@@ -3144,13 +3155,25 @@ export default function Workout() {
           )}
           <div className={`relative ${focusMode ? "hidden" : ""}`}>
             <div className="aspect-[3/1] relative overflow-hidden">
-              <img
-                src={getMuscleGroupImageUrl(currentExercise.muscleGroup)}
-                alt={currentExercise.muscleGroup}
-                className="absolute inset-0 w-full h-full object-cover"
-                loading="lazy"
-                decoding="async"
-              />
+              {/* The muscle-group photos show loaded barbell work. A bodyweight
+                  or band move gets a plain band instead of a barbell it
+                  doesn't use (an air squat showed a loaded back squat). */}
+              {isUnloadedEquipment(currentExercise.equipment) ? (
+                <div
+                  className="absolute inset-0"
+                  style={{ background: `linear-gradient(135deg, ${tint(C.volt, 14)}, ${C.ink2})` }}
+                  data-testid="hero-unloaded"
+                />
+              ) : (
+                <img
+                  src={getMuscleGroupImageUrl(currentExercise.muscleGroup)}
+                  alt={currentExercise.muscleGroup}
+                  className="absolute inset-0 w-full h-full object-cover"
+                  loading="lazy"
+                  decoding="async"
+                  data-testid="hero-photo"
+                />
+              )}
               <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-background/20" />
               <div className="absolute top-3 left-3">
                 <span style={{
@@ -3322,7 +3345,12 @@ export default function Workout() {
               </div>
             </div>
 
-            {!focusMode && <PreviousPerformance exerciseId={currentPE.exerciseId} />}
+            {!focusMode && (
+              <PreviousPerformance
+                exerciseId={currentExercise.id}
+                swappedName={exerciseSwaps[currentPE.id] ? currentExercise.name : null}
+              />
+            )}
           </div>
 
           {!focusMode && workoutPathwayDef && (() => {
@@ -3439,7 +3467,7 @@ export default function Workout() {
                         .catch(() => {});
                     }}
                     onCameraFallback={() => {
-                      setLocation(`/video-coach?exerciseId=${currentPE.exerciseId}`);
+                      setLocation(`/video-coach?exerciseId=${currentExercise.id}`);
                     }}
                   />
                 </div>
@@ -3688,7 +3716,7 @@ export default function Workout() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <Label>Up Next</Label>
                   <p style={{ color: C.t1, fontSize: 13, fontWeight: 600, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {exerciseMap.get(sorted[currentExerciseIndex + 1].exerciseId)?.name || "Next Exercise"}
+                    {exerciseMap.get(effectiveExerciseId(sorted[currentExerciseIndex + 1], exerciseSwaps))?.name || "Next Exercise"}
                   </p>
                 </div>
                 <Ic n="chevR" sz={14} col={C.t4} />
@@ -3976,16 +4004,30 @@ function SuggestedSection({ exerciseId, targetReps, targetRpe }: {
   );
 }
 
-function PreviousPerformance({ exerciseId }: { exerciseId: number }) {
+function PreviousPerformance({ exerciseId, swappedName }: { exerciseId: number; swappedName: string | null }) {
   const { weightUnit } = useUnits();
-  const { data: lastSets } = useQuery<SetLog[]>({
+  const { data: lastSets, isSuccess } = useQuery<SetLog[]>({
     queryKey: ["/api/exercises", exerciseId, "last-sets"],
   });
 
   // The latest session's best set (same session as the suggestion card's
   // "Last Session"); a heavier set from an earlier session is labelled as such.
+  // Always the exercise on screen: after a swap it is the replacement's own
+  // history, never the original lift's (an air squat read 80 kg × 5 from her
+  // back squat until 2026-12-15).
   const prev = previousPerformance(lastSets ?? []);
-  if (!prev) return null;
+  if (!prev) {
+    // A swapped-in lift she has never logged says so, rather than leaving
+    // her to wonder whether the history is missing.
+    if (swappedName && isSuccess) {
+      return (
+        <p className="mt-2 text-xs text-muted-foreground" data-testid="text-prev-none">
+          No finished {swappedName} sets yet
+        </p>
+      );
+    }
+    return null;
+  }
   const fmt = (w: number | null) => formatLoad(w || 0, weightUnit);
   const { lastSession, lastSessionCapPct, heaviestRecent } = prev;
 
@@ -4202,10 +4244,11 @@ function ExerciseGuideDialog({
 }
 
 function ExerciseListDialog({
-  sorted, exerciseMap, currentIndex, sets, onSelect
+  sorted, exerciseMap, exerciseSwaps, currentIndex, sets, onSelect
 }: {
   sorted: ProgramExercise[];
   exerciseMap: Map<number, Exercise>;
+  exerciseSwaps: Record<number, number>;
   currentIndex: number;
   sets: Record<number, SetEntry[]>;
   onSelect: (index: number) => void;
@@ -4225,7 +4268,7 @@ function ExerciseListDialog({
         </DialogHeader>
         <div className="space-y-1">
           {sorted.map((pe, i) => {
-            const exercise = exerciseMap.get(pe.exerciseId);
+            const exercise = exerciseMap.get(effectiveExerciseId(pe, exerciseSwaps));
             const exerciseSets = sets[pe.id] || [];
             const completedCount = exerciseSets.filter(s => s.completed).length;
             const allComplete = completedCount === exerciseSets.length && exerciseSets.length > 0;

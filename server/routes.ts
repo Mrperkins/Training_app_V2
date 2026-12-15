@@ -56,7 +56,7 @@ import { analyzeSquatAudit, isSquatPatternExercise, type SquatFrameSample } from
 import * as formEngine from "@shared/form-engine";
 import { MUSCLE_GROUPS, MUSCLE_GROUP_KEYS } from "@shared/muscle-groups";
 import {
-  generateQuickWorkout, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
+  generateQuickWorkout, quickGoalFor, isToleranceBased, QUICK_FOCUSES, QUICK_GOALS, FOCUS_LABELS, GOAL_LABELS,
   type QuickFocus, type QuickGoal, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
@@ -66,7 +66,7 @@ import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } f
 import { formatLoad } from "@shared/weight-entry";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
-import { TRAINING_GOAL_KEYS, normalizeGoal } from "@shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, type TrainingGoalKey } from "@shared/training-goals";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -3348,8 +3348,28 @@ export async function registerRoutes(
       const plannedExercises = log.programWorkoutId
         ? await storage.getProgramExercises(log.programWorkoutId)
         : [];
-      // plannedSets[exerciseId] = prescribed number of sets (may be adapted by override)
-      const plannedSets = new Map(plannedExercises.map(pe => [pe.exerciseId, pe.sets]));
+      // Planned sets per program slot. A swapped slot's sets are logged as the
+      // replacement exercise, so the plan is matched by slot
+      // (programExerciseId), never by the slot's original exercise: otherwise
+      // three air squats in a back-squat slot read as an unplanned Air Squat
+      // plus "Back Squat · 0/3 · Skipped" (Codex review of #58).
+      const plannedBySlot = new Map(plannedExercises.map(pe => [pe.id, pe.sets]));
+      const swapsForLog = log.userProgramId != null ? await storage.getExerciseSwaps(log.userProgramId, athleteUserId) : [];
+      const replacementBySlot = new Map(swapsForLog.map(sw => [sw.programExerciseId, sw.replacementExerciseId]));
+      // The planned slots each exercise's sets were logged in.
+      const slotsByExercise = new Map<number, Set<number>>();
+      for (const s of setLogs) {
+        if (s.programExerciseId == null || !plannedBySlot.has(s.programExerciseId)) continue;
+        if (!slotsByExercise.has(s.exerciseId)) slotsByExercise.set(s.exerciseId, new Set());
+        slotsByExercise.get(s.exerciseId)!.add(s.programExerciseId);
+      }
+      const plannedSetsFor = (exerciseId: number): number | null => {
+        const slots = slotsByExercise.get(exerciseId);
+        if (!slots || slots.size === 0) return null;
+        let n = 0;
+        slots.forEach(slot => { n += plannedBySlot.get(slot) ?? 0; });
+        return n;
+      };
 
       // Aggregate by exerciseId — spec-mandated field names: exerciseName, muscleGroup,
       // setsCompleted, setsTotal (planned), bestWeight, bestReps, isSessionPR
@@ -3371,7 +3391,7 @@ export async function registerRoutes(
         if (!ex) continue;
         if (!byExercise.has(s.exerciseId)) {
           // setsTotal = planned prescription; fall back to actual logged count if not in plan
-          const planned = plannedSets.get(s.exerciseId) ?? 0;
+          const planned = plannedSetsFor(s.exerciseId) ?? 0;
           byExercise.set(s.exerciseId, {
             exerciseId: s.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
             setsCompleted: 0, setsTotal: planned, bestWeight: 0, bestReps: 0,
@@ -3392,18 +3412,22 @@ export async function registerRoutes(
       // For exercises with no planned prescription, setsTotal should mirror setsCompleted
       // so the breakdown column reads "3/3 sets" rather than a meaningless ratio.
       for (const entry of byExercise.values()) {
-        if (!plannedSets.has(entry.exerciseId)) {
+        if (plannedSetsFor(entry.exerciseId) == null) {
           entry.setsTotal = entry.setsCompleted;
         }
       }
 
-      // Also include planned exercises that were never started (0 sets completed)
+      // Also include planned slots that were never started (0 sets completed),
+      // as the exercise the slot is now (its replacement when swapped).
+      const loggedSlots = new Set(setLogs.map(s => s.programExerciseId));
       for (const pe of plannedExercises) {
-        if (!byExercise.has(pe.exerciseId)) {
-          const ex = exMap.get(pe.exerciseId);
+        if (loggedSlots.has(pe.id)) continue;
+        const slotExerciseId = replacementBySlot.get(pe.id) ?? pe.exerciseId;
+        if (!byExercise.has(slotExerciseId)) {
+          const ex = exMap.get(slotExerciseId);
           if (!ex) continue;
-          byExercise.set(pe.exerciseId, {
-            exerciseId: pe.exerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
+          byExercise.set(slotExerciseId, {
+            exerciseId: slotExerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
             setsCompleted: 0, setsTotal: pe.sets, bestWeight: 0, bestReps: 0,
             isSessionPR: false, isFirstLog: false, volume: 0,
           });
@@ -19061,7 +19085,10 @@ Return ONLY valid JSON with this exact structure:
   // equipment: ["bodyweight"|"dumbbells"|…]} and keep working.
   const microGenSchema = z.object({
     durationMinutes: z.number().int().min(5).max(90),
-    intent: z.enum(["mobility", "strength", "cardio", "hypertrophy", "general", "fatLoss"]).default("strength"),
+    // Legacy clients send `intent`; the Quick Workout screen sends `goal` only
+    // when she picks a chip for this session. With neither, her own goal
+    // profile (shared/training-goals.ts) builds the session.
+    intent: z.enum(["mobility", "strength", "cardio", "hypertrophy", "general", "fatLoss"]).optional(),
     focus: z.enum(QUICK_FOCUSES).optional(),
     goal: z.enum(QUICK_GOALS).optional(),
     equipment: z.array(z.string().max(40)).max(40).default([]),
@@ -19092,9 +19119,11 @@ Return ONLY valid JSON with this exact structure:
         .filter(isEquipmentToken)));
       const focus: QuickFocus = input.focus
         ?? (input.intent === "mobility" ? "mobility" : input.intent === "cardio" ? "conditioning" : "full");
-      const goal: QuickGoal = input.goal
-        ?? (input.intent === "hypertrophy" ? "hypertrophy" : input.intent === "cardio" || input.intent === "fatLoss" ? "fatLoss" : input.intent === "general" || input.intent === "mobility" ? "general" : "strength");
       const instantProfile = await storage.getUserProfile(userId).catch(() => undefined);
+      const profileGoal: TrainingGoalKey | null = !input.goal && !input.intent ? goalOfProfile(instantProfile) : null;
+      const goal: QuickGoal = input.goal
+        ?? (profileGoal ? quickGoalFor(profileGoal)
+          : input.intent === "hypertrophy" ? "hypertrophy" : input.intent === "cardio" || input.intent === "fatLoss" ? "fatLoss" : input.intent === "general" || input.intent === "mobility" ? "general" : "strength");
       const tier = instantProfile?.experienceTier;
       const instantInput: QuickWorkoutInput = {
         minutes: input.durationMinutes,
@@ -19104,6 +19133,9 @@ Return ONLY valid JSON with this exact structure:
         experience: tier === "novice" ? "beginner" : tier === "intermediate" || tier === "advanced" ? tier : null,
         injuries: (instantProfile?.injuries ?? []).filter(i => i !== "None"),
         seed: input.seed ?? Date.now(),
+        trainingGoal: profileGoal,
+        // Her profile's limits hold even when a chip sets the dose.
+        tolerance: isToleranceBased(goalOfProfile(instantProfile)),
       };
 
       if (input.mode === "instant") {
@@ -19165,7 +19197,7 @@ Return ONLY valid JSON with this exact structure:
       }
 
       const sys = `${memCtxMicro ? memCtxMicro + "\n\n" : ""}You are the Head Coach on the athlete's Aithōs team building a focused micro-workout. Output STRICT JSON only matching this shape:\n{ "name": string, "summary": string, "exercises": [{ "name": string, "sets": int, "reps": string, "restSeconds": int, "notes": string }] }\nNo prose, no markdown, no code fences. 2-8 exercises that fit the time budget (each set ~45s + rest). Use only the provided equipment. Reps may be a range like "8-12" or duration like "30s". Match the requested focus and goal: mobility = flow/stretch/control, strength = heavy compound resistance, muscle = 8-15 rep hypertrophy work, fat loss / conditioning = HR-elevating circuits and intervals.`;
-      const usr = `Build a ${input.durationMinutes}-minute ${FOCUS_LABELS[focus].toLowerCase()} session for ${GOAL_LABELS[goal].toLowerCase()}.\nEquipment available: ${(equipmentTokens.length ? equipmentTokens : ["bodyweight"]).join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
+      const usr = `Build a ${input.durationMinutes}-minute ${FOCUS_LABELS[focus].toLowerCase()} session for ${(profileGoal ? GOAL_PROFILES[profileGoal].label : GOAL_LABELS[goal]).toLowerCase()}.\nEquipment available: ${(equipmentTokens.length ? equipmentTokens : ["bodyweight"]).join(", ")}.\nUser pathway: ${pathway}.\n${fatigueLine}${cycleLine ? "\n" + cycleLine : ""}`;
 
       let parsedPlan: z.infer<typeof microPlanSchema>;
       try {
