@@ -63,6 +63,7 @@ import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equi
 import { recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
+import { resolveLoggedExerciseId } from "@shared/exercise-swap";
 import { formatLoad } from "@shared/weight-entry";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
@@ -5349,6 +5350,16 @@ export async function registerRoutes(
     if (!workoutAccess) return;
     const ownerId = workoutAccess.ownerId;
     if (rejectClosedWorkoutLog(res, workoutAccess.log)) return;
+
+    // A swapped slot's set is the replacement exercise, whichever client
+    // sent it (logger, guided video coach, an offline replay): her original
+    // lift's history must not absorb the replacement's sets
+    // (shared/exercise-swap.ts). Resolved before the postpartum lock and the
+    // load cap so both judge the exercise she actually did.
+    if (parsed.data.programExerciseId != null && workoutAccess.log.userProgramId != null && parsed.data.exerciseId != null) {
+      const swaps = await storage.getExerciseSwaps(workoutAccess.log.userProgramId, ownerId);
+      parsed.data.exerciseId = resolveLoggedExerciseId(parsed.data.exerciseId, parsed.data.programExerciseId, swaps);
+    }
 
     // Task #279 — Server-side weeks 0-6 deep-TrA core block enforcement.
     // Refuse to record a set for any locked exercise (core / loaded compound
