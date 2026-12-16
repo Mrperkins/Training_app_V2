@@ -7,7 +7,7 @@
 import { logPlanChange, getPlanChanges } from "./plan-change-log";
 import { consecutiveLowEaDays, isSustainedLowEa } from "@shared/coach-safety";
 import { dayKeyFor, rememberTimeZone } from "./local-day";
-import type { Express, Request } from "express";
+import type { Express, Request, Response } from "express";
 import express from "express";
 import crypto from "crypto";
 import { type Server } from "http";
@@ -4433,10 +4433,15 @@ export async function registerRoutes(
           source: "auto",
         });
       }
+      // Without a slot (a lift done only as a swap, or outside a program)
+      // nothing in her program changes: say it is the coach's
+      // recommendation, not a program update (2026-12-16).
       await storage.createClientNotification({
         userId: sug.clientUserId,
         type: "program_update",
-        message: `Coach updated your program. Changes go live at your next session. (${sug.liftLabel}: ${sug.currentWeight ?? "—"} → ${sug.proposedWeight ?? "—"} lb)`,
+        message: sug.programExerciseId != null
+          ? `Coach updated your program. Changes go live at your next session. (${sug.liftLabel}: ${sug.currentWeight ?? "—"} → ${sug.proposedWeight ?? "—"} lb)`
+          : `Coach recommends ${sug.liftLabel} at ${sug.proposedWeight ?? "—"} lb next time you do it (was ${sug.currentWeight ?? "—"} lb). Your program is unchanged.`,
         link: "/workout",
         payload: { suggestionId: sug.id, lift: sug.liftLabel },
       });
@@ -4604,6 +4609,34 @@ export async function registerRoutes(
     return pe;
   }
 
+  // APRE and VBT are set for the slot's prescribed lift. While she has the
+  // slot swapped (Goblet Squat for an APRE-6 Back Squat), the anchor-set
+  // maths, the coach suggestion, the plan-change log and the bar-speed
+  // profile would all be the back squat's, built from goblet-squat sets:
+  // an approved "Back Squat next session 50 lb" target, or goblet-squat
+  // velocities in the back squat's load-velocity profile. Autoregulation
+  // pauses on a swapped slot instead (2026-12-16).
+  async function refuseSwappedAutoreg(
+    userId: string,
+    pe: { id: number; exerciseId: number; progressionMode: string | null },
+    res: Response,
+  ): Promise<boolean> {
+    const swap = await storage.getActiveSwapForSlot(userId, pe.id);
+    if (!swap || swap.replacementExerciseId === pe.exerciseId) return false;
+    const [orig, repl] = await Promise.all([
+      storage.getExercise(pe.exerciseId),
+      storage.getExercise(swap.replacementExerciseId),
+    ]);
+    const mode = (pe.progressionMode ?? "").toUpperCase();
+    res.status(409).json({
+      code: "slot_swapped",
+      message: `${mode} is set for ${orig?.name ?? "the original lift"}. You swapped to ${repl?.name ?? "another lift"}, so these sets are logged as they are and nothing is adjusted or sent to your coach.`,
+      originalExercise: orig?.name ?? null,
+      replacementExercise: repl?.name ?? null,
+    });
+    return true;
+  }
+
   // Task #275 — Surface the most recent applied APRE adjustment so the
   // workout AutoregPanel can show "Last session: 215 lb (+5 lb · APRE-10)
   // because you got 12 reps on AMRAP" — the historical "why" string that
@@ -4658,6 +4691,7 @@ export async function registerRoutes(
       if (mode !== "apre-3" && mode !== "apre-6" && mode !== "apre-10") {
         return res.status(400).json({ message: `Exercise is not in APRE mode (mode=${mode ?? "rpe"})` });
       }
+      if (await refuseSwappedAutoreg(userId, pe, res)) return;
       const exercise = await storage.getExercise(pe.exerciseId);
       if (!exercise) return res.status(404).json({ message: "Exercise not found" });
       const isUpper = ["chest", "back", "shoulders", "arms", "biceps", "triceps"].includes(
@@ -4733,6 +4767,7 @@ export async function registerRoutes(
       if (mode !== "apre-3" && mode !== "apre-6" && mode !== "apre-10") {
         return res.status(400).json({ message: `Exercise is not in APRE mode (mode=${mode ?? "rpe"})` });
       }
+      if (await refuseSwappedAutoreg(userId, pe, res)) return;
       const exercise = await storage.getExercise(pe.exerciseId);
       if (!exercise) return res.status(404).json({ message: "Exercise not found" });
       const isUpper = ["chest", "back", "shoulders", "arms", "biceps", "triceps"].includes(
@@ -4811,6 +4846,7 @@ export async function registerRoutes(
       if (pe.progressionMode !== "vbt") {
         return res.status(400).json({ message: `Exercise is not in VBT mode (mode=${pe.progressionMode ?? "rpe"})` });
       }
+      if (await refuseSwappedAutoreg(userId, pe, res)) return;
       const exercise = await storage.getExercise(pe.exerciseId);
       if (!exercise) return res.status(404).json({ message: "Exercise not found" });
 
@@ -4951,11 +4987,15 @@ export async function registerRoutes(
   app.get("/api/active-overrides", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const targets = await storage.getClientProgramTargets(userId);
-      const map: Record<string, { suggestionId: number | null; weight: number | null; reps: number | null; sets: number | null }> = {};
+      // Each target names the lift it is for: after a swap the slot holds a
+      // different lift, and the client applies a target only to its own lift
+      // (shared/exercise-swap.ts → targetAppliesTo).
+      const targets = await storage.getClientProgramTargetsWithExercise(userId);
+      const map: Record<string, { suggestionId: number | null; exerciseId: number | null; weight: number | null; reps: number | null; sets: number | null }> = {};
       for (const t of targets) {
         map[String(t.programExerciseId)] = {
           suggestionId: t.lastSuggestionId,
+          exerciseId: t.exerciseId,
           weight: t.weight,
           reps: t.reps,
           sets: t.sets,
@@ -5413,8 +5453,10 @@ export async function registerRoutes(
     // If this set was logged against a programExercise that has an active
     // approved progression override, mark the override applied — this is the
     // moment the new target actually takes effect in the client's program.
-    if (parsed.data.completed && parsed.data.programExerciseId) {
-      const ov = await storage.findApprovedOverrideForSetLog(ownerId, parsed.data.programExerciseId);
+    // Only a set of the lift the target is for: a goblet squat in a swapped
+    // back-squat slot is not the back squat's new target lifted (2026-12-16).
+    if (parsed.data.completed && parsed.data.programExerciseId && parsed.data.exerciseId != null) {
+      const ov = await storage.findApprovedOverrideForSetLog(ownerId, parsed.data.programExerciseId, parsed.data.exerciseId);
       if (ov) await storage.markSuggestionApplied(ov.id);
     }
     // A live creator's set reaches watching fans right away.

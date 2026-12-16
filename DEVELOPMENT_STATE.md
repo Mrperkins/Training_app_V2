@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-15 (Session B)_
+_Last updated: 2026-12-16 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-16 Session A:** `main` `94db15d` (#59). `feat/swap-pairing-2026-12-16`: B's handoff item 1, the swap-pairing audit. APRE/VBT pause on a swapped slot; coach targets follow the lift they were computed for; the progression scan keys a swapped lift to no slot. See below and `docs/engineering-log/2026-12-16.md`.
 - **2026-12-15 Session B:** #58 held up on my gates on `main` `ad8aa93` (tsc 0, 302/302, build 0, migrate 18/18, drift clean, E2E 96/96). `fix/schedule-past-day-2026-12-15`: the Schedule past-day card dropped a swapped slot's sets ("Back Squat · 0 of 3 · Not logged", a #58 regression) and showed kg sets in pounds; the AI Quick Workout path used the model's plan unchecked (postpartum athlete got Box Jump and Burpee, proved with a local stand-in model). See `docs/engineering-log/2026-12-15.md` → Evaluation.
 - **2026-12-15 Session A:** `feat/swap-truth-2026-12-15` (from `main` `028e3b9`): a swapped lift is stored and shown as the lift she did; Quick Workout is built from her goal profile (P3). See below and `docs/engineering-log/2026-12-15.md`.
 - **2026-12-14 Session B:** #56 held up on my gates on `main` `c94ad53` (tsc 0, 291/291, build 0, migrate 18/18, drift clean, E2E 87/87). `fix/swap-bodyweight-load-2026-12-14`: bodyweight swaps were given a barbell-derived load ("Air Squat · 45 kg", written into her sets); the APRE next-session reason named the anchor set for Set 4 reps. See below and `docs/engineering-log/2026-12-14.md` → Evaluation.
@@ -23,6 +24,22 @@ _Last updated: 2026-12-15 (Session B)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-16 Session A — a swapped slot is not the original lift for autoregulation or coach targets
+- **Audit (B's item 1):** history, progression, PRs, alerts and the readiness, deload and weak-point engines key on the set's own exercise and are fine. Three places still treated a swapped slot as its original lift. All are fixed, each with an E2E test that fails on `main` `94db15d`:
+  - **APRE/VBT on a swapped slot.** This produced "Back Squat" plan-change entries, coach cards built from goblet-squat loads, and VBT samples in the back squat's load-velocity profile.
+    - Fix: the server refuses with 409 `slot_swapped`, and the logger shows "APRE-N paused".
+    - After a reset, the panel reads only that lift's sets.
+  - **Coach target prefilled into the replacement and "applied" by it.** On `main` the back squat's 145 lb showed in her goblet squat.
+    - Fix: targets carry their exercise (`targetAppliesTo`), and every swap path clears the target's prefill.
+    - The applied lookup is filtered by exercise.
+  - **Progression scan keyed a swapped lift's card to the original slot.** Approving it replaced the back squat's target.
+    - Fix: such a card has no slot, and the approval says "Your program is unchanged".
+- **Open:**
+  - The logger shows the barbell back-squat photo for loaded non-barbell replacements, e.g. Goblet Squat (pre-existing).
+  - Targets written before this fix from swapped lifts are not repaired.
+  - After a mid-session swap, the coach's set count stays until reload.
+  - The progression engine looks up slots one at a time (not batched).
 
 ## 2026-12-15 Session B — independent evaluation of #58
 - **#58 held up** on my gates (above) and in the real app at 390/320 px (`docs/evidence/2026-12-15-session-b/independent-*`).
