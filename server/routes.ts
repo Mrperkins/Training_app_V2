@@ -4436,12 +4436,16 @@ export async function registerRoutes(
       // Without a slot (a lift done only as a swap, or outside a program)
       // nothing in her program changes: say it is the coach's
       // recommendation, not a program update (2026-12-16).
+      // Loads are stored in pounds; the message (also her phone's push) is
+      // in her unit. A kg athlete read "Back Squat: 135 → 145 lb" (B, 2026-12-16).
+      const unit = (await storage.getUserProfile(sug.clientUserId))?.unitWeight === "kg" ? "kg" : "lb";
+      const load = (lb: number | null | undefined) => (lb == null ? "—" : formatLoad(lb, unit));
       await storage.createClientNotification({
         userId: sug.clientUserId,
         type: "program_update",
         message: sug.programExerciseId != null
-          ? `Coach updated your program. Changes go live at your next session. (${sug.liftLabel}: ${sug.currentWeight ?? "—"} → ${sug.proposedWeight ?? "—"} lb)`
-          : `Coach recommends ${sug.liftLabel} at ${sug.proposedWeight ?? "—"} lb next time you do it (was ${sug.currentWeight ?? "—"} lb). Your program is unchanged.`,
+          ? `Coach updated your program. Changes go live at your next session. (${sug.liftLabel}: ${load(sug.currentWeight)} → ${load(sug.proposedWeight)} ${unit})`
+          : `Coach recommends ${sug.liftLabel} at ${load(sug.proposedWeight)} ${unit} next time you do it (was ${load(sug.currentWeight)} ${unit}). Your program is unchanged.`,
         link: "/workout",
         payload: { suggestionId: sug.id, lift: sug.liftLabel },
       });
