@@ -140,6 +140,8 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
       qc.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
     },
     onError: (e: any) => {
+      // Swapped slot (409 slot_swapped): the logger's paused banner says so.
+      if (String(e?.message ?? "").includes("slot_swapped")) return;
       toast.toast({ title: "APRE", description: e?.message || "Failed to compute APRE adjustment", variant: "destructive" });
     },
   });
@@ -160,6 +162,7 @@ function ApreBanner({ programExercise, completedSets, workoutLogId }: Props) {
       qc.invalidateQueries({ queryKey: ["/api/coach/progression/suggestions"] });
     },
     onError: (e: any) => {
+      if (String(e?.message ?? "").includes("slot_swapped")) return;
       toast.toast({ title: "APRE", description: e?.message || "Failed to compute next-week load", variant: "destructive" });
     },
   });

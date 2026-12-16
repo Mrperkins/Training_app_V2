@@ -17,3 +17,24 @@ export function effectiveExerciseId(
 ): number {
   return swaps[pe.id] ?? pe.exerciseId;
 }
+
+/**
+ * Whether a coach-approved target for a program slot is for the lift in that
+ * slot now (2026-12-16).
+ *
+ * A target (`client_program_targets`) is keyed by slot only. After a swap the
+ * slot holds a different lift, so the back squat's approved 100 kg was
+ * prefilled into her goblet squat, and her first goblet-squat set marked the
+ * back squat's target "applied" as if she had lifted it. A target is for the
+ * exercise its suggestion was computed for; an unknown exercise (legacy row)
+ * is treated as the slot's own lift.
+ */
+export function targetAppliesTo(
+  target: { exerciseId?: number | null } | null | undefined,
+  slot: { exerciseId: number },
+  doingExerciseId: number,
+): boolean {
+  if (!target) return false;
+  const targetExerciseId = target.exerciseId ?? slot.exerciseId;
+  return targetExerciseId === doingExerciseId;
+}

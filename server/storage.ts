@@ -445,6 +445,8 @@ export interface IStorage {
   createExerciseSwap(data: InsertExerciseSwap): Promise<ExerciseSwap>;
   deleteExerciseSwap(id: number, userId: string): Promise<void>;
   deleteExerciseSwapByProgramExercise(programExerciseId: number, userProgramId: number, userId: string): Promise<void>;
+  // The swap in effect for this slot on her active program, if any.
+  getActiveSwapForSlot(userId: string, programExerciseId: number): Promise<ExerciseSwap | undefined>;
   // Task #413 — coach view: most recent swaps across an athlete's
   // programs so the client-detail panel can surface "Equipment-aware
   // swaps this week" without joining swaps to every workout log.
@@ -610,6 +612,9 @@ export interface IStorage {
 
   upsertClientProgramTarget(data: InsertClientProgramTarget): Promise<ClientProgramTarget>;
   getClientProgramTargets(clientUserId: string): Promise<ClientProgramTarget[]>;
+  // Each target with the exercise it was computed for (its suggestion's lift,
+  // else the slot's prescribed lift for a legacy row).
+  getClientProgramTargetsWithExercise(clientUserId: string): Promise<Array<ClientProgramTarget & { exerciseId: number | null }>>;
 
   // ── Task #267 — APRE / VBT autoregulation ─────────────────────────────
   // Per-exercise progression mode override. `mode` is one of "rpe" | "apre-3"
@@ -2488,6 +2493,20 @@ export class DatabaseStorage implements IStorage {
     );
   }
 
+  async getActiveSwapForSlot(userId: string, programExerciseId: number): Promise<ExerciseSwap | undefined> {
+    const [row] = await db.select({ swap: exerciseSwaps }).from(exerciseSwaps)
+      .innerJoin(userPrograms, eq(userPrograms.id, exerciseSwaps.userProgramId))
+      .where(and(
+        eq(exerciseSwaps.userId, userId),
+        eq(exerciseSwaps.programExerciseId, programExerciseId),
+        eq(userPrograms.userId, userId),
+        eq(userPrograms.isActive, true),
+      ))
+      .orderBy(desc(exerciseSwaps.createdAt))
+      .limit(1);
+    return row?.swap;
+  }
+
   async getRecentExerciseSwapsForUser(userId: string, limit: number): Promise<ExerciseSwap[]> {
     return db.select().from(exerciseSwaps)
       .where(eq(exerciseSwaps.userId, userId))
@@ -3359,12 +3378,16 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
-  async findApprovedOverrideForSetLog(clientUserId: string, programExerciseId: number): Promise<ProgressionSuggestion | undefined> {
+  async findApprovedOverrideForSetLog(clientUserId: string, programExerciseId: number, exerciseId: number): Promise<ProgressionSuggestion | undefined> {
+    // The lift the set was is part of the match: a row for another lift on
+    // this slot (a pain-rule acknowledgement, or a pre-2026-12-16 swapped-lift
+    // target) must not be the one picked every time and block the real one.
     const [row] = await db.select().from(progressionSuggestions).where(and(
       eq(progressionSuggestions.clientUserId, clientUserId),
       eq(progressionSuggestions.programExerciseId, programExerciseId),
+      eq(progressionSuggestions.exerciseId, exerciseId),
       eq(progressionSuggestions.status, "approved"),
-    )).limit(1);
+    )).orderBy(desc(progressionSuggestions.approvedAt), desc(progressionSuggestions.id)).limit(1);
     return row;
   }
 
@@ -3456,6 +3479,18 @@ export class DatabaseStorage implements IStorage {
       })
       .returning();
     return row;
+  }
+
+  async getClientProgramTargetsWithExercise(clientUserId: string): Promise<Array<ClientProgramTarget & { exerciseId: number | null }>> {
+    const rows = await db.select({
+      target: clientProgramTargets,
+      suggestionExerciseId: progressionSuggestions.exerciseId,
+      slotExerciseId: programExercises.exerciseId,
+    }).from(clientProgramTargets)
+      .leftJoin(progressionSuggestions, eq(progressionSuggestions.id, clientProgramTargets.lastSuggestionId))
+      .leftJoin(programExercises, eq(programExercises.id, clientProgramTargets.programExerciseId))
+      .where(eq(clientProgramTargets.clientUserId, clientUserId));
+    return rows.map(r => ({ ...r.target, exerciseId: r.suggestionExerciseId ?? r.slotExerciseId ?? null }));
   }
 
   async getClientProgramTargets(clientUserId: string): Promise<ClientProgramTarget[]> {

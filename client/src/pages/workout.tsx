@@ -35,7 +35,7 @@ import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-ad
 import { previousPerformance } from "@shared/previous-performance";
 import { entryMatchesLb, entryTextToLb, formatLoad, lbToEntryText, spokenWeight, type EntryWeightUnit } from "@shared/weight-entry";
 import { isUnloadedEquipment } from "@shared/plate-step";
-import { effectiveExerciseId } from "@shared/exercise-swap";
+import { effectiveExerciseId, targetAppliesTo } from "@shared/exercise-swap";
 import { adjustRest, followClockBack, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
 
 type ProgramExerciseWithCircadian = ProgramExercise & {
@@ -1344,7 +1344,7 @@ export default function Workout() {
   const currentWeek = activeProgram?.currentWeek || 1;
   const currentDay = activeProgram?.currentDay || 1;
 
-  const { data: persistedSwaps } = useQuery<ExerciseSwap[]>({
+  const { data: persistedSwaps, isFetched: swapsFetched } = useQuery<ExerciseSwap[]>({
     queryKey: ["/api/user-programs", userProgramId, "swaps"],
     enabled: !!userProgramId,
   });
@@ -1527,9 +1527,36 @@ export default function Workout() {
     return list;
   }, [sortedRaw, adaptation, feedbackAdaptationOverridden, isFeedbackDrivenAdaptation, weddingActive, weddingPrep, exercises]);
 
-  const { data: activeOverrides, isFetched: overridesFetched } = useQuery<Record<string, { suggestionId: number | null; weight: number | null; reps: number | null; sets: number | null }>>({
+  const { data: activeOverrides, isFetched: overridesFetched } = useQuery<Record<string, { suggestionId: number | null; exerciseId?: number | null; weight: number | null; reps: number | null; sets: number | null }>>({
     queryKey: ["/api/active-overrides"],
   });
+  // A coach target is for the lift it was computed for: after a swap the
+  // slot holds another lift, and the back squat's 100 kg is not her goblet
+  // squat's load (2026-12-16).
+  const overrideForSlot = (pe: { id: number; exerciseId: number }) => {
+    const ov = activeOverrides?.[String(pe.id)];
+    return targetAppliesTo(ov, pe, effectiveExerciseId(pe, exerciseSwaps)) ? ov : undefined;
+  };
+  // Swapping away from the lift a coach target was for: the target's
+  // prefilled load and reps leave with it (every swap path calls this).
+  const dropTargetPrefillOnSwap = (pe: { id: number; exerciseId: number; reps: string }, newExerciseId: number) => {
+    const ov = activeOverrides?.[String(pe.id)];
+    if (!ov || !targetAppliesTo(ov, pe, effectiveExerciseId(pe, exerciseSwaps)) || targetAppliesTo(ov, pe, newExerciseId)) return;
+    const w = ov.weight != null ? String(ov.weight) : null;
+    const r = ov.reps != null ? String(ov.reps) : null;
+    setSets(prev => {
+      const arr = prev[pe.id] ?? [];
+      if (arr.length === 0) return prev;
+      return {
+        ...prev,
+        [pe.id]: arr.map(s => s.completed ? s : {
+          ...s,
+          weight: w != null && s.weight === w ? "" : s.weight,
+          reps: r != null && s.reps === r ? pe.reps : s.reps,
+        }),
+      };
+    });
+  };
 
   useEffect(() => {
     // Wait for the override query, the feedback-adaptation query, AND the
@@ -1554,13 +1581,15 @@ export default function Workout() {
       sorted.length > 0
       && Object.keys(sets).length === 0
       && overridesFetched
+      // Which lift is in each slot decides whether a coach target applies.
+      && (!userProgramId || swapsFetched)
       && feedbackAdaptationFetched
       && weddingFetched
       && (!needsExercisesForPrune || !!exercises)
     ) {
       const initial: Record<number, SetEntry[]> = {};
       sorted.forEach(pe => {
-        const ov = activeOverrides?.[String(pe.id)];
+        const ov = overrideForSlot(pe);
         // Coach-approved progression overrides the program template until
         // the client actually completes a set at the new target — see
         // server hook on POST /api/set-logs that flips status to "applied".
@@ -1588,7 +1617,7 @@ export default function Workout() {
       });
       setSets(initial);
     }
-  }, [sorted, activeOverrides, overridesFetched, feedbackAdaptationFetched, weddingFetched, exercises]);
+  }, [sorted, activeOverrides, overridesFetched, swapsFetched, exerciseSwaps, feedbackAdaptationFetched, weddingFetched, exercises]);
 
   // Live train-along: a freeform session gains exercises (and sets) while
   // the athlete is mid-workout. Add entries for them without touching any
@@ -1629,7 +1658,7 @@ export default function Workout() {
       const updated = { ...prev };
       const baseList = (weddingActive && weddingPrep) ? sorted : sortedRaw;
       baseList.forEach(pe => {
-        const ov = activeOverrides?.[String(pe.id)];
+        const ov = overrideForSlot(pe);
         const rawFull = ov?.sets ?? pe.sets;
         const fullSetCount = (weddingActive && weddingPrep)
           ? Math.min(rawFull, pe.sets)
@@ -3252,6 +3281,8 @@ export default function Workout() {
                           title: "Working weight updated",
                           description: `Set to ${formatLoadInUnit(recLoad, weightUnit)} for the swapped lift.`,
                         });
+                      } else {
+                        dropTargetPrefillOnSwap(currentPE, newExerciseId);
                       }
                       swapMutation.mutate({
                         programExerciseId: currentPE.id,
@@ -3333,6 +3364,7 @@ export default function Workout() {
                     open={domingOpen}
                     onOpenChange={setDomingOpen}
                     onRegress={(replacementExerciseId) => {
+                      dropTargetPrefillOnSwap(currentPE, replacementExerciseId);
                       swapMutation.mutate({
                         programExerciseId: currentPE.id,
                         originalExerciseId: currentPE.exerciseId,
@@ -3410,12 +3442,26 @@ export default function Workout() {
           {/* Task #267 — APRE / VBT autoregulation panel for opt-in exercises.
                Keyed on currentPE.id so navigating between APRE exercises
                remounts the panel and clears its dedupe refs. */}
-          {currentPE && currentPE.progressionMode && currentPE.progressionMode !== "rpe" && (
+          {/* APRE/VBT are set for the slot's own lift. While it is swapped,
+               the server refuses them (409 slot_swapped) and the panel
+               says why instead of showing the original lift's maths. */}
+          {currentPE && currentPE.progressionMode && currentPE.progressionMode !== "rpe"
+            && effectiveExerciseId(currentPE, exerciseSwaps) !== currentPE.exerciseId && (
+            <div className="px-4 mt-2">
+              <SessionBanner tone="info" testid="banner-autoreg-paused" title={`${currentPE.progressionMode.toUpperCase()} paused`}>
+                {`${currentPE.progressionMode.toUpperCase()} is set for ${exerciseMap.get(currentPE.exerciseId)?.name ?? "the original lift"}. Your ${currentExercise?.name ?? "swapped lift"} sets are logged as they are; nothing is adjusted or sent to your coach.`}
+              </SessionBanner>
+            </div>
+          )}
+          {currentPE && currentPE.progressionMode && currentPE.progressionMode !== "rpe"
+            && effectiveExerciseId(currentPE, exerciseSwaps) === currentPE.exerciseId && (
             <div className="px-4 mt-2">
               <AutoregPanel
                 key={`autoreg-${currentPE.id}`}
                 programExercise={currentPE}
-                completedSets={(sets[currentPE.id] || []).map((s) => ({
+                // Only sets of the slot's own lift: goblet-squat sets logged
+                // before a swap was reset are not APRE back-squat sets.
+                completedSets={(sets[currentPE.id] || []).filter((s) => s.exerciseId == null || s.exerciseId === currentPE.exerciseId).map((s) => ({
                   setNumber: s.setNumber,
                   weight: parseFloat(s.weight) || 0,
                   reps: parseInt(s.reps) || 0,
@@ -3748,6 +3794,8 @@ export default function Workout() {
                 .slice(0, 25)
                 .map(e => ({ id: e.id, name: e.name, equipment: e.equipment || undefined }))}
               onApplySwap={(swap) => {
+                const swapPE = sorted.find(p => p.id === swap.programExerciseId);
+                if (swapPE) dropTargetPrefillOnSwap(swapPE, swap.replacementExerciseId);
                 swapMutation.mutate({
                   programExerciseId: swap.programExerciseId,
                   originalExerciseId: swap.originalExerciseId,

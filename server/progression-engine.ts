@@ -283,16 +283,23 @@ export async function evaluateClient(
   );
 
   // Group sets by exercise → workout
-  const byExercise = new Map<number, { programExerciseId: number | null; setsByWorkout: Map<number, SetLog[]> }>();
+  // Since 2026-12-15 a set done in a swapped slot is stored as the lift she
+  // did (Goblet Squat) with the slot it was done in (the Back Squat slot).
+  // The suggestion is keyed to a slot only when that slot prescribes this
+  // exercise: an approved goblet-squat target must not become the back
+  // squat slot's target (`client_program_targets` is keyed by slot), where
+  // it would replace the back squat's own (2026-12-16).
+  const byExercise = new Map<number, { slotIds: Set<number>; setsByWorkout: Map<number, SetLog[]> }>();
   for (const log of recentLogs) {
     const sets = await storage.getSetLogs(log.id);
     for (const s of sets) {
       if (!s.exerciseId || !s.completed) continue;
       let entry = byExercise.get(s.exerciseId);
       if (!entry) {
-        entry = { programExerciseId: s.programExerciseId ?? null, setsByWorkout: new Map() };
+        entry = { slotIds: new Set(), setsByWorkout: new Map() };
         byExercise.set(s.exerciseId, entry);
       }
+      if (s.programExerciseId != null) entry.slotIds.add(s.programExerciseId);
       let bucket = entry.setsByWorkout.get(log.id);
       if (!bucket) { bucket = []; entry.setsByWorkout.set(log.id, bucket); }
       bucket.push(s);
@@ -362,7 +369,8 @@ export async function evaluateClient(
   }
 
   let emitted = 0;
-  for (const [exerciseId, { programExerciseId, setsByWorkout }] of Array.from(byExercise.entries())) {
+  for (const [exerciseId, entry] of Array.from(byExercise.entries())) {
+    const { setsByWorkout } = entry;
     if (setsByWorkout.size < MIN_SESSIONS_REQUIRED) continue;
     const exercise = await storage.getExercise(exerciseId);
     if (!exercise) continue;
@@ -371,18 +379,25 @@ export async function evaluateClient(
     let repFloor = 6;
     let targetSets = 3;
     let repsField: string | null = null;
-    if (programExerciseId) {
+    // The slot that prescribes this exercise owns the suggestion. A slot it
+    // was only swapped into still sets the reps/sets she was asked for.
+    let programExerciseId: number | null = null;
+    let doseSlot: typeof programExercises.$inferSelect | undefined;
+    for (const slotId of Array.from(entry.slotIds)) {
       try {
-        const [pe] = await db.select().from(programExercises).where(eq(programExercises.id, programExerciseId)).limit(1);
-        if (pe) {
-          targetSets = pe.sets ?? 3;
-          repsField = pe.reps;
-          targetReps = parseTargetReps(repsField);
-          repFloor = parseRepFloor(repsField);
-        }
+        const [pe] = await db.select().from(programExercises).where(eq(programExercises.id, slotId)).limit(1);
+        if (!pe) continue;
+        if (pe.exerciseId === exerciseId) { programExerciseId = pe.id; doseSlot = pe; break; }
+        doseSlot ??= pe;
       } catch {
         // fall through with defaults
       }
+    }
+    if (doseSlot) {
+      targetSets = doseSlot.sets ?? 3;
+      repsField = doseSlot.reps;
+      targetReps = parseTargetReps(repsField);
+      repFloor = parseRepFloor(repsField);
     }
 
     const aggs = aggregateSessions(setsByWorkout, completedAtByLog, targetReps);
