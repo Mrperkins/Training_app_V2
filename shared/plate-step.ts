@@ -105,6 +105,25 @@ export function increasedLoadLb(lastLb: number, equipment: string | null | undef
 }
 
 /**
+ * A fixed double-progression step (the coach progression scan: +5 lb for an
+ * upper-body lift, +10 lb for a lower-body lift) on her plates.
+ *
+ * Pounds are unchanged: `lastLb + incrementLb`. For a kilogram athlete the
+ * step is taken in kilograms on her plate step and is always strictly above
+ * what she lifted: +5 lb is 2.5 kg and +10 lb is 5 kg on the usual steps.
+ * Before 2026-12-17 the scan added pounds, so a kg athlete's 22.5 kg goblet
+ * squat got a 27.04 kg card (Session B, 2026-12-16), which no dumbbell makes.
+ */
+export function steppedIncreaseLb(lastLb: number, incrementLb: number, equipment: string | null | undefined, unit: PlateUnit): number {
+  if (!Number.isFinite(lastLb) || lastLb <= 0) return 0;
+  if (unit === "lb") return lastLb + incrementLb;
+  const step = plateStep(equipment, unit);
+  let next = Math.round((lastLb + incrementLb) / LB_PER_KG / step) * step;
+  while (round3(next * LB_PER_KG) <= lastLb + 0.001) next += step;
+  return round3(next * LB_PER_KG);
+}
+
+/**
  * An APRE load: her current load plus the chart delta (Mann's chart is in
  * pounds), on the small step of her unit (2.5 lb, 1.25 kg).
  *

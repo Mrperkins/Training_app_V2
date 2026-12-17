@@ -4363,10 +4363,12 @@ export async function registerRoutes(
       const clientUserId = req.query.clientUserId as string | undefined;
       const limit = req.query.limit ? Math.min(500, parseInt(req.query.limit as string, 10) || 50) : undefined;
       const rows = await storage.getProgressionSuggestionsForCoach(coachId, { status, clientUserId, limit });
-      // Decorate with client name
+      // Decorate with client name and unit. Loads are stored in pounds; the
+      // coach reads and edits them in the athlete's unit, the one she loads
+      // plates in (a kg athlete's card read "49.604 → 59.604 lbs").
       const decorated = await Promise.all(rows.map(async (r) => {
         const cp = await storage.getUserProfile(r.clientUserId);
-        return { ...r, clientName: cp?.name || "Client" };
+        return { ...r, clientName: cp?.name || "Client", clientUnit: cp?.unitWeight === "kg" ? "kg" : "lb" };
       }));
       res.json(decorated);
     } catch (e: any) {

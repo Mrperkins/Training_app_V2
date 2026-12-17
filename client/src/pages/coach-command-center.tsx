@@ -15,6 +15,7 @@ import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
 import { CoachDataNotice } from "@/components/coach-data-notice";
 import { CoachEmptyState } from "@/components/coach-empty-state";
 import { asDate } from "@/lib/dates";
+import { formatLoad } from "@shared/weight-entry";
 
 interface CoachAlert {
   id: number;
@@ -113,6 +114,7 @@ interface ProgressionSuggestion {
   reasoning: string;
   confidence: number;
   status: string;
+  clientUnit?: "lb" | "kg";
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -2687,6 +2689,7 @@ function ApprovalCard({
   skipping: boolean;
 }) {
   const accent = confidenceColor(s.confidence);
+  const cardUnit = s.clientUnit === "kg" ? "kg" : "lb";
   return (
     <div
       data-testid={`card-approval-${s.id}`}
@@ -2789,9 +2792,10 @@ function ApprovalCard({
           color: C.t1,
         }}
       >
-        <span style={{ color: C.t3 }}>{s.currentWeight ?? "—"} lb</span>
+        {/* Her unit: loads are stored in pounds (a kg athlete's card read "49.604 lb"). */}
+        <span style={{ color: C.t3 }}>{s.currentWeight == null ? "—" : formatLoad(s.currentWeight, cardUnit)} {cardUnit}</span>
         <Ic n="arrow" sz={11} col={accent} />
-        <span style={{ color: accent }}>{s.proposedWeight ?? "—"} lb</span>
+        <span style={{ color: accent }}>{s.proposedWeight == null ? "—" : formatLoad(s.proposedWeight, cardUnit)} {cardUnit}</span>
         {s.proposedReps != null && (
           <span style={{ color: C.t4, fontWeight: 500 }}>· {s.proposedReps} reps</span>
         )}

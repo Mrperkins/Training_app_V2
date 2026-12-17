@@ -9,9 +9,11 @@ import { db } from "./db";
 import { programExercises } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import type { SetLog, ProgressionSuggestion, InsertProgressionSuggestion, PainReport } from "@shared/schema";
-import { doubleProgressionDecision, deloadTrigger, type DeloadWeekSnapshot } from "./algorithms";
+import { deloadTrigger, type DeloadWeekSnapshot } from "./algorithms";
+import { MIN_SESSIONS_REQUIRED, aggregateSessions, decide, parseRepFloor, parseTargetReps } from "./progression-decision";
 import { computeEnergyAvailabilityForUser, recompVolumeCapForLowEa } from "./energy-availability-service";
 import type { UserContext } from "@shared/types/user-context";
+import { capLoadLb, type PlateUnit } from "@shared/plate-step";
 
 /** Maps pain body locations to exercise muscle group tokens for the pain gate. */
 const PAIN_LOCATION_TO_MUSCLE: Record<string, string[]> = {
@@ -60,157 +62,6 @@ export type ProgressionCtxHint = Pick<UserContext,
 const LOW_EA_CAP_REASONING_TAG = "[Low EA volume cap]";
 
 const UPPER_BODY_GROUPS = new Set(["chest", "back", "shoulders", "arms", "biceps", "triceps"]);
-const MIN_SESSIONS_REQUIRED = 3;
-
-type SessionAggregate = {
-  workoutLogId: number;
-  completedAt: Date | null;
-  sets: SetLog[];
-  topWeight: number;
-  avgRpe: number | null;
-  hitAllReps: boolean;
-  topReps: number;
-};
-
-function aggregateSessions(setsByWorkout: Map<number, SetLog[]>, completedAtByLog: Map<number, Date | null>, targetReps: number): SessionAggregate[] {
-  const aggs: SessionAggregate[] = [];
-  for (const [workoutLogId, sets] of Array.from(setsByWorkout.entries())) {
-    const done = sets.filter(s => s.completed && s.weight && s.reps);
-    if (done.length === 0) continue;
-    const topWeight = Math.max(...done.map(s => s.weight!));
-    // Evaluate completion + RPE across ALL completed work sets (not just top weight)
-    // so back-off failure or fatigue blocks load increases as intended by the spec.
-    const allReps = done.map(s => s.reps!);
-    const allRpes = done.map(s => s.rpe).filter((r): r is number => r != null);
-    const avgRpe = allRpes.length ? allRpes.reduce((a, b) => a + b, 0) / allRpes.length : null;
-    const hitAllReps = allReps.every(r => r >= targetReps);
-    aggs.push({
-      workoutLogId,
-      completedAt: completedAtByLog.get(workoutLogId) ?? null,
-      sets: done,
-      topWeight,
-      avgRpe,
-      hitAllReps,
-      topReps: Math.max(...allReps),
-    });
-  }
-  aggs.sort((a, b) => {
-    const ta = a.completedAt?.getTime() ?? 0;
-    const tb = b.completedAt?.getTime() ?? 0;
-    return tb - ta;
-  });
-  return aggs;
-}
-
-function increment(weight: number, isUpper: boolean): number {
-  return weight + (isUpper ? 5 : 10);
-}
-
-function parseTargetReps(repsField: string | null | undefined): number {
-  if (!repsField) return 8;
-  const m = repsField.match(/(\d+)\s*[-–]?\s*(\d+)?/);
-  if (!m) return 8;
-  return parseInt(m[2] ?? m[1], 10);
-}
-
-function parseRepFloor(repsField: string | null | undefined): number {
-  if (!repsField) return 6;
-  const m = repsField.match(/(\d+)\s*[-–]?\s*(\d+)?/);
-  if (!m) return 6;
-  return parseInt(m[1], 10);
-}
-
-type Decision = {
-  type: "load_increase" | "rep_pr" | "maintain";
-  proposedWeight: number | null;
-  proposedReps: number | null;
-  proposedSets: number | null;
-  reasoning: string;
-  confidence: number;
-};
-
-function decide(
-  aggs: SessionAggregate[],
-  targetReps: number,
-  targetSets: number,
-  isUpper: boolean,
-  repFloor: number
-): Decision | null {
-  if (aggs.length < MIN_SESSIONS_REQUIRED) return null;
-  const recent = aggs.slice(0, 3);
-  const last = recent[0];
-
-  // ── RPE safety signals from recent sessions ──
-  const rpes = recent.map(a => a.avgRpe).filter((r): r is number => r != null);
-  const avgRpe = rpes.length ? rpes.reduce((a, b) => a + b, 0) / rpes.length : null;
-
-  // Build input for double-progression algorithm (most recent session's sets)
-  const recentSessionsInput = recent.map(a => ({
-    weightLb: a.topWeight,
-    repsPerSet: a.sets.map(s => s.reps ?? 0).filter(r => r > 0),
-  }));
-
-  // ── Safety override: high RPE + missed reps → always maintain ──
-  if (last.avgRpe !== null && last.avgRpe >= 9.5 && !last.hitAllReps) {
-    return {
-      type: "maintain",
-      proposedWeight: last.topWeight,
-      proposedReps: targetReps,
-      proposedSets: targetSets,
-      reasoning: `Last session RPE ${last.avgRpe.toFixed(1)} with missed reps — hold the load and recover before progressing`,
-      confidence: 82,
-    };
-  }
-
-  // ── Safety override: consistently high RPE even hitting reps → maintain ──
-  if (avgRpe !== null && avgRpe >= 8.5) {
-    return {
-      type: "maintain",
-      proposedWeight: last.topWeight,
-      proposedReps: targetReps,
-      proposedSets: targetSets,
-      reasoning: `Hitting reps but at sustained high RPE (${avgRpe.toFixed(1)}) — hold the load and consolidate before progressing`,
-      confidence: 85,
-    };
-  }
-
-  // ── Primary: Double Progression Model ──
-  const dpd = doubleProgressionDecision(recentSessionsInput, repFloor, targetReps, isUpper);
-  if (dpd) {
-    // Map DPD action → internal Decision type
-    if (dpd.action === "add_weight") {
-      const conf = avgRpe !== null ? Math.min(95, Math.round(80 + (8 - Math.min(avgRpe, 8)) * 8)) : 82;
-      return {
-        type: "load_increase",
-        proposedWeight: dpd.proposedWeight,
-        proposedReps: dpd.proposedReps,
-        proposedSets: targetSets,
-        reasoning: dpd.reasoning + (avgRpe !== null ? ` Avg RPE: ${avgRpe.toFixed(1)}.` : ""),
-        confidence: conf,
-      };
-    }
-    if (dpd.action === "add_reps") {
-      return {
-        type: "rep_pr",
-        proposedWeight: dpd.proposedWeight,
-        proposedReps: dpd.proposedReps,
-        proposedSets: targetSets,
-        reasoning: dpd.reasoning + (avgRpe !== null ? ` Avg RPE: ${avgRpe.toFixed(1)}.` : ""),
-        confidence: 75,
-      };
-    }
-    return {
-      type: "maintain",
-      proposedWeight: dpd.proposedWeight,
-      proposedReps: dpd.proposedReps,
-      proposedSets: targetSets,
-      reasoning: dpd.reasoning,
-      confidence: 78,
-    };
-  }
-
-  return null;
-}
 export async function evaluateClient(
   coachUserId: string,
   clientUserId: string,
@@ -242,6 +93,8 @@ export async function evaluateClient(
   //    shouldn't be asked to approve a stale volume reduction. New
   //    suggestions emitted afterwards use full prescribed sets.
   const profile = await storage.getUserProfile(clientUserId);
+  // Loads are pounds; a suggestion is on her plates in her unit (2026-12-17).
+  const unit: PlateUnit = profile?.unitWeight === "kg" ? "kg" : "lb";
   let lowEaCap: ReturnType<typeof recompVolumeCapForLowEa> = null;
   let lowEaValue: number | null = null;
   try {
@@ -401,7 +254,7 @@ export async function evaluateClient(
     }
 
     const aggs = aggregateSessions(setsByWorkout, completedAtByLog, targetReps);
-    const decision = decide(aggs, targetReps, targetSets, UPPER_BODY_GROUPS.has(exercise.muscleGroup.toLowerCase()), repFloor);
+    const decision = decide(aggs, targetReps, targetSets, UPPER_BODY_GROUPS.has(exercise.muscleGroup.toLowerCase()), repFloor, exercise.equipment ?? null, unit);
     if (!decision) continue;
 
     // ── Cycle-phase modifier (Feature Pack) ──────────────────────────────
@@ -445,8 +298,10 @@ export async function evaluateClient(
         const baseLoad = aggs[0]?.topWeight ?? decision.proposedWeight ?? 0;
         decision.type = "maintain";
         decision.proposedSets = cutSets;
+        // The Transition is a cap (`shared/load-cap.ts`): on her plates and
+        // never above it (135 lb × 85% read 115; a kg load read odd pounds).
         decision.proposedWeight = baseLoad
-          ? Math.round(baseLoad * wp.intensityMultiplier * 2) / 2
+          ? capLoadLb(baseLoad * wp.intensityMultiplier, exercise.equipment ?? null, unit)
           : decision.proposedWeight;
         decision.reasoning = `Post-event recovery — sets at ${cutSets}, load at ${Math.round(wp.intensityMultiplier * 100)}% of recent top. ${wp.blockSummary}`;
         decision.confidence = Math.max(decision.confidence, 80);
@@ -459,18 +314,25 @@ export async function evaluateClient(
     // ── Context-aware gates (when ctxHint provided) ─────────────────────────
 
     // Readiness gate: block load increases when verdict is "stop".
-    if (decision.type === "load_increase" && readinessVerdict === "stop") {
+    // A gated card holds her last load. Before 2026-12-17 the gates relabelled
+    // the card "maintain … holding load" but kept the increased weight, so
+    // approving it wrote the increase into her program despite pain.
+    const holdLoad = () => {
       decision.type = "maintain";
+      decision.proposedWeight = aggs[0]?.topWeight ?? decision.proposedWeight;
+    };
+    if (decision.type === "load_increase" && readinessVerdict === "stop") {
+      holdLoad();
       decision.reasoning = `[readiness_gate] Readiness verdict is "stop" — holding load. ${decision.reasoning}`;
     }
 
     // Pain region gate: block load increases for exercises near active pain.
     if (decision.type === "load_increase" && activePainReports.length > 0) {
       if (painBlocksAll(activePainReports)) {
-        decision.type = "maintain";
+        holdLoad();
         decision.reasoning = `[pain_gate_severe] Active pain severity ≥8 — holding all loads. ${decision.reasoning}`;
       } else if (painBlocksMuscleGroup(activePainReports, exercise.muscleGroup)) {
-        decision.type = "maintain";
+        holdLoad();
         decision.reasoning = `[pain_gate_region] Active pain near ${exercise.muscleGroup} — holding load for this exercise. ${decision.reasoning}`;
       }
     }

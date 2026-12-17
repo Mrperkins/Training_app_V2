@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, Label, Num, Dots, tint } from "@/lib/volt";
+import { editedLoadLb, lbToEntryText, loadChangeText, type EntryWeightUnit } from "@shared/weight-entry";
 
 interface ProgressionSuggestion {
   id: number;
@@ -31,7 +32,11 @@ interface ProgressionSuggestion {
   confidence: number;
   status: string;
   edited: boolean;
+  /** The athlete's unit; loads are stored in pounds and shown/edited in it. */
+  clientUnit?: EntryWeightUnit;
 }
+
+const unitOf = (s: { clientUnit?: EntryWeightUnit }): EntryWeightUnit => (s.clientUnit === "kg" ? "kg" : "lb");
 
 function confidenceColor(c: number): string {
   if (c >= 92) return C.emerald;
@@ -106,7 +111,7 @@ export default function CoachApprovals() {
     if (initialEditId == null || !suggestionsQuery.data) return;
     const target = suggestionsQuery.data.find(s => s.id === initialEditId);
     if (!target) return;
-    setEditWeight(target.proposedWeight != null ? String(target.proposedWeight) : "");
+    setEditWeight(lbToEntryText(target.proposedWeight, unitOf(target)));
     setEditReps(target.proposedReps != null ? String(target.proposedReps) : "");
     setEditReasoning(target.reasoning ?? "");
   }, [initialEditId, suggestionsQuery.data]);
@@ -115,7 +120,7 @@ export default function CoachApprovals() {
     if (editingId == null || !suggestionsQuery.data) return;
     const target = suggestionsQuery.data.find(s => s.id === editingId);
     if (!target) return;
-    setEditWeight(target.proposedWeight != null ? String(target.proposedWeight) : "");
+    setEditWeight(lbToEntryText(target.proposedWeight, unitOf(target)));
     setEditReps(target.proposedReps != null ? String(target.proposedReps) : "");
     setEditReasoning(target.reasoning ?? "");
   }, [editingId]);
@@ -163,9 +168,9 @@ export default function CoachApprovals() {
   });
 
   const saveEdit = useMutation({
-    mutationFn: (data: { id: number; proposedWeight: number; proposedReps: number; reasoning?: string }) =>
+    mutationFn: (data: { id: number; proposedWeight?: number; proposedReps: number; reasoning?: string }) =>
       apiRequest("PATCH", `/api/coach/progression/suggestions/${data.id}`, {
-        proposedWeight: data.proposedWeight,
+        ...(data.proposedWeight !== undefined ? { proposedWeight: data.proposedWeight } : {}),
         proposedReps: data.proposedReps,
         ...(data.reasoning !== undefined ? { reasoning: data.reasoning } : {}),
       }),
@@ -181,7 +186,7 @@ export default function CoachApprovals() {
 
   function startEdit(s: ProgressionSuggestion) {
     setEditingId(s.id);
-    setEditWeight(s.proposedWeight != null ? String(s.proposedWeight) : "");
+    setEditWeight(lbToEntryText(s.proposedWeight, unitOf(s)));
     setEditReps(s.proposedReps != null ? String(s.proposedReps) : "");
   }
 
@@ -304,7 +309,7 @@ export default function CoachApprovals() {
                             the next session. */}
                         {(s.suggestionType === "pain_rule_green" || s.suggestionType === "pain_rule_yellow" || s.suggestionType === "pain_rule_red")
                           ? `${s.liftLabel} — review next session`
-                          : `${s.liftLabel}: ${s.currentWeight ?? "—"} → ${s.proposedWeight ?? "—"} lbs (${s.proposedReps ?? "—"} reps)`}
+                          : `${s.liftLabel}: ${loadChangeText(s.currentWeight, s.proposedWeight, unitOf(s))} (${s.proposedReps ?? "—"} reps)`}
                       </span>
                       {s.edited && (
                         <span
@@ -450,7 +455,7 @@ export default function CoachApprovals() {
                   <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                       <div>
-                        <Label style={{ marginBottom: 6 }}>Weight (lbs)</Label>
+                        <Label style={{ marginBottom: 6 }}>Weight ({unitOf(s)})</Label>
                         <Input
                           value={editWeight}
                           onChange={e => setEditWeight(e.target.value)}
@@ -501,9 +506,12 @@ export default function CoachApprovals() {
                     <div style={{ display: "flex", gap: 8 }}>
                       <button
                         onClick={() => {
-                          const w = parseFloat(editWeight);
+                          // Typed in her unit, saved in pounds; an untouched field
+                          // keeps the stored load (61.2 shown ≠ 135 lb stored).
+                          const w = editedLoadLb(editWeight, s.proposedWeight, unitOf(s));
+                          const keep = w === undefined && editWeight.trim() !== "" && s.proposedWeight != null;
                           const r = parseInt(editReps, 10);
-                          if (isFinite(w) && isFinite(r)) {
+                          if ((w !== undefined || keep) && isFinite(r)) {
                             saveEdit.mutate({
                               id: s.id,
                               proposedWeight: w,
