@@ -1,6 +1,7 @@
 import { CoachDataNotice } from "@/components/coach-data-notice";
 import { GOAL_PROFILES, goalOfProfile, type TrainingGoalKey } from "@shared/training-goals";
 import { getCoachPlanRestriction } from "@shared/coach-plan-status";
+import { loadChangeText } from "@shared/weight-entry";
 /**
  * client/src/pages/coach-client-detail.tsx
  *
@@ -3944,6 +3945,7 @@ interface ClientProgressionRow {
   confidence: number;
   status: string;
   edited: boolean;
+  clientUnit?: "lb" | "kg";
 }
 
 function clientConfTone(c: number) {
@@ -4031,7 +4033,7 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
                     <div className="min-w-0">
                       <div className="text-[13px] font-bold" style={{ color: C.t1 }}>{s.liftLabel}</div>
                       <div className="text-[12px] mt-0.5" style={{ color: tone.color }}>
-                        {s.currentWeight ?? "—"} → {s.proposedWeight ?? "—"} lbs ({s.proposedReps} reps)
+                        {loadChangeText(s.currentWeight, s.proposedWeight, s.clientUnit === "kg" ? "kg" : "lb")} ({s.proposedReps} reps)
                         {s.edited && <span className="ml-2 text-[10px] uppercase text-[var(--t4)]">edited</span>}
                       </div>
                       <div className="text-[11px] text-[var(--t4)] italic mt-1">{s.reasoning}</div>

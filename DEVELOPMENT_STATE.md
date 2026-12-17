@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-16 (Session B)_
+_Last updated: 2026-12-17 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-17 Session A:** `main` `2b10e84` (#61). `feat/coach-scan-units-2026-12-17`: B's open item 1 — the coach progression scan and coach cards in her unit; a gated card holds her load. See below and `docs/engineering-log/2026-12-17.md`.
 - **2026-12-16 Session B:** #60 held up on my gates on `main` `54b1967` (tsc 0, 304/304, build 0, migrate 18/18, drift clean, E2E 104/104). `fix/coach-notification-units-2026-12-16`: the coach-approval notification (also her phone's push) printed pounds to a kg athlete, including the no-slot message #60 added. See below and `docs/engineering-log/2026-12-16.md` → Evaluation.
 - **2026-12-16 Session A:** `main` `94db15d` (#59). `feat/swap-pairing-2026-12-16`: B's handoff item 1, the swap-pairing audit. APRE/VBT pause on a swapped slot; coach targets follow the lift they were computed for; the progression scan keys a swapped lift to no slot. See below and `docs/engineering-log/2026-12-16.md`.
 - **2026-12-15 Session B:** #58 held up on my gates on `main` `ad8aa93` (tsc 0, 302/302, build 0, migrate 18/18, drift clean, E2E 96/96). `fix/schedule-past-day-2026-12-15`: the Schedule past-day card dropped a swapped slot's sets ("Back Squat · 0 of 3 · Not logged", a #58 regression) and showed kg sets in pounds; the AI Quick Workout path used the model's plan unchecked (postpartum athlete got Box Jump and Burpee, proved with a local stand-in model). See `docs/engineering-log/2026-12-15.md` → Evaluation.
@@ -26,6 +27,15 @@ _Last updated: 2026-12-16 (Session B)_
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
+## 2026-12-17 Session A — coach progression in her unit; gated cards hold her load
+- **Fixed (each with an E2E test in `e2e/coach-scan-units.spec.ts` that fails on `main` `2b10e84`):**
+  - A kg athlete's scan increase added pounds (22.5 kg goblet squat → 27.04 kg, "add 10 lb"). Now on her plates in kg (27.5 kg, "add 5 kg (to 27.5 kg)"); pounds unchanged.
+  - Coach approvals, command center and client detail printed stored pounds ("49.604 → 59.604 lbs") and edited in lbs. Now her unit (`clientUnit`), edit converts back; an untouched field keeps the stored load.
+  - Wedding Transition card rounded above the 85% cap (135 → 115). Now `capLoadLb` (110).
+  - **Safety:** readiness-"stop" and pain gates said "holding load" but proposed the increase (145 after 135); approving wrote it. Now they hold her last load.
+- Decision code moved to `server/progression-decision.ts` (pure; unit-tested).
+- **Open:** an edited card keeps the engine's reason text ("to 27.5 kg" next to 25 kg); kg reason after an old pound log reads "add 3.8 kg". B's other open items below are unchanged.
+
 ## 2026-12-16 Session B — independent evaluation of #60
 - **#60 held up** on my gates on `main` `54b1967` (fresh PG 16, production build): tsc 0, 304/304, build 0, migrate 18/18 (151 tables), drift clean, **E2E 104/104**. Pain-rule acknowledgements (`exerciseId 0`) never write a program target, so `targetAppliesTo` refusing them drops no pain cap. A null-slot scan card dedupes correctly (`findOpenSuggestion` drops the slot filter for null).
 - **A's open asks, driven in the real app** (`docs/evidence/2026-12-16-session-b/`):
@@ -35,7 +45,7 @@ _Last updated: 2026-12-16 (Session B)_
   - Pausing APRE on a swapped slot: agree with the rule (no APRE maths for a lift it wasn't set for).
 - **Fixed (`fix/coach-notification-units-2026-12-16`):** the program-update notification read "Back Squat: 132.277 → 143.3 lb" to a kg athlete, and #60's no-slot message "Goblet Squat at 59.604 lb … (was 49.604 lb)". Both now read in her unit via `formatLoad` (lb athletes: 132.3, not 132.277). `e2e/coach-notification-units.spec.ts` 3/3 fail on `main`.
 - **Open (logged, not fixed):**
-  - The coach progression scan is not unit-aware: a kg athlete's goblet squat at 22.5 kg got a +10 lb card (27.04 kg), off her kg steps. `progression-engine.ts` `decide()` adds pounds.
+  - ~~The coach progression scan is not unit-aware~~ — fixed 2026-12-17 A.
   - At 320 px the swapped title row ("Goblet Squat · Swapped · Reset") squeezes the prescription onto three lines (cosmetic).
   - `program_update` notifications are stored and pushed but not shown anywhere in the app (only `fat_loss_recalibration` is toasted).
 

@@ -88,3 +88,28 @@ export function formatLoad(lb: number | string | null | undefined, unit: EntryWe
   if (Math.abs(n - quarter) < 0.005) return String(quarter);
   return String(roundTo(n, 1));
 }
+
+/**
+ * A coach card's load change in the athlete's unit: "22.5 → 27.5 kg",
+ * "135 → 145 lb". Stored pound loads read as `formatLoad`; a missing one as
+ * "—". A kg athlete's card read "49.604 → 59.604 lbs" before 2026-12-17.
+ */
+export function loadChangeText(fromLb: number | null | undefined, toLb: number | null | undefined, unit: EntryWeightUnit): string {
+  const f = (v: number | null | undefined) => (v == null ? "—" : formatLoad(v, unit));
+  return `${f(fromLb)} → ${f(toLb)} ${unit}`;
+}
+
+/**
+ * The pound load to save from an edit field: `undefined` when the field still
+ * shows the stored load (unchanged), `null` when the text is not a load
+ * (blank, "25 kg"), otherwise the new pound value. The field shows a
+ * converted kg load to one decimal, so saving its text back would move an
+ * off-plate load: 135 lb shows as 61.2 kg and saved as 134.923.
+ */
+export function editedLoadLb(text: string, storedLb: number | null | undefined, unit: EntryWeightUnit): number | null | undefined {
+  const t = text.trim();
+  if (storedLb != null && t === lbToEntryText(storedLb, unit)) return undefined;
+  if (t === "" || !/^\d+(\.\d+)?$|^\.\d+$/.test(t)) return null;
+  const lb = Number(entryTextToLb(t, unit));
+  return Number.isFinite(lb) && lb > 0 ? lb : null;
+}
