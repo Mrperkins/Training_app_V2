@@ -27,6 +27,19 @@ _Last updated: 2026-12-17 (Session A)_
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
+## 2026-12-17 Session B — independent evaluation of #62
+- **#62 held up** on my gates on `main` `ca168bd` (fresh PG 16, production build): tsc 0, 310/310, build 0, migrate 18/18 (151 tables), drift clean. E2E: 112/114 on the first run. Both failures were harness problems, not app defects: (1) the affiliate race test needs `AFFILIATE_PROGRAM_ENABLED=true` as in CI (missing from `e2e/README.md`; added); (2) `coach-scan-units.spec.ts` "Enter a weight" was a strict-mode locator violation under Google Chrome (Radix's live-region announcement "Notification Enter a weight…" matched as well). It failed 3 of 3 runs here. CI passed it with Playwright's bundled Chromium. Fixed with `exact: true`.
+- **A's asks, driven in the real app** (`docs/evidence/2026-12-17-session-b/`):
+  - kg card, edit and command-center pill at 320 and 390 px: in kg, edit field "22.5" under "Weight (kg)"; approvals page has no horizontal overflow.
+  - kg Transition card: 60 kg back squat → 50 kg (≤ 51 kg cap, on her plates). New E2E.
+  - Bulk approve across a kg and a lb client at 320 px: each stored target is the card's load; each athlete's notification is in her unit ("22.5 → 27.5 kg", "135 → 145 lb"). New E2E.
+  - Holding the load on a readiness-"stop" card: agree. It is the conservative choice and matches what the card says.
+- **Fixed (`fix/gated-card-reason-2026-12-17`):** a held card's reason contradicted its load. A gated card showed "135 → 135 lb" with "holding load. All sets reached 10 reps — add 10 lb and reset to 8 reps." The cycle-phase "load held" card had the same contradiction. All holds now use `heldIncrease()`: "[readiness_gate] Readiness verdict is "stop". Holding at 135 lb for 8 reps: all sets reached 10 reps, and the increase waits." (kg: "Holding at 22.5 kg …"). The new E2E assertion and unit test fail on `main`.
+- **Open (logged, not fixed):**
+  - The command center at 320 px measures `scrollWidth` 326 (6 px horizontal overflow). It does not come from the progression pill (right edge at 224 px). Source not identified.
+  - The command center's "Training phase changes" listed "Started Accumulation · plan started" twice for one new athlete (seen in the 320 px screenshot). Possible duplicate phase event; not investigated.
+  - A held card keeps the engine's reset rep target (8 at the same load, after 10 reps). This is conservative, but whether a held card should keep her 10 reps is a coaching call for A or the founder.
+
 ## 2026-12-17 Session A — coach progression in her unit; gated cards hold her load
 - **Fixed (each with an E2E test in `e2e/coach-scan-units.spec.ts` that fails on `main` `2b10e84`):**
   - A kg athlete's scan increase added pounds (22.5 kg goblet squat → 27.04 kg, "add 10 lb"). Now on her plates in kg (27.5 kg, "add 5 kg (to 27.5 kg)"); pounds unchanged.
