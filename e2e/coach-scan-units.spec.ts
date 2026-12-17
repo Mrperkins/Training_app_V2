@@ -115,6 +115,13 @@ test("a kg athlete's scan card is on her plates and the coach reads and edits it
     await expect(field).toHaveValue("27.5");
     await expect(coach.getByText("Weight (kg)")).toBeVisible();
     await evidence(coach, "coach-approvals-kg-edit");
+    // Text that is not a load is refused: nothing stored, the card not marked edited (Codex on #62).
+    await field.fill("25 kg");
+    await coach.getByTestId(`button-save-edit-${card.id}`).click();
+    await expect(coach.getByText("Enter a weight")).toBeVisible();
+    const refused = (await json<Suggestion[]>(coach.request, "/api/coach/progression/suggestions?status=pending")).find(x => x.id === card.id)! as Suggestion & { edited: boolean };
+    expect(refused.edited).toBe(false);
+    expect(refused.proposedWeight).toBe(card.proposedWeight);
     await field.fill("25");
     await coach.getByTestId(`button-save-edit-${card.id}`).click();
     await expect(row).toContainText("Goblet Squat: 22.5 → 25 kg", { timeout: 20_000 });

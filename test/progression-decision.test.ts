@@ -82,6 +82,10 @@ test("editedLoadLb: an untouched field keeps the stored load (no kg rounding dri
   assert.equal(editedLoadLb("25", kg(27.5), "kg"), kg(25));
   assert.equal(editedLoadLb("140", 135, "lb"), 140);
   assert.equal(editedLoadLb("135", 135, "lb"), undefined);
-  assert.equal(editedLoadLb("", 135, "kg"), undefined);
-  assert.equal(editedLoadLb("abc", 135, "kg"), undefined);
+  // Not a load: refused (null), never treated as unchanged (Codex on #62).
+  assert.equal(editedLoadLb("", 135, "kg"), null);
+  assert.equal(editedLoadLb("abc", 135, "kg"), null);
+  assert.equal(editedLoadLb("25 kg", kg(27.5), "kg"), null);
+  assert.equal(editedLoadLb("0", 135, "lb"), null);
+  assert.equal(editedLoadLb("61.25", 135, "kg"), kg(61.25));
 });

@@ -508,10 +508,12 @@ export default function CoachApprovals() {
                         onClick={() => {
                           // Typed in her unit, saved in pounds; an untouched field
                           // keeps the stored load (61.2 shown ≠ 135 lb stored).
+                          // Text that is not a load ("25 kg") is refused, never saved as "unchanged".
                           const w = editedLoadLb(editWeight, s.proposedWeight, unitOf(s));
-                          const keep = w === undefined && editWeight.trim() !== "" && s.proposedWeight != null;
                           const r = parseInt(editReps, 10);
-                          if ((w !== undefined || keep) && isFinite(r)) {
+                          if (w === null) {
+                            toast({ title: "Enter a weight", description: `Type a number in ${unitOf(s)}.`, variant: "destructive" });
+                          } else if (isFinite(r)) {
                             saveEdit.mutate({
                               id: s.id,
                               proposedWeight: w,

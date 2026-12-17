@@ -100,15 +100,16 @@ export function loadChangeText(fromLb: number | null | undefined, toLb: number |
 }
 
 /**
- * The pound load to save from an edit field, or `undefined` when the field
- * still shows the stored load (she or the coach didn't change it). The field
- * shows a converted kg load to one decimal, so saving its text back would
- * move an off-plate load: 135 lb shows as 61.2 kg and saved as 134.923.
+ * The pound load to save from an edit field: `undefined` when the field still
+ * shows the stored load (unchanged), `null` when the text is not a load
+ * (blank, "25 kg"), otherwise the new pound value. The field shows a
+ * converted kg load to one decimal, so saving its text back would move an
+ * off-plate load: 135 lb shows as 61.2 kg and saved as 134.923.
  */
-export function editedLoadLb(text: string, storedLb: number | null | undefined, unit: EntryWeightUnit): number | undefined {
-  if (storedLb != null && text.trim() === lbToEntryText(storedLb, unit)) return undefined;
-  const lbText = entryTextToLb(text, unit).trim();
-  if (lbText === "") return undefined;
-  const lb = Number(lbText);
-  return Number.isFinite(lb) ? lb : undefined;
+export function editedLoadLb(text: string, storedLb: number | null | undefined, unit: EntryWeightUnit): number | null | undefined {
+  const t = text.trim();
+  if (storedLb != null && t === lbToEntryText(storedLb, unit)) return undefined;
+  if (t === "" || !/^\d+(\.\d+)?$|^\.\d+$/.test(t)) return null;
+  const lb = Number(entryTextToLb(t, unit));
+  return Number.isFinite(lb) && lb > 0 ? lb : null;
 }
