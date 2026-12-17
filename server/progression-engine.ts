@@ -10,7 +10,7 @@ import { programExercises } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import type { SetLog, ProgressionSuggestion, InsertProgressionSuggestion, PainReport } from "@shared/schema";
 import { deloadTrigger, type DeloadWeekSnapshot } from "./algorithms";
-import { MIN_SESSIONS_REQUIRED, aggregateSessions, decide, parseRepFloor, parseTargetReps } from "./progression-decision";
+import { MIN_SESSIONS_REQUIRED, aggregateSessions, decide, heldIncrease, parseRepFloor, parseTargetReps } from "./progression-decision";
 import { computeEnergyAvailabilityForUser, recompVolumeCapForLowEa } from "./energy-availability-service";
 import type { UserContext } from "@shared/types/user-context";
 import { capLoadLb, type PlateUnit } from "@shared/plate-step";
@@ -268,9 +268,10 @@ export async function evaluateClient(
         decision.reasoning = `[${cm.phaseName} phase — volume modulated] ${decision.reasoning}`;
       }
       if (cm.loadBias === "hold" && decision.type === "load_increase") {
-        decision.type = "maintain";
-        decision.proposedWeight = aggs[0]?.topWeight ?? decision.proposedWeight;
-        decision.reasoning = `[${cm.phaseName} phase — load held] ${decision.reasoning}`;
+        // Keep any volume tag already prefixed; replace the engine's "add …".
+        const volTag = decision.reasoning.startsWith(`[${cm.phaseName} phase — volume modulated] `) ? `[${cm.phaseName} phase — volume modulated] ` : "";
+        Object.assign(decision, heldIncrease(decision, aggs[0]?.topWeight ?? null, targetReps, unit));
+        decision.reasoning = `${volTag}[${cm.phaseName} phase — load held] ${decision.reasoning}`;
       }
     }
 
@@ -317,23 +318,22 @@ export async function evaluateClient(
     // A gated card holds her last load. Before 2026-12-17 the gates relabelled
     // the card "maintain … holding load" but kept the increased weight, so
     // approving it wrote the increase into her program despite pain.
-    const holdLoad = () => {
-      decision.type = "maintain";
-      decision.proposedWeight = aggs[0]?.topWeight ?? decision.proposedWeight;
+    // The reason is the hold's, not the engine's "add …" (B, 2026-12-17).
+    const holdLoad = (why: string) => {
+      const prefix = decision.reasoning.match(/^(\[[^\]]+\] )+/)?.[0] ?? "";
+      Object.assign(decision, heldIncrease(decision, aggs[0]?.topWeight ?? null, targetReps, unit));
+      decision.reasoning = `${why} ${prefix}${decision.reasoning}`;
     };
     if (decision.type === "load_increase" && readinessVerdict === "stop") {
-      holdLoad();
-      decision.reasoning = `[readiness_gate] Readiness verdict is "stop" — holding load. ${decision.reasoning}`;
+      holdLoad(`[readiness_gate] Readiness verdict is "stop".`);
     }
 
     // Pain region gate: block load increases for exercises near active pain.
     if (decision.type === "load_increase" && activePainReports.length > 0) {
       if (painBlocksAll(activePainReports)) {
-        holdLoad();
-        decision.reasoning = `[pain_gate_severe] Active pain severity ≥8 — holding all loads. ${decision.reasoning}`;
+        holdLoad(`[pain_gate_severe] Active pain severity ≥8 — all loads held.`);
       } else if (painBlocksMuscleGroup(activePainReports, exercise.muscleGroup)) {
-        holdLoad();
-        decision.reasoning = `[pain_gate_region] Active pain near ${exercise.muscleGroup} — holding load for this exercise. ${decision.reasoning}`;
+        holdLoad(`[pain_gate_region] Active pain near ${exercise.muscleGroup}.`);
       }
     }
 

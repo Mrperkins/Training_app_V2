@@ -89,3 +89,19 @@ test("editedLoadLb: an untouched field keeps the stored load (no kg rounding dri
   assert.equal(editedLoadLb("0", 135, "lb"), null);
   assert.equal(editedLoadLb("61.25", 135, "kg"), kg(61.25));
 });
+
+test("a held increase reads as held, in her unit: no 'add …' next to an unchanged load (B, 2026-12-17)", async () => {
+  const { heldIncrease } = await import("../server/progression-decision");
+  const lbUp = decide(easySessions(135), 10, 3, false, 8, "barbell", "lb")!;
+  assert.equal(lbUp.type, "load_increase");
+  const lbHeld = heldIncrease(lbUp, 135, 10, "lb");
+  assert.equal(lbHeld.type, "maintain");
+  assert.equal(lbHeld.proposedWeight, 135);
+  assert.doesNotMatch(lbHeld.reasoning, /add \d/);
+  assert.match(lbHeld.reasoning, /^Holding at 135 lb for 8 reps/);
+  const kgUp = decide(easySessions(kg(22.5)), 10, 3, false, 8, "dumbbells", "kg")!;
+  const kgHeld = heldIncrease(kgUp, kg(22.5), 10, "kg");
+  assert.equal(kgHeld.proposedWeight, kg(22.5));
+  assert.match(kgHeld.reasoning, /^Holding at 22\.5 kg for 8 reps/);
+  assert.doesNotMatch(kgHeld.reasoning, /lb|add \d|27\.5/);
+});
