@@ -118,7 +118,9 @@ test("a kg athlete's scan card is on her plates and the coach reads and edits it
     // Text that is not a load is refused: nothing stored, the card not marked edited (Codex on #62).
     await field.fill("25 kg");
     await coach.getByTestId(`button-save-edit-${card.id}`).click();
-    await expect(coach.getByText("Enter a weight")).toBeVisible();
+    // exact: Radix also announces the toast as "Notification Enter a weight…"
+    // in a live region, which Google Chrome renders (strict-mode violation).
+    await expect(coach.getByText("Enter a weight", { exact: true })).toBeVisible();
     const refused = (await json<Suggestion[]>(coach.request, "/api/coach/progression/suggestions?status=pending")).find(x => x.id === card.id)! as Suggestion & { edited: boolean };
     expect(refused.edited).toBe(false);
     expect(refused.proposedWeight).toBe(card.proposedWeight);
@@ -218,6 +220,10 @@ test("a pain-gated card holds her last load, so approving it writes no increase"
     expect(card.suggestionType).toBe("maintain");
     // main: "holding load" at 145.
     expect(card.proposedWeight).toBe(135);
+    // The reason agrees with the card: it read "holding load. All sets reached
+    // 10 reps — add 10 lb and reset to 8 reps." next to 135 → 135 (B, 2026-12-17).
+    expect(card.reasoning).not.toMatch(/add \d/);
+    expect(card.reasoning).toContain("Holding at 135 lb for 8 reps");
   } finally {
     await athleteCtx.close();
     await coachCtx.close();
@@ -247,6 +253,74 @@ test("a kg coach edit that changes only reps keeps an off-plate load as stored",
     expect(after.proposedWeight).toBe(135);
   } finally {
     await athleteCtx.close();
+    await coachCtx.close();
+  }
+});
+
+test("a kg athlete's wedding Transition card is on her plates and never above 85% (B, 2026-12-17)", async ({ browser }) => {
+  const athleteCtx = await browser.newContext();
+  const coachCtx = await browser.newContext();
+  const athlete = await athleteCtx.newPage();
+  const coach = await coachCtx.newPage();
+  try {
+    const s = await oneLiftAthlete(athlete, "Back Squat", "kg");
+    await coachFor(athlete, coach);
+    await threeEasySessions(athlete, s, kgLb(60), 10);
+    const past = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+    expect((await athlete.request.post("/api/profile", { data: { pathway: "wedding", weddingEventDate: past } })).ok()).toBeTruthy();
+    const card = await scannedCard(coach, s.liftId);
+    expect(card.reasoning).toContain("Post-event recovery");
+    // 60 kg × 0.85 = 51 kg: on her plates and at or under the cap.
+    expect(formatLoad(card.proposedWeight, "kg")).toBe("50");
+    expect(card.proposedWeight!).toBeLessThanOrEqual(kgLb(60) * 0.85 + 0.001);
+  } finally {
+    await athleteCtx.close();
+    await coachCtx.close();
+  }
+});
+
+test("bulk approve across a kg and a lb client pushes each card as shown, each told in her unit (B, 2026-12-17)", async ({ browser }) => {
+  const kgCtx = await browser.newContext();
+  const lbCtx = await browser.newContext();
+  const coachCtx = await browser.newContext({ viewport: { width: 320, height: 720 } });
+  const kgAthlete = await kgCtx.newPage();
+  const lbAthlete = await lbCtx.newPage();
+  const coach = await coachCtx.newPage();
+  try {
+    const kgS = await oneLiftAthlete(kgAthlete, "Goblet Squat", "kg");
+    const lbS = await oneLiftAthlete(lbAthlete, "Back Squat", "lb");
+    await coachFor(kgAthlete, coach);
+    const { token } = await (await coach.request.post("/api/coach/invite")).json() as { token: string };
+    expect((await lbAthlete.request.post(`/api/coach/invite/${token}/accept`)).ok()).toBeTruthy();
+    await threeEasySessions(kgAthlete, kgS, kgLb(22.5), 10);
+    await threeEasySessions(lbAthlete, lbS, 135, 10);
+    const kgCard = await scannedCard(coach, kgS.liftId);
+    const lbCard = (await json<Suggestion[]>(coach.request, "/api/coach/progression/suggestions?status=pending")).find(x => x.exerciseId === lbS.liftId)!;
+    expect(lbCard, "the scan made the pound client's card").toBeTruthy();
+
+    // 320 px: both cards in their own unit, no horizontal overflow.
+    await coach.goto("/coach/approvals");
+    const kgRow = coach.getByTestId(`text-client-${kgCard.id}`).locator("xpath=..");
+    const lbRow = coach.getByTestId(`text-client-${lbCard.id}`).locator("xpath=..");
+    await expect(kgRow).toContainText("Goblet Squat: 22.5 → 27.5 kg (8 reps)", { timeout: 20_000 });
+    await expect(lbRow).toContainText("Back Squat: 135 → 145 lb (8 reps)");
+    expect(await coach.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await evidence(coach, "approvals-kg-and-lb-320", { fullPage: true });
+
+    await coach.getByTestId("button-bulk-approve").click();
+    await expect.poll(async () => (await json<Suggestion[]>(coach.request, "/api/coach/progression/suggestions?status=pending")).length).toBe(0);
+    const approved = await json<Suggestion[]>(coach.request, "/api/coach/progression/suggestions?status=approved");
+    expect(approved.find(x => x.id === kgCard.id)!.proposedWeight).toBe(kgCard.proposedWeight);
+    expect(approved.find(x => x.id === lbCard.id)!.proposedWeight).toBe(145);
+
+    const kgNote = (await json<Array<{ type: string; message: string }>>(kgAthlete.request, "/api/notifications")).find(n => n.type === "program_update")!;
+    expect(kgNote.message).toContain("Goblet Squat: 22.5 → 27.5 kg");
+    expect(kgNote.message).not.toContain("lb");
+    const lbNote = (await json<Array<{ type: string; message: string }>>(lbAthlete.request, "/api/notifications")).find(n => n.type === "program_update")!;
+    expect(lbNote.message).toContain("Back Squat: 135 → 145 lb");
+  } finally {
+    await kgCtx.close();
+    await lbCtx.close();
     await coachCtx.close();
   }
 });

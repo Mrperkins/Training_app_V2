@@ -27,7 +27,8 @@ export DATABASE_URL=postgresql://postgres:x@127.0.0.1:5433/aithos_e2e
 # 2. Schema + build + server (no third-party keys needed; AI/Stripe paths degrade)
 npm run db:migrate && npm run build
 # every spec signs up fresh accounts from one IP — raise the sign-up throttle for the test server only
-RATE_LIMIT_AUTH_PER_15MIN=500 NODE_ENV=production PORT=5055 SESSION_SECRET=local-e2e-session-secret-0001 node dist/index.cjs &
+# AFFILIATE_PROGRAM_ENABLED=true as in CI: logger-ergonomics.spec.ts asserts the affiliate sign-up race
+AFFILIATE_PROGRAM_ENABLED=true RATE_LIMIT_AUTH_PER_15MIN=500 NODE_ENV=production PORT=5055 SESSION_SECRET=local-e2e-session-secret-0001 node dist/index.cjs &
 # production mode refuses a SESSION_SECRET shorter than 16 characters (/readyz reports it)
 
 # 3. Browsers + tests (CHROME_PATH optional: use an installed Chrome instead of downloading)

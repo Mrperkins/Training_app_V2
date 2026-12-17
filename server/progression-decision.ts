@@ -173,3 +173,23 @@ export function decide(
 
   return null;
 }
+
+/**
+ * An increase held back by a gate (readiness "stop", pain, a cycle-phase
+ * hold): her last load, with a reason that says so in her unit. Before
+ * 2026-12-17 a held card kept the engine's reason, so the coach read
+ * "holding load. All sets reached 10 reps — add 10 lb and reset to 8 reps."
+ * next to 135 → 135 lb (Session B). The reps stay the engine's (its reset
+ * rep target at the same load), so the card never asks for more work.
+ */
+export function heldIncrease(d: Decision, lastLb: number | null, targetReps: number, unit: PlateUnit): Decision {
+  const load = lastLb ?? d.proposedWeight;
+  const at = load == null ? "her current load" : `${formatLoad(load, unit)} ${unit}`;
+  const reps = d.proposedReps ?? targetReps;
+  return {
+    ...d,
+    type: "maintain",
+    proposedWeight: load,
+    reasoning: `Holding at ${at} for ${reps} reps: all sets reached ${targetReps} reps, and the increase waits.`,
+  };
+}
