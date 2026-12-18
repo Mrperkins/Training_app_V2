@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, planForGoals } from "../shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, planForGoals, resolveGoalWrite } from "../shared/training-goals";
 
 test("every founder goal has a full, distinct profile", () => {
   assert.deepEqual([...TRAINING_GOAL_KEYS].sort(), [
@@ -88,4 +88,38 @@ test("a clinical pathway outranks a stored goal (a pathway change keeps the old 
   }
   assert.equal(goalOfProfile({ trainingGoal: "power", pathway: "hypertrophy" }), "power");
   assert.equal(goalOfProfile({ trainingGoal: null, goalType: "strength", pathway: null }), "maximal_strength");
+});
+
+// ── P3: a goal write follows the latest change (2026-12-18) ──────────────
+const STRONG = { trainingGoal: "maximal_strength", goalType: "gain_muscle", pathway: "hypertrophy" };
+
+test("re-sending the same coarse goalType keeps a goal it can stand for (Profile macro recalculation)", () => {
+  // On main this re-derived hypertrophy from gain_muscle.
+  assert.equal(resolveGoalWrite(STRONG, { goalType: "gain_muscle", pathway: "hypertrophy" }), undefined);
+  assert.equal(resolveGoalWrite({ trainingGoal: "healthspan", goalType: "maintain", pathway: null }, { goalType: "maintain" }), undefined);
+});
+
+test("changing goalType with the old trainingGoal echoed back moves the goal (Profile goal sheet)", () => {
+  // The sheet re-sends the whole profile; on main the echoed goal pinned hypertrophy.
+  assert.equal(resolveGoalWrite(STRONG, { ...STRONG, goalType: "lose_fat" }), "fat_loss");
+  assert.equal(resolveGoalWrite({ trainingGoal: "fat_loss", goalType: "lose_fat", pathway: "fatLoss" }, { trainingGoal: "fat_loss", goalType: "gain_muscle", pathway: "fatLoss" }), "hypertrophy");
+  // A move inside the bucket that already holds her goal keeps it.
+  assert.equal(resolveGoalWrite({ trainingGoal: "power", goalType: "maintain", pathway: null }, { goalType: "gain_muscle" }), undefined);
+});
+
+test("a pathway change moves the goal unless the pathway can stand for it; a clinical pathway keeps it", () => {
+  assert.equal(resolveGoalWrite({ ...STRONG, trainingGoal: "hypertrophy" }, { pathway: "fatLoss" }), "fat_loss");
+  assert.equal(resolveGoalWrite(STRONG, { pathway: "wedding" }), "fat_loss");
+  assert.equal(resolveGoalWrite(STRONG, { pathway: "healthspan" }), "healthspan");
+  assert.equal(resolveGoalWrite(STRONG, { pathway: "rehab" }), undefined);
+  // Leaving a clinical pathway: her own goal is still there when hypertrophy can stand for it.
+  assert.equal(resolveGoalWrite({ ...STRONG, pathway: "rehab" }, { pathway: "hypertrophy" }), undefined);
+  assert.equal(resolveGoalWrite({ trainingGoal: "return_to_activity", goalType: "maintain", pathway: "rehab" }, { pathway: "hypertrophy" }), "hypertrophy");
+});
+
+test("an explicit new trainingGoal wins; legacy-only writes on a new profile derive one", () => {
+  assert.equal(resolveGoalWrite(STRONG, { trainingGoal: "power", goalType: "gain_muscle" }), "power");
+  assert.equal(resolveGoalWrite(STRONG, { trainingGoal: null }), null);
+  assert.equal(resolveGoalWrite(undefined, { goalType: "gain_muscle", pathway: "hypertrophy" }), "hypertrophy");
+  assert.equal(resolveGoalWrite({ trainingGoal: "hypertrophy", goalType: "gain_muscle", pathway: "hypertrophy" }, { goalType: "lose_fat", pathway: "fatLoss" }), "fat_loss");
 });

@@ -15,6 +15,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Icon } from "./runtime";
 import { useAithosData } from "./data";
 import { asDate } from "@/lib/dates";
+import { GOAL_PROFILES, goalOfProfile } from "@shared/training-goals";
+import { GOAL_TEMPLATES } from "@shared/catalog/recommend";
 import { useCapabilities, AI_ONLY_PATHS } from "@/lib/capabilities";
 import { TrainWithTodayCard } from "@/pages/train-with";
 import { BuddiesTodayStrip } from "@/pages/buddies";
@@ -52,9 +54,9 @@ function Num({ children, size = 24, color, style }) {
   return <span style={{ fontFamily: K.numFont, fontSize: size, fontWeight: 500, color: color || T.t1,
     letterSpacing: "-0.02em", lineHeight: 1, fontVariantNumeric: "tabular-nums", ...style }}>{children}</span>;
 }
-function Body({ children, size = 13, color, style }) {
+function Body({ children, size = 13, color, style, testId }: { children?: any; size?: number; color?: string; style?: any; testId?: string }) {
   const { K, T } = useKit();
-  return <div style={{ fontFamily: K.font.body, fontSize: size, color: color || T.t2, lineHeight: 1.5, ...style }}>{children}</div>;
+  return <div data-testid={testId} style={{ fontFamily: K.font.body, fontSize: size, color: color || T.t2, lineHeight: 1.5, ...style }}>{children}</div>;
 }
 function Metric({ label, value, unit, note }) {
   const { K, T } = useKit();
@@ -123,7 +125,18 @@ function NoProgram({ testId, body, go }) {
   const { K, T } = useKit();
   const { data: profile } = useQuery<any>({ queryKey: ["/api/profile"] });
   const { data: programs } = useQuery<any[]>({ queryKey: ["/api/programs"] });
-  const rec = profile?.recommendedProgramId ? programs?.find((p) => p.id === profile.recommendedProgramId) : null;
+  const caps = useCapabilities();
+  const { isEnabled } = useTenant();
+  // Mirrors useVisibleActions for the "Build with AI" action, so the copy
+  // never mentions building when that button is hidden.
+  const canBuildWithAi = caps.ai && isEnabled("/ai-program");
+  const goal = profile ? goalOfProfile(profile) : null;
+  // Return to activity is never offered a catalog template, even one stored
+  // before 2026-12-18 or by a route that switched pathway without re-picking.
+  const rec = goal !== "return_to_activity" && profile?.recommendedProgramId ? programs?.find((p) => p.id === profile.recommendedProgramId) : null;
+  // Name the goal only when the stored template really is one of its picks
+  // (older rows were ranked by the calorie bucket).
+  const pickedForGoal = !!(goal && rec && GOAL_TEMPLATES[goal].includes(rec.type));
   const start = useMutation({
     mutationFn: async () => (await apiRequest("POST", "/api/user-programs", { programId: rec.id, currentWeek: 1, currentDay: 1, isActive: true })).json(),
     onSuccess: () => {
@@ -133,7 +146,14 @@ function NoProgram({ testId, body, go }) {
     },
   });
   if (!rec) {
-    return <Empty testId={testId} title="No program running" body={body}
+    // Return to activity gets no template (none in the catalog is written
+    // for it; shared/catalog/recommend.ts) — say so instead of leaving her
+    // to wonder why nothing was picked.
+    const clinical = ["rehab", "postpartum", "intrapartum"].includes(profile?.pathway);
+    const build = canBuildWithAi ? (clinical ? "Build one around your pathway's limits, or browse" : "Build one around your limits, or browse") : "Browse";
+    const rtaBody = "No ready-made program is written for a return to activity, so none is picked for you. "
+      + (clinical ? `${build} programs: each one lists the exercises that conflict with your pathway.` : `${build} programs yourself.`);
+    return <Empty testId={testId} title="No program running" body={goal === "return_to_activity" ? rtaBody : body}
       actions={[{ label: "Build with AI", to: "/ai-program", onClick: () => go("/ai-program") }, { label: "Browse programs", to: "/programs", onClick: () => go("/programs") }]} />;
   }
   const meta = [rec.daysPerWeek ? `${rec.daysPerWeek} days a week` : null, rec.totalWeeks ? `${rec.totalWeeks} weeks` : null].filter(Boolean).join(" · ");
@@ -142,7 +162,7 @@ function NoProgram({ testId, body, go }) {
       <Label>Recommended for you</Label>
       <div style={{ color: T.t1, fontSize: 20, fontWeight: 500, marginTop: 6, ...(K.titleStyle || {}) }}>{rec.name}</div>
       {meta && <Body size={12} style={{ marginTop: 4 }}>{meta}</Body>}
-      <Body style={{ marginTop: 8 }}>Picked from your answers during setup. Start it now and your first session is ready today.</Body>
+      <Body style={{ marginTop: 8 }} testId={`${testId}-recommended-why`}>{pickedForGoal ? `Picked for ${GOAL_PROFILES[goal].label.toLowerCase()}, your schedule and your equipment.` : "Picked from your answers during setup."} Start it now and your first session is ready today.</Body>
       {start.isError && <Body size={12} style={{ marginTop: 8, color: T.t2 }}>Couldn't start it. Try again.</Body>}
       <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
         <Btn primary style={{ flex: 1 }} disabled={start.isPending} onClick={() => start.mutate()} testId="button-start-recommended">

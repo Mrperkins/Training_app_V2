@@ -63,11 +63,19 @@ test("Scenario C: changing pathway re-targets nutrition and today's plan", async
   await page.request.post("/api/profile", { data: { recommendedCalories: m.calories, recommendedProteinG: m.proteinG, recommendedCarbsG: m.carbsG, recommendedFatG: m.fatG, activityLevel: "moderately_active" } });
   const before = await json<Record<string, unknown>>(page.request, "/api/nutrition/targets");
 
+  const recBefore = (await json<{ recommendedProgramId: number | null }>(page.request, "/api/profile")).recommendedProgramId;
   const change = await page.request.post("/api/profile/change-pathway", { data: { pathway: "fatLoss", reason: "e2e" } });
   expect(change.ok(), await change.text()).toBeTruthy();
-  const profile = await json<{ pathway: string; recommendedProgramId: number | null }>(page.request, "/api/profile");
+  const profile = await json<{ pathway: string; trainingGoal: string | null; recommendedProgramId: number | null }>(page.request, "/api/profile");
   expect(profile.pathway).toBe("fatLoss");
-  expect(profile.recommendedProgramId).toBeNull();
+  // Her goal follows the pathway, and the old goal's recommended template is
+  // replaced by one for the new goal (2026-12-18; it used to be cleared and
+  // never replaced, and trainingGoal stayed hypertrophy).
+  expect(profile.trainingGoal).toBe("fat_loss");
+  const programs = await json<Array<{ id: number; name: string; pathway: string | null }>>(page.request, "/api/programs");
+  const rec = programs.find(p => p.id === profile.recommendedProgramId);
+  expect(rec?.id).not.toBe(recBefore);
+  expect(rec?.pathway, rec?.name).toBe("fatLoss");
   const after = await json<Record<string, unknown>>(page.request, "/api/nutrition/targets");
   // The fat-loss block (deficit from TDEE) now drives the athlete's target.
   expect((before as { fatLoss: unknown }).fatLoss).toBeNull();

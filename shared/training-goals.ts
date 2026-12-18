@@ -271,6 +271,79 @@ export function goalOfProfile(p: { trainingGoal?: string | null; goalType?: stri
   return normalizeGoal(p?.goalType, p?.pathway);
 }
 
+/**
+ * Goals each legacy field can stand for. The calorie bucket (goalType) and
+ * the pathway are coarser than the canonical goal: onboarding stores "Get
+ * stronger" and "Athletic performance" as goalType gain_muscle with pathway
+ * hypertrophy. A write that re-sends one of these coarse values must not
+ * overwrite a goal it can stand for.
+ */
+const GOAL_TYPE_ADMITS: Record<string, readonly TrainingGoalKey[]> = {
+  gain_muscle: ["hypertrophy", "maximal_strength", "athletic_performance", "power"],
+  lose_fat: ["fat_loss"],
+  recomp: ["recomp", "return_to_activity"],
+  maintain: ["general_fitness", "healthspan", "endurance", "return_to_activity"],
+};
+const PATHWAY_ADMITS: Record<string, readonly TrainingGoalKey[]> = {
+  hypertrophy: ["hypertrophy", "maximal_strength", "athletic_performance", "power"],
+  fatLoss: ["fat_loss"],
+  wedding: ["fat_loss"],
+  recomp: ["recomp"],
+  healthspan: ["healthspan"],
+};
+
+export interface GoalWrite {
+  trainingGoal?: string | null;
+  goalType?: string | null;
+  pathway?: string | null;
+}
+
+/**
+ * The canonical goal a profile write leaves her with, or `undefined` to
+ * leave the stored goal alone. Goal identity follows the latest *change*:
+ *
+ * 1. A trainingGoal that differs from the stored one is a new choice.
+ * 2. Otherwise a goalType or pathway that differs from the stored value
+ *    moves the goal — unless the stored goal is one the new value can stand
+ *    for. A trainingGoal echoed back unchanged doesn't block this: the
+ *    Profile goal sheet re-sends the whole profile, so changing "Build
+ *    muscle" to "Lose fat" there kept her goal as hypertrophy.
+ * 3. A move into a clinical pathway keeps the stored goal; `goalOfProfile`
+ *    reads her as return to activity while the pathway lasts, and her own
+ *    goal is still there when she leaves it.
+ * 4. Re-sending the same goalType/pathway never changes the goal: the
+ *    Profile macro recalculation sends goalType gain_muscle, which turned a
+ *    stored maximal-strength goal into hypertrophy.
+ */
+export function resolveGoalWrite(
+  existing: GoalWrite | null | undefined,
+  write: GoalWrite,
+): TrainingGoalKey | null | undefined {
+  const stored = existing?.trainingGoal && (TRAINING_GOAL_KEYS as readonly string[]).includes(existing.trainingGoal)
+    ? existing.trainingGoal as TrainingGoalKey
+    : null;
+  if (write.trainingGoal !== undefined && write.trainingGoal !== (existing?.trainingGoal ?? null)) {
+    if (write.trainingGoal === null) return null;
+    return (TRAINING_GOAL_KEYS as readonly string[]).includes(write.trainingGoal) ? write.trainingGoal as TrainingGoalKey : undefined;
+  }
+  const goalTypeChanged = write.goalType !== undefined && write.goalType !== (existing?.goalType ?? null);
+  const pathwayChanged = write.pathway !== undefined && write.pathway !== (existing?.pathway ?? null);
+  if (!goalTypeChanged && !pathwayChanged) return undefined;
+
+  const goalType = write.goalType !== undefined ? write.goalType : existing?.goalType ?? null;
+  const pathway = write.pathway !== undefined ? write.pathway : existing?.pathway ?? null;
+  if (pathwayChanged && !goalTypeChanged) {
+    if (pathway && CLINICAL_PATHWAYS.has(pathway)) return undefined;
+    if (stored && (!pathway || !PATHWAY_ADMITS[pathway] || PATHWAY_ADMITS[pathway].includes(stored))) return undefined;
+    return pathway && PATHWAY_ADMITS[pathway] ? normalizeGoal(null, pathway) : normalizeGoal(goalType, pathway);
+  }
+  if (pathway && CLINICAL_PATHWAYS.has(pathway)) return stored ? undefined : normalizeGoal(goalType, pathway);
+  const admitsStored = (field: Record<string, readonly TrainingGoalKey[]>, v: string | null) =>
+    !!stored && (!v || !field[v] || field[v].includes(stored));
+  if (admitsStored(GOAL_TYPE_ADMITS, goalType) && admitsStored(PATHWAY_ADMITS, pathway)) return undefined;
+  return normalizeGoal(goalType, pathway);
+}
+
 /** Onboarding goal ids → canonical keys (the onboarding picker is the richest source). */
 export const ONBOARDING_GOAL_TO_TRAINING_GOAL: Record<string, TrainingGoalKey> = {
   lose_fat: "fat_loss", gain_muscle: "hypertrophy", recomp: "recomp", maintain: "general_fitness",

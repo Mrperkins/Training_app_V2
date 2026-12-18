@@ -14,7 +14,9 @@ isolated, throwaway database. `playwright.config.ts` refuses `aithos.fit`.
 | `workout-sync.spec.ts` | Two tabs open when the network returns store a queued set once; Finish moves the program to the next day in the same request (a dropped connection after it can't leave her on the day she just trained; a retried finish can't skip a day) |
 | `discard-workout.spec.ts` | Discarding an unfinished workout posts nothing to the feed; owner-only, unfinished-only discard endpoint; a creator's live session on it ends |
 | `coach-profile-race.spec.ts` | A new coach's concurrent first profile load and first save never 500 |
-| `cross-domain.spec.ts` | Scenario A (poor check-in → fewer sets), B (knee pain → triage, persisted, session reshaped / rest gate), C (pathway change → fat-loss targets, cleared recommendation) |
+| `goal-recommendation.spec.ts` | Her goal picks the recommended template (Get Stronger → strength template; rehab → none, Today says why); Profile goal sheet and macro recalculation move or keep the goal correctly, and the recommendation and AI memory follow |
+| `profile-server-fields.spec.ts` | Billing, entitlement, safety-gate and engine fields are not writable through the athlete or coach profile endpoints; the Profile goal sheet saves |
+| `cross-domain.spec.ts` | Scenario A (poor check-in → fewer sets), B (knee pain → triage, persisted, session reshaped / rest gate), C (pathway change → fat-loss targets, goal follows, recommendation re-picked for the new goal) |
 
 ## Run locally
 

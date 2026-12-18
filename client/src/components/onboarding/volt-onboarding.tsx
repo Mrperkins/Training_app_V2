@@ -993,6 +993,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
           daysPerWeek: form.daysPerWeek,
           trainingExperience: form.experience || undefined,
           pathway: GOAL_TO_PATHWAY[form.goal] ?? null,
+          trainingGoal: ONBOARDING_GOAL_TO_TRAINING_GOAL[form.goal] ?? null,
         });
         macroResult = await macroRes.json();
       } catch (err) {

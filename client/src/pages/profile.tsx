@@ -311,6 +311,10 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
         goalType: activeGoalType,
         targetWeightLb: computedTargetWeightLb,
         aggressiveness: goalSliders.goalAggressiveness,
+        // The pathway chosen in this wizard, so the recommended program it
+        // previews is the one the save keeps (a switch to rehab previewed a
+        // barbell template that the save then dropped).
+        pathway: pathway || null,
       });
     } else {
       setStep(s => s + 1);
