@@ -14,7 +14,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, SERVER_MANAGED_PROFILE_FIELDS, SERVER_MANAGED_COACH_PROFILE_FIELDS, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserProfile, SERVER_MANAGED_PROFILE_FIELDS, SERVER_MANAGED_COACH_PROFILE_FIELDS, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
 import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutDiscardedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise } from "./train-with";
@@ -60,13 +60,13 @@ import {
   type QuickFocus, type QuickGoal, type QuickWorkoutInput,
 } from "@shared/quick-workout";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equipment";
-import { recommendProgram } from "@shared/catalog/recommend";
+import { recommendInputOf, recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
 import { formatLoad } from "@shared/weight-entry";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
-import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, type TrainingGoalKey } from "@shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, resolveGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -324,6 +324,27 @@ async function refreshDailySynthesis(userId: string, why: string): Promise<void>
   } catch (err) {
     console.warn(`[synthesis] refresh after ${why} failed:`, (err as Error).message);
   }
+}
+
+/**
+ * What a pathway switch does to her goal and recommended template — the same
+ * for every route that switches pathway (change-pathway, assessment
+ * apply-pathway, rehab intake). Her goal follows the new pathway unless that
+ * pathway can stand for the goal she has (`resolveGoalWrite`; a clinical
+ * pathway keeps it), and the template is re-picked for the goal she now
+ * reads as (none for return to activity). Before 2026-12-18 these routes kept
+ * the old template: a rehab athlete could still be offered a barbell split.
+ */
+async function pathwaySwitchGoalPatch(existing: UserProfile, nextPathway: string): Promise<Pick<InsertUserProfile, "trainingGoal" | "secondaryGoal" | "recommendedProgramId">> {
+  const goal = resolveGoalWrite(existing, { pathway: nextPathway });
+  const patch: Pick<InsertUserProfile, "trainingGoal" | "secondaryGoal" | "recommendedProgramId"> = {};
+  if (goal !== undefined) {
+    patch.trainingGoal = goal;
+    if (existing.secondaryGoal === goal) patch.secondaryGoal = null;
+  }
+  const after = { ...existing, ...patch, pathway: nextPathway };
+  patch.recommendedProgramId = recommendProgram(await storage.getPrograms(), recommendInputOf(after))?.id ?? null;
+  return patch;
 }
 
 export async function registerRoutes(
@@ -8029,18 +8050,36 @@ export async function registerRoutes(
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const existingProfile = await storage.getUserProfile(userId);
-    // Goal identity follows the latest explicit statement: a client that
-    // changes goalType/pathway without sending trainingGoal gets the
-    // canonical key re-derived, so training, AI and the coach view never
-    // read a stale goal.
-    if (parsed.data.trainingGoal === undefined && (parsed.data.goalType !== undefined || parsed.data.pathway !== undefined)) {
-      parsed.data.trainingGoal = normalizeGoal(
-        parsed.data.goalType !== undefined ? parsed.data.goalType : existingProfile?.goalType,
-        parsed.data.pathway !== undefined ? parsed.data.pathway : existingProfile?.pathway,
-      );
-    }
+    // Goal identity follows the latest change (`resolveGoalWrite`): a new
+    // trainingGoal, or a goalType/pathway that moved to one that can't stand
+    // for the stored goal. Re-sending the same coarse goalType (the Profile
+    // macro recalculation) no longer turns "maximal strength" into
+    // hypertrophy, and an unchanged trainingGoal echoed by the Profile goal
+    // sheet no longer pins the old goal when she changes it there.
+    const resolvedGoal = resolveGoalWrite(existingProfile, {
+      trainingGoal: parsed.data.trainingGoal,
+      goalType: parsed.data.goalType,
+      pathway: parsed.data.pathway,
+    });
+    if (resolvedGoal === undefined) delete parsed.data.trainingGoal;
+    else parsed.data.trainingGoal = resolvedGoal;
     if (parsed.data.secondaryGoal && parsed.data.secondaryGoal === (parsed.data.trainingGoal ?? existingProfile?.trainingGoal)) {
       parsed.data.secondaryGoal = null;
+    }
+    // The recommended template follows her goal, kit and schedule. The
+    // server owns it: a client-sent id (from calculate-macros) is recomputed
+    // from what this write leaves her with, so a goal changed in the same
+    // request can't leave the old goal's template behind.
+    const merged = { ...(existingProfile ?? {}), ...parsed.data } as Partial<UserProfile>;
+    const goalBefore = existingProfile ? goalOfProfile(existingProfile) : null;
+    const goalAfter = goalOfProfile(merged);
+    const recInputsMoved = !existingProfile
+      || goalBefore !== goalAfter
+      || (["equipment", "daysPerWeek", "trainingExperience"] as const).some(k =>
+        parsed.data[k] !== undefined && JSON.stringify(parsed.data[k]) !== JSON.stringify(existingProfile?.[k] ?? null));
+    const finishingOnboarding = !!merged.onboardingCompleted && !existingProfile?.onboardingCompleted;
+    if (parsed.data.recommendedProgramId !== undefined || finishingOnboarding || (recInputsMoved && merged.onboardingCompleted)) {
+      parsed.data.recommendedProgramId = recommendProgram(await storage.getPrograms(), recommendInputOf(merged))?.id ?? null;
     }
     // Task #278 — server-side guard for the wedding pathway. Evaluate
     // the *effective* pathway/date state after merging the request body
@@ -8078,6 +8117,16 @@ export async function registerRoutes(
       ...(existingProfile?.startingLeanMassLb == null ? { startingLeanMassLb } : {}),
     };
     const profile = await storage.upsertUserProfile({ ...snapshotProtected, userId, role: existingProfile?.role || "athlete" });
+    // A goal change reaches the AI at once: coaching memory's primary_goal
+    // is what every AI surface reads (deterministic refresh, best-effort).
+    if (existingProfile && goalBefore !== goalAfter) {
+      try {
+        const { refreshCoachingMemory } = await import("./coaching-memory-service");
+        await refreshCoachingMemory(userId);
+      } catch (memErr) {
+        console.warn("[profile] coaching memory refresh after goal change failed:", (memErr as Error)?.message);
+      }
+    }
     // Task #381 — fan-out cross-domain proposed updates whenever the
     // profile changed in a way that could move calorie / dosing math.
     try {
@@ -8270,7 +8319,9 @@ export async function registerRoutes(
         dueDate: nextPathway === "intrapartum"
           ? (parsed.data.dueDate ?? null)
           : null,
-        recommendedProgramId: null,
+        // Goal follows the pathway; the template is re-picked for it (it
+        // was cleared and never replaced).
+        ...(await pathwaySwitchGoalPatch(existingProfile, nextPathway)),
         fatLossDeficitKcal: null,
         fatLossTargetWeightLb: null,
         fatLossTargetSetAt: null,
@@ -8378,6 +8429,8 @@ export async function registerRoutes(
       daysPerWeek: z.number().int().min(1).max(7).optional(),
       trainingExperience: z.string().max(20).optional(),
       pathway: z.string().max(40).nullable().optional(),
+      // Canonical goal (onboarding knows it before the profile is saved).
+      trainingGoal: z.enum(TRAINING_GOAL_KEYS).nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
@@ -8476,9 +8529,15 @@ export async function registerRoutes(
 
     // Equipment-aware: never recommend a barbell/cable split to an athlete
     // who told us they train with dumbbells at home.
+    // Ranked by the goal this calculation would leave her with: the goal
+    // sent, else the stored goal unless goalType/pathway moved off it
+    // (same rule as POST /api/profile, which recomputes it on save).
+    const recPathway = parsed.data.pathway !== undefined ? parsed.data.pathway : macrosUserProfile?.pathway ?? null;
+    const recGoalWrite = resolveGoalWrite(macrosUserProfile, { trainingGoal: parsed.data.trainingGoal, goalType, pathway: recPathway });
     const recommended = recommendProgram(programs, {
+      trainingGoal: recGoalWrite === undefined ? macrosUserProfile?.trainingGoal ?? null : recGoalWrite,
       goalType,
-      pathway: parsed.data.pathway ?? macrosUserProfile?.pathway ?? null,
+      pathway: recPathway,
       daysPerWeek: parsed.data.daysPerWeek ?? macrosUserProfile?.daysPerWeek ?? null,
       equipment: parsed.data.equipment ?? macrosUserProfile?.equipment ?? null,
       experience: parsed.data.trainingExperience ?? macrosUserProfile?.trainingExperience ?? null,
@@ -9182,7 +9241,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         const profile = await storage.getUserProfile(userId);
         if (profile && profile.pathway !== "rehab") {
           const { id: _omit, createdAt: _c, updatedAt: _u, ...rest } = profile as Record<string, unknown> as { id?: number; createdAt?: unknown; updatedAt?: unknown };
-          await storage.upsertUserProfile({ ...rest, userId, pathway: "rehab" } as Parameters<typeof storage.upsertUserProfile>[0]);
+          await storage.upsertUserProfile({ ...rest, userId, pathway: "rehab", ...(await pathwaySwitchGoalPatch(profile, "rehab")) } as Parameters<typeof storage.upsertUserProfile>[0]);
         }
       } catch (e) {
         console.warn("Could not set rehab pathway on profile:", e);
@@ -11337,6 +11396,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const updated = await storage.upsertUserProfile({
         ...profile,
         pathway: body.pathway,
+        ...(pathwayChanged ? await pathwaySwitchGoalPatch(profile, body.pathway) : {}),
         // Cascade: a forced-deload window earned under the OLD pathway shouldn't
         // bind the new one — clear it so the new plan starts clean.
         ...(pathwayChanged ? { forcedDeloadUntil: null } : {}),
