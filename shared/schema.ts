@@ -664,6 +664,36 @@ export const userProfiles = pgTable("user_profiles", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+/**
+ * user_profiles columns an athlete never writes through POST /api/profile:
+ * billing and entitlements (Stripe webhooks / subscription routes own
+ * them), quota counters, safety gates (forced rest / deload), engine
+ * anchors and recomputed tiers, lab-measured values, shift/travel state
+ * (their own routes), and account lifecycle. Pass to `.omit()`.
+ */
+export const SERVER_MANAGED_PROFILE_FIELDS = {
+  subscriptionTier: true, subscriptionStatus: true, billingInterval: true, currentPeriodEnd: true,
+  trialEndsAt: true, subscriptionPausedUntil: true, grandfatheredPricing: true,
+  stripeCustomerId: true, stripeSubscriptionId: true,
+  formCheckCredits: true, lastFormCheckDate: true,
+  calendarFeedToken: true,
+  forcedRestUntil: true, forcedDeloadUntil: true,
+  experienceTier: true, experienceTierRecomputedAt: true,
+  fatLossDeficitKcal: true, fatLossTargetWeightLb: true, fatLossTargetSetAt: true,
+  measuredRmrKcal: true, measuredRmrDate: true,
+  currentShiftType: true, currentShiftStartedAt: true, currentShiftEndsAt: true, lastLongHaulTravelAt: true,
+  accountDeletedAt: true,
+} as const;
+
+/** coach_profiles columns a coach never writes through PATCH /api/coach/profile: plan, seats and Stripe state (Stripe webhooks / billing routes), AI metering counters, and the margin assumption (its own validated route). */
+export const SERVER_MANAGED_COACH_PROFILE_FIELDS = {
+  billingTier: true, billingStatus: true, billingInterval: true, currentPeriodEnd: true,
+  stripeCustomerId: true, stripeSubscriptionId: true, grandfatheredPricing: true,
+  clientSlotLimit: true, extraSeats: true,
+  aiUsageCycleStart: true, aiUsageCount: true, aiOverageCount: true,
+  grossMarginPct: true,
+} as const;
+
 export const insertUserProfileSchema = createInsertSchema(userProfiles)
   .omit({ id: true, createdAt: true, updatedAt: true })
   .extend({

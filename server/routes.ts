@@ -14,7 +14,7 @@ import { type Server } from "http";
 import { storage } from "./storage";
 import { seedDatabase } from "./seed";
 import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
-import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
+import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, SERVER_MANAGED_PROFILE_FIELDS, SERVER_MANAGED_COACH_PROFILE_FIELDS, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
 import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutDiscardedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise } from "./train-with";
@@ -8012,6 +8012,13 @@ export async function registerRoutes(
         rehabPathway: true,
         draPhase: true,
         draPhaseUpdatedAt: true,
+        // Server-managed state. Billing and entitlements change only through
+        // Stripe webhooks and the subscription routes; safety gates, engine
+        // anchors and lab values through their own engines and routes. Zod
+        // strips these keys, so a client that echoes the whole profile back
+        // (the Profile goal sheet, "redo onboarding") still saves — it used
+        // to 400 on trialEndsAt arriving as a JSON string.
+        ...SERVER_MANAGED_PROFILE_FIELDS,
       })
       .extend({
         pathway: z.enum(PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]]).nullable().optional(),
@@ -15318,7 +15325,10 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const userProfile = await storage.getUserProfile(userId);
       if (userProfile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const { coachUserId: _ignored, ...bodyRest } = req.body;
-      const parsed = insertCoachProfileSchema.partial().extend({
+      // Plan, seats, Stripe state and AI metering are server-managed: a
+      // coach's own profile write can't raise her client limit or reset
+      // her AI usage (zod strips the keys).
+      const parsed = insertCoachProfileSchema.omit(SERVER_MANAGED_COACH_PROFILE_FIELDS).partial().extend({
         coachingStyle: z.enum(["online", "inperson", "hybrid"]).nullable().optional(),
         specialties: z.array(z.string().max(60)).max(6).nullable().optional(),
         certifications: z.array(z.string().max(60)).max(20).nullable().optional(),
