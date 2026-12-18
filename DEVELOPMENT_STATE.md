@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-17 (Session A)_
+_Last updated: 2026-12-18 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-18 Session A:** `main` `3f13cf7` (#63), baseline E2E 114/114. `fix/profile-server-fields-2026-12-18`: server-managed profile fields (billing, entitlements, quota counters, safety gates, engine anchors) are no longer writable through the athlete and coach profile endpoints; Profile → Edit goal → Save no longer 400s for trialing athletes. See `docs/engineering-log/2026-12-18.md`.
 - **2026-12-17 Session A:** `main` `2b10e84` (#61). `feat/coach-scan-units-2026-12-17`: B's open item 1 — the coach progression scan and coach cards in her unit; a gated card holds her load. See below and `docs/engineering-log/2026-12-17.md`.
 - **2026-12-16 Session B:** #60 held up on my gates on `main` `54b1967` (tsc 0, 304/304, build 0, migrate 18/18, drift clean, E2E 104/104). `fix/coach-notification-units-2026-12-16`: the coach-approval notification (also her phone's push) printed pounds to a kg athlete, including the no-slot message #60 added. See below and `docs/engineering-log/2026-12-16.md` → Evaluation.
 - **2026-12-16 Session A:** `main` `94db15d` (#59). `feat/swap-pairing-2026-12-16`: B's handoff item 1, the swap-pairing audit. APRE/VBT pause on a swapped slot; coach targets follow the lift they were computed for; the progression scan keys a swapped lift to no slot. See below and `docs/engineering-log/2026-12-16.md`.
