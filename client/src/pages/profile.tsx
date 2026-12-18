@@ -2298,7 +2298,10 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                   padding: "3px 8px", fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
                   fontFamily: "var(--font-sans)",
                 }}
-              >{PATHWAYS[profile.pathway].label}</span>
+              >{/* Named as a pathway: since 2026-12-18 a goal change in the
+                  sheet below moves her goal but not her pathway, and an
+                  unlabelled "Hypertrophy" beside "Lose weight" read as her goal. */}
+                {PATHWAYS[profile.pathway].label} pathway</span>
             )}
             {/* Task #356 — Discoverable entry-point sitting next to the
                 pathway badge users already orient on. Opens the change-
@@ -2307,6 +2310,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
               type="button"
               onClick={() => { setPendingDraft(null); setPathwaySheetOpen(true); }}
               data-testid="button-change-pathway"
+              aria-label="Change pathway"
               style={{
                 background: "transparent",
                 border: `1px solid ${C.seam}`,
