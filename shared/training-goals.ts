@@ -256,6 +256,17 @@ export function normalizeGoal(goal: string | null | undefined, pathway?: string 
 /** Pathways whose clinical / life-stage constraints outrank any stored goal. */
 const CLINICAL_PATHWAYS = new Set(["rehab", "postpartum", "intrapartum"]);
 
+export function isClinicalPathway(pathway: string | null | undefined): boolean {
+  return !!pathway && CLINICAL_PATHWAYS.has(pathway);
+}
+
+/**
+ * Goals an athlete can pick for herself (Profile goal picker). Return to
+ * activity is not one of them: it is what a clinical pathway (rehab,
+ * postpartum, intrapartum) sets while it lasts, after that pathway's intake.
+ */
+export const PICKABLE_TRAINING_GOALS: readonly TrainingGoalKey[] = TRAINING_GOAL_KEYS.filter(k => k !== "return_to_activity");
+
 /**
  * The athlete's goal: the stored canonical key, else derived from legacy
  * fields. A clinical pathway always wins (as in normalizeGoal): changing

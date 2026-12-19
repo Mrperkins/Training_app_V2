@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, planForGoals, resolveGoalWrite } from "../shared/training-goals";
+import { GOAL_PROFILES, PICKABLE_TRAINING_GOALS, TRAINING_GOAL_KEYS, goalOfProfile, isClinicalPathway, normalizeGoal, planForGoals, resolveGoalWrite } from "../shared/training-goals";
 
 test("every founder goal has a full, distinct profile", () => {
   assert.deepEqual([...TRAINING_GOAL_KEYS].sort(), [
@@ -122,4 +122,26 @@ test("an explicit new trainingGoal wins; legacy-only writes on a new profile der
   assert.equal(resolveGoalWrite(STRONG, { trainingGoal: null }), null);
   assert.equal(resolveGoalWrite(undefined, { goalType: "gain_muscle", pathway: "hypertrophy" }), "hypertrophy");
   assert.equal(resolveGoalWrite({ trainingGoal: "hypertrophy", goalType: "gain_muscle", pathway: "hypertrophy" }, { goalType: "lose_fat", pathway: "fatLoss" }), "fat_loss");
+});
+
+test("the Profile goal picker reaches every pickable goal from every non-clinical pathway (2026-12-19)", () => {
+  assert.ok(!PICKABLE_TRAINING_GOALS.includes("return_to_activity"), "a clinical pathway sets return to activity");
+  assert.equal(PICKABLE_TRAINING_GOALS.length, TRAINING_GOAL_KEYS.length - 1);
+  assert.deepEqual(["rehab", "postpartum", "intrapartum"].map(isClinicalPathway), [true, true, true]);
+  assert.deepEqual(["healthspan", "hypertrophy", "fatLoss", "wedding", "recomp", null].map(isClinicalPathway), [false, false, false, false, false, false]);
+  // The picker posts the whole profile back with a new trainingGoal. Every
+  // stored goal × pathway × pick must land on the pick, including the cases
+  // the calorie-goal sheet could not reach (healthspan pathway; strength ↔
+  // hypertrophy, which share gain_muscle).
+  for (const pathway of ["healthspan", "hypertrophy", "fatLoss", "wedding", "recomp", null]) {
+    for (const stored of [...TRAINING_GOAL_KEYS, null]) {
+      for (const pick of PICKABLE_TRAINING_GOALS) {
+        const existing = { trainingGoal: stored, goalType: "maintain", pathway };
+        if (pick === goalOfProfile(existing)) continue; // the sheet's save is disabled for her current goal
+        const resolved = resolveGoalWrite(existing, { ...existing, trainingGoal: pick });
+        assert.equal(resolved, pick, `${pathway}/${stored} → ${pick}`);
+        assert.equal(goalOfProfile({ ...existing, trainingGoal: resolved }), pick, `${pathway}/${stored} reads as ${pick}`);
+      }
+    }
+  }
 });

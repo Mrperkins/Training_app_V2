@@ -7,7 +7,7 @@
  */
 
 import { brandName } from "@/lib/tenant";
-import { GOAL_PROFILES, goalOfProfile } from "@shared/training-goals";
+import { GOAL_PROFILES, PICKABLE_TRAINING_GOALS, goalOfProfile, isClinicalPathway, type TrainingGoalKey } from "@shared/training-goals";
 import { EquipmentScanner } from "@/components/equipment-scanner";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS } from "@shared/equipment";
 import { useState, useMemo, useEffect, type ReactNode } from "react";
@@ -45,6 +45,8 @@ interface UserProfile {
   bodyFatPercent: number | null;
   activityLevel: string | null;
   goalType: string | null;
+  /** Canonical training goal (`shared/training-goals.ts`); null on legacy rows. */
+  trainingGoal?: string | null;
   pathway: PathwayKey | null;
   targetWeightLb: number | null;
   targetTimelineWeeks: number | null;
@@ -2081,10 +2083,120 @@ function ChangePathwaySheet({
   );
 }
 
+/**
+ * Training-goal picker (P3, 2026-12-19). Her canonical goal drives the
+ * recommended template, Quick Workout and the AI, but Profile never showed
+ * it, and the calorie-goal sheet can't reach goals that share a calorie
+ * bucket (maximal strength ↔ hypertrophy) or the goal of a healthspan-pathway
+ * athlete. Return to activity isn't offered: a clinical pathway sets it.
+ */
+function TrainingGoalSheet({ open, onOpenChange, profile }: { open: boolean; onOpenChange: (v: boolean) => void; profile: UserProfile }) {
+  const { toast } = useToast();
+  const current = goalOfProfile(profile);
+  const [picked, setPicked] = useState<TrainingGoalKey>(current);
+  useEffect(() => { if (open) setPicked(current); }, [open, current]);
+  const goalTypeLabel = profile.goalType ? GOAL_SUB_TYPE_META[(profile.goalSubType ?? (
+    profile.goalType === "lose_fat" ? "lose_weight" : profile.goalType === "gain_muscle" ? "gain_muscle" : profile.goalType === "recomp" ? "recomp" : "maintain"
+  )) as GoalSubType]?.label : null;
+  const save = useMutation({
+    // Only the goal: echoing the cached profile could put back a stale
+    // pathway (moving her off a clinical pathway switched on another device,
+    // past its intake gate) or stale body stats (cold review).
+    mutationFn: async (trainingGoal: TrainingGoalKey) => (await apiRequest("POST", "/api/profile", { trainingGoal })).json(),
+    onSuccess: (_saved, trainingGoal) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      onOpenChange(false);
+      toast({ title: "Training goal updated", description: `${GOAL_PROFILES[trainingGoal].label}. Your recommended plan now follows it.` });
+    },
+    onError: (err: Error) => toast({ title: "Could not change your training goal", description: err.message, variant: "destructive" }),
+  });
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }} data-testid="sheet-training-goal">
+        <SheetHeader>
+          <SheetTitle style={{ color: "var(--t1)", fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 0.5 }}>Training goal</SheetTitle>
+        </SheetHeader>
+        <p style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, marginTop: 8, fontFamily: "var(--font-sans)" }}>
+          Your recommended plan, Quick Workout and the goal your AI coach remembers follow it. A program you're already running keeps going until you switch.
+          {goalTypeLabel ? ` Your calorie goal (${goalTypeLabel}) doesn't change here.` : ""}
+        </p>
+        <div
+          role="radiogroup"
+          aria-label="Training goal"
+          style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}
+          onKeyDown={(e) => {
+            // Standard radio group keys: arrows move the choice, one tab stop.
+            const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+            if (!step) return;
+            e.preventDefault();
+            const i = PICKABLE_TRAINING_GOALS.indexOf(picked);
+            const next = PICKABLE_TRAINING_GOALS[(Math.max(i, 0) + step + PICKABLE_TRAINING_GOALS.length) % PICKABLE_TRAINING_GOALS.length];
+            setPicked(next);
+            (e.currentTarget.querySelector(`[data-testid="button-training-goal-${next}"]`) as HTMLElement | null)?.focus();
+          }}
+        >
+          {PICKABLE_TRAINING_GOALS.map((key, idx) => {
+            const g = GOAL_PROFILES[key];
+            const isPicked = picked === key;
+            const tabbable = PICKABLE_TRAINING_GOALS.includes(picked) ? isPicked : idx === 0;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={isPicked}
+                tabIndex={tabbable ? 0 : -1}
+                onClick={() => setPicked(key)}
+                data-testid={`button-training-goal-${key}`}
+                style={{
+                  textAlign: "left", padding: "10px 12px", minHeight: 44, cursor: "pointer",
+                  background: isPicked ? tint(C.volt, 10) : C.ink2,
+                  border: `1px solid ${isPicked ? C.volt : C.seam}`,
+                  fontFamily: "var(--font-sans)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{g.label}</span>
+                  {key === current && (
+                    <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", padding: "2px 6px", color: C.t3, border: `1px solid ${C.seam}` }}>Current</span>
+                  )}
+                </div>
+                <div style={{ color: C.t3, fontSize: 11, marginTop: 2 }}>{g.promise}</div>
+              </button>
+            );
+          })}
+        </div>
+        {/* Sticky: with nine goals the list runs past a 320 × 844 screen, and the
+            save button sat below it. */}
+        <SheetFooter className="sticky bottom-0" style={{ background: "var(--ink)", paddingBottom: 8 }}>
+          <button
+            type="button"
+            onClick={() => save.mutate(picked)}
+            disabled={save.isPending || picked === current}
+            data-testid="button-save-training-goal"
+            style={{
+              width: "100%", marginTop: 12, padding: "12px 16px", minHeight: 44,
+              background: C.volt, color: C.void, border: "none", cursor: picked === current ? "default" : "pointer",
+              fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
+              fontFamily: "var(--font-sans)", opacity: save.isPending || picked === current ? 0.5 : 1,
+            }}
+          >
+            {save.isPending ? "Saving..." : picked === current ? "Pick a new goal" : `Train for ${GOAL_PROFILES[picked].label.toLowerCase()}`}
+          </button>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; latestBody: any; bodyEntries: any[] }) {
   const { weightUnit } = useUnits();
   const wConv = (lb: number) => weightUnit === "kg" ? lbToKg(lb).toFixed(1) : String(lb);
   const [editOpen, setEditOpen] = useState(false);
+  const [trainingGoalOpen, setTrainingGoalOpen] = useState(false);
+  const trainingGoal = goalOfProfile(profile);
+  const clinicalPathway = isClinicalPathway(profile.pathway);
   // Task #356 — Change-pathway sheet state. Lives on GoalCard so it sits
   // contextually next to the existing pathway badge users already look at.
   const [pathwaySheetOpen, setPathwaySheetOpen] = useState(false);
@@ -2345,8 +2457,41 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
           </div>
         </div>
 
+        {/* Training goal (P3, 2026-12-19): the goal her plan, Quick Workout
+            and the AI are built around. A clinical pathway sets it to return
+            to activity while it lasts, so there is nothing to pick then. */}
+        <div
+          data-testid="row-training-goal"
+          style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, padding: "10px 12px", marginBottom: 12, background: C.ink, border: `1px solid ${C.seam}` }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--font-sans)" }}>Training goal</div>
+            <div data-testid="text-training-goal" style={{ color: C.t1, fontSize: 14, fontWeight: 700, marginTop: 3, fontFamily: "var(--font-sans)" }}>{GOAL_PROFILES[trainingGoal].label}</div>
+            <div data-testid="text-training-goal-note" style={{ color: C.t3, fontSize: 11, marginTop: 2, lineHeight: 1.4, fontFamily: "var(--font-sans)" }}>
+              {clinicalPathway
+                ? `Set by your ${PATHWAYS[profile.pathway as PathwayKey]?.label ?? "clinical"} pathway while it lasts. You can pick your own goal again after you change pathway.`
+                : GOAL_PROFILES[trainingGoal].promise}
+            </div>
+          </div>
+          {!clinicalPathway && (
+            <button
+              type="button"
+              onClick={() => setTrainingGoalOpen(true)}
+              data-testid="button-change-training-goal"
+              aria-label="Change training goal"
+              style={{
+                flexShrink: 0, background: "transparent", border: `1px solid ${C.seam}`, color: C.t2,
+                padding: "6px 12px", minHeight: 44, fontSize: 9, fontWeight: 700, letterSpacing: 1.2,
+                textTransform: "uppercase", fontFamily: "var(--font-sans)", cursor: "pointer",
+              }}
+            >Change</button>
+          )}
+        </div>
+
         {/* Key stats row */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1, background: C.seam, border: `1px solid ${C.seam}`, marginBottom: 12 }}>
+        {/* Two columns when there's no target: three left an empty grey cell
+            (the grid's seam colour) for every maintain/healthspan athlete. */}
+        <div data-testid="goal-stats" style={{ display: "grid", gridTemplateColumns: `repeat(${targetV != null ? 3 : 2}, 1fr)`, gap: 1, background: C.seam, border: `1px solid ${C.seam}`, marginBottom: 12 }}>
           <div style={{ background: C.ink2, padding: 10, textAlign: "center" }}>
             <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--font-sans)", marginBottom: 4 }}>Current</div>
             <div data-testid="text-goal-current-weight" style={{ color: C.t1, fontSize: 15, fontWeight: 700, fontFamily: "var(--font-sans)", fontVariantNumeric: "tabular-nums" }}>{wConv(currentWeightLb)} {weightUnit}</div>
@@ -2554,6 +2699,8 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      <TrainingGoalSheet open={trainingGoalOpen} onOpenChange={setTrainingGoalOpen} profile={profile} />
 
       {/* Task #356 — Change-pathway sheet, mounted alongside the existing
           edit-goal sheet so it shares the same contextual surface. */}

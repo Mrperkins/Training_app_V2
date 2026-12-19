@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-18 (Session A)_
+_Last updated: 2026-12-19 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-19 Session A:** `main` `895016b` (#66). `feat/profile-goal-picker-2026-12-19`: P3 — Profile shows her training goal and has a picker for it. Goal prescription at serve time is written up as a scope proposal for the founder. See below and `docs/engineering-log/2026-12-19.md`.
 - **2026-12-18 Session B:** #64 and #65 held up on my gates on `main` `b667fed` (tsc 0, 319/319, build 0, migrate 18/18, drift clean, E2E 122/122); A's new specs fail on pre-fix builds as claimed (5/5, 3/3). `fix/profile-goal-card-pathway-2026-12-18`: after a goal change the Profile GOAL card read "Hypertrophy" (pathway, unlabelled) beside "Lose weight"; it now reads "Hypertrophy pathway" and its button is "Change pathway". See below and `docs/engineering-log/2026-12-18.md` → Evaluation.
 - **2026-12-18 Session A:** `main` `3f13cf7` (#63), baseline E2E 114/114. `fix/profile-server-fields-2026-12-18`: server-managed profile fields (billing, entitlements, quota counters, safety gates, engine anchors) are no longer writable through the athlete and coach profile endpoints; Profile → Edit goal → Save no longer 400s for trialing athletes. Merged as #64 (`main` `9d81d3b`). `feat/goal-recommendation-2026-12-18` (P3): the recommended template is ranked by her canonical goal (none for return to activity); a goal write follows the latest change; the template and coaching memory follow every goal, kit, schedule and pathway change. See `docs/engineering-log/2026-12-18.md`.
 - **2026-12-17 Session A:** `main` `2b10e84` (#61). `feat/coach-scan-units-2026-12-17`: B's open item 1 — the coach progression scan and coach cards in her unit; a gated card holds her load. See below and `docs/engineering-log/2026-12-17.md`.
@@ -29,12 +30,26 @@ _Last updated: 2026-12-18 (Session A)_
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
+## 2026-12-19 Session A — P3 training-goal picker in Profile
+- **Fixed (`feat/profile-goal-picker-2026-12-19`), each with an E2E test in `e2e/profile-training-goal.spec.ts` (5/5 fail on `main` `895016b`):**
+  - Profile shows her training goal ("Training goal: Healthspan — Strength, fitness and mobility that last decades."). Before, it never appeared.
+  - A healthspan-pathway athlete picks hypertrophy. Her goal moves; pathway and calorie goal stay; Today re-picks Fundamentals Upper/Lower "Picked for hypertrophy"; coaching memory follows. This was B's open item.
+  - Maximal strength ↔ hypertrophy (same calorie bucket) both ways.
+  - On a clinical pathway: "Return to activity — Set by your Postpartum pathway while it lasts…", with no picker.
+  - The save sends only `{ trainingGoal }`, so a stale page can't undo a pathway switched elsewhere (cold-review P1 on the first draft).
+  - The GOAL card's stats grid no longer leaves an empty grey cell when there's no target.
+- **Not built, awaiting founder ("Awaiting founder" #7):** goal prescription at serve time. Scope proposal in `DECISION_LOG.md`.
+- **Open:**
+  - Secondary goal: no picker until the plan uses it (`planForGoals` is unused).
+  - Recovery chat describes her goal from the pathway, not the training goal.
+  - A wedding-pathway athlete with no event date (possible via apply-pathway) gets 400 on every `POST /api/profile` (pre-existing).
+
 ## 2026-12-18 Session B — independent evaluation of #64 and #65
 - **Both held up** on my gates on `main` `b667fed` (fresh PG 16, production build): tsc 0, 319/319, build 0, migrate 18/18 (151 tables), drift clean, E2E 122/122. Re-run against pre-fix builds: `goal-recommendation.spec.ts` 5/5 fail on `9d81d3b`; `profile-server-fields.spec.ts` 3/3 fail on `3f13cf7`.
 - **A's asks:** (1) goal sheet → Lose weight at 320/390 px: toast, Today re-picks Fundamentals Full Body "for body-fat reduction", no overflow. (2) Postpartum and Prenatal onboarding: no template, return-to-activity copy, no Start; PAR-Q+ → leave postpartum for hypertrophy re-picks Fundamentals Upper/Lower, returning keeps her goal and clears it. (3) `resolveGoalWrite` matrix: every non-clinical goal-sheet change moves the goal except on the healthspan pathway (A's known limit). (4) `SERVER_MANAGED_*`: no legitimate client write blocked (margin, shift, travel, lab RMR and deficit have their own routes).
 - **Fixed (`fix/profile-goal-card-pathway-2026-12-18`):** the Profile GOAL card's pathway badge was unlabelled, so after a goal change it read "GOAL: HYPERTROPHY · LOSE WEIGHT"; its button was named only "Change". Now "Hypertrophy pathway" / "Change pathway". `e2e/profile-goal-card.spec.ts` fails on `main`. Branch E2E 124/124.
 - **Open (logged, not fixed):**
-  - Healthspan-pathway athletes: the goal sheet saves and changes calories but not the training goal or template (A's known limit; needs the Profile goal picker).
+  - ~~Healthspan-pathway athletes can't change their training goal~~ Fixed 2026-12-19 A (training-goal picker).
   - Profile goal projection chart: an unlabelled second gold line near 30 lb on a 0–180 axis; "Goal 145lb" label struck through by the goal line (pre-existing).
   - Today flashes the generic "No program running" before `/api/programs` loads (cosmetic).
   - Onboarding "PATHWAY DETAIL" eyebrow sits under the sticky header, barely legible (pre-existing).
@@ -49,7 +64,7 @@ _Last updated: 2026-12-18 (Session A)_
   - A pathway switch moves the goal and re-picks the template (change-pathway, apply-pathway, rehab intake).
 - **Open (P3):**
   - Goal prescription when the program is served is not done (template reps/rest stay as written). Needs one function used by the serve path, the progression scan (`parseTargetReps` on `program_exercises.reps`), coach approvals' `proposedReps` and APRE (which keeps its own protocol).
-  - The Profile goal sheet offers only calorie buckets: it can't move maximal strength → hypertrophy (both gain_muscle) or a healthspan-pathway athlete's goal. Needs a goal (and secondary-goal) picker in Profile.
+  - ~~The Profile goal sheet offers only calorie buckets…~~ Fixed 2026-12-19 A (training-goal picker).
   - A full-gym hypertrophy athlete on 3 days is offered Home Dumbbell Builder (rank beats the kit bonus; pre-existing ranking).
   - AI program generation (`/api/ai-program/generate`) takes the model's reps/rest unchecked against the goal profile.
 
