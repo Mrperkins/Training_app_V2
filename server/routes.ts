@@ -8091,10 +8091,19 @@ export async function registerRoutes(
     // modulators all self-gate on `weddingEventDate` being a valid
     // date). Reuse the helper's strict round-trip parser so impossible
     // dates like 2026-02-31 are rejected here too.
+    //
+    // Only a write that moves her onto wedding or changes the date is
+    // checked. A row already on wedding with no valid date (older builds,
+    // the old apply-pathway) used to 400 on every write — the training-goal
+    // picker, the calorie-goal sheet — though those writes leave the
+    // pathway and the date exactly as they were (Session B, 2026-12-19).
     const effectivePathway = parsed.data.pathway !== undefined
       ? parsed.data.pathway
       : existingProfile?.pathway ?? null;
-    if (effectivePathway === "wedding") {
+    const movesOntoWedding = effectivePathway === "wedding" && (existingProfile?.pathway ?? null) !== "wedding";
+    const changesWeddingDate = parsed.data.weddingEventDate !== undefined
+      && (parsed.data.weddingEventDate ?? null) !== (existingProfile?.weddingEventDate ?? null);
+    if (effectivePathway === "wedding" && (movesOntoWedding || changesWeddingDate)) {
       const effectiveDate = parsed.data.weddingEventDate !== undefined
         ? parsed.data.weddingEventDate
         : existingProfile?.weddingEventDate ?? null;
@@ -11393,6 +11402,24 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       }
 
       const pathwayChanged = profile.pathway !== body.pathway;
+      // The wedding pathway is anchored on her event date (change-pathway
+      // and POST /api/profile both require it). This route takes no date,
+      // so it can only move her onto wedding if one is already stored —
+      // otherwise she landed on a wedding pathway with no calendar, and every
+      // later profile write 400'd (Session B, 2026-12-19).
+      if (body.pathway === "wedding" && pathwayChanged) {
+        const { parseEventDate } = await import("@shared/wedding-prep");
+        const dt = parseEventDate(profile.weddingEventDate ?? null);
+        const todayMidnight = new Date();
+        todayMidnight.setHours(0, 0, 0, 0);
+        if (!dt || dt.getTime() < todayMidnight.getTime()) {
+          return res.status(400).json({
+            message: "The wedding pathway needs your event date. Set it from Profile → Change pathway.",
+            code: "ANCHOR_REQUIRED",
+            field: "weddingEventDate",
+          });
+        }
+      }
       const updated = await storage.upsertUserProfile({
         ...profile,
         pathway: body.pathway,

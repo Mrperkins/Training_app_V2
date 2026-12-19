@@ -2103,10 +2103,19 @@ function TrainingGoalSheet({ open, onOpenChange, profile }: { open: boolean; onO
     // pathway (moving her off a clinical pathway switched on another device,
     // past its intake gate) or stale body stats (cold review).
     mutationFn: async (trainingGoal: TrainingGoalKey) => (await apiRequest("POST", "/api/profile", { trainingGoal })).json(),
-    onSuccess: (_saved, trainingGoal) => {
+    onSuccess: (saved: Partial<UserProfile> | null, trainingGoal) => {
       queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
       queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
       onOpenChange(false);
+      // Say what the server did, not what she asked for. If a clinical
+      // pathway was switched on elsewhere (another device, the rehab intake)
+      // while this page was open, the goal is stored but she still reads as
+      // return to activity, and her plan doesn't move (Session B, 2026-12-19).
+      if (saved && isClinicalPathway(saved.pathway) && goalOfProfile(saved) !== trainingGoal) {
+        const label = PATHWAYS[saved.pathway as PathwayKey]?.label ?? "clinical";
+        toast({ title: "Your plan hasn't changed", description: `Your ${label} pathway sets return to activity while it lasts, so your plan stays as it is.` });
+        return;
+      }
       toast({ title: "Training goal updated", description: `${GOAL_PROFILES[trainingGoal].label}. Your recommended plan now follows it.` });
     },
     onError: (err: Error) => toast({ title: "Could not change your training goal", description: err.message, variant: "destructive" }),
@@ -2169,7 +2178,9 @@ function TrainingGoalSheet({ open, onOpenChange, profile }: { open: boolean; onO
         </div>
         {/* Sticky: with nine goals the list runs past a 320 × 844 screen, and the
             save button sat below it. */}
-        <SheetFooter className="sticky bottom-0" style={{ background: "var(--ink)", paddingBottom: 8 }}>
+        {/* -bottom-6 covers the sheet's own 24 px bottom padding, where the list
+            showed through under the button (Session B, 2026-12-19). */}
+        <SheetFooter className="sticky -bottom-6" style={{ background: "var(--ink)", paddingBottom: 24, marginBottom: -24 }}>
           <button
             type="button"
             onClick={() => save.mutate(picked)}

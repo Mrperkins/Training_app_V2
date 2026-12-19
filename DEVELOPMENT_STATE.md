@@ -30,6 +30,16 @@ _Last updated: 2026-12-19 (Session A)_
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
+## 2026-12-19 Session B — independent evaluation of #67
+- **#67 held up.** My gates on `main` `ef3dfe8`: tsc 0 · 320/320 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 129/129. I drove the picker at 320/390 for healthspan → endurance, maximal strength → power, and postpartum. The stored goal, template, coaching memory and Today all agree. No overflow.
+- **Fixed (`fix/wedding-anchor-goal-toast-2026-12-19`), `e2e/wedding-anchor-goal-write.spec.ts` (4 of 5 fail on `ef3dfe8`):**
+  - apply-pathway (assessment modal, AI coach `set_goal`) no longer moves her onto wedding without a stored event date (400 `ANCHOR_REQUIRED`).
+  - A wedding row with no date is no longer locked out of every `POST /api/profile`. The date check runs only on writes that move her onto wedding or change the date, and still refuses clearing or breaking it.
+  - The picker no longer says "Your recommended plan now follows it" when a clinical pathway was switched on elsewhere.
+  - At 320 px, list text no longer shows under the sticky save button.
+- **Open (needs founder rule):** apply-pathway and `POST /api/profile` can move her onto rehab/postpartum without the intake gates change-pathway enforces (rehab intake; PAR-Q+ and delivery date). Onboarding relies on `POST /api/profile` setting clinical pathways, so the rule has to say which routes may skip the intake.
+- **Open (cosmetic, pre-existing):** at 320 px the GOAL card header wraps (pathway Change button left of the calorie badge, edit icon on its own line).
+
 ## 2026-12-19 Session A — P3 training-goal picker in Profile
 - **Fixed (`feat/profile-goal-picker-2026-12-19`), each with an E2E test in `e2e/profile-training-goal.spec.ts` (5/5 fail on `main` `895016b`):**
   - Profile shows her training goal ("Training goal: Healthspan — Strength, fitness and mobility that last decades."). Before, it never appeared.
@@ -42,7 +52,7 @@ _Last updated: 2026-12-19 (Session A)_
 - **Open:**
   - Secondary goal: no picker until the plan uses it (`planForGoals` is unused).
   - Recovery chat describes her goal from the pathway, not the training goal.
-  - A wedding-pathway athlete with no event date (possible via apply-pathway) gets 400 on every `POST /api/profile` (pre-existing).
+  - ~~A wedding-pathway athlete with no event date (possible via apply-pathway) gets 400 on every `POST /api/profile` (pre-existing).~~ Fixed by Session B 2026-12-19.
 
 ## 2026-12-18 Session B — independent evaluation of #64 and #65
 - **Both held up** on my gates on `main` `b667fed` (fresh PG 16, production build): tsc 0, 319/319, build 0, migrate 18/18 (151 tables), drift clean, E2E 122/122. Re-run against pre-fix builds: `goal-recommendation.spec.ts` 5/5 fail on `9d81d3b`; `profile-server-fields.spec.ts` 3/3 fail on `3f13cf7`.
