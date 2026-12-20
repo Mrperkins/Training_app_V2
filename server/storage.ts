@@ -7,6 +7,7 @@
 import { randomBytes } from "crypto";
 import { db } from "./db";
 import { nextProgramDay } from "@shared/program-day";
+import { deficitBlockedByPathway } from "@shared/prenatal-nutrition";
 import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like, ilike } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
@@ -2266,7 +2267,8 @@ export class DatabaseStorage implements IStorage {
       profile.pathway === "fatLoss" ||
       profile.goalType === "lose_fat" ||
       profile.goalSubType === "lose_fat";
-    if (!isFatLoss) return { recalibrated: false, reason: "not-fat-loss" };
+    // Prenatal pathway: never a deficit, so never a deficit recalibration (Session B 2026-12-20).
+    if (!isFatLoss || deficitBlockedByPathway(profile.pathway)) return { recalibrated: false, reason: "not-fat-loss" };
 
     if (!profile.recommendedCalories) return { recalibrated: false, reason: "no-baseline" };
     if (!profile.heightInches || !profile.age || !profile.sex) {

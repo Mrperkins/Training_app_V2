@@ -122,7 +122,7 @@ interface FatLossPlan {
   recommendedDeficitMaxKcal: number;
   recalibrationIntervalDays: number;
   weeklyTrainingMix: { resistanceSessions: number; cardioSessions: number; rationale: string };
-  deficitPaused?: { lowEaDays: number; reason: string };
+  deficitPaused?: { cause?: "low_ea" | "prenatal"; lowEaDays?: number; reason: string };
   tdeeSource?: "adaptive" | "formula";
   adaptive?: { tdee: number; trendWeightLb: number; weeklyTrendLb: number; avgIntakeKcal: number; windowDays: number } | null;
   adaptiveNote?: string | null;
