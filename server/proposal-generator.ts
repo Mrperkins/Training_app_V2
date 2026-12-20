@@ -19,6 +19,7 @@ import {
   FAT_LOSS_DEFICIT_MAX_KCAL,
 } from "./algorithms";
 import { computeDosing, SUPPLEMENT_CATALOG, type SupplementKey } from "../shared/supplement-dosing";
+import { goalLabelOf } from "../shared/training-goals";
 import { buildTriageResult } from "./biomarker-triage";
 import type { ProposalChange, PlanProposal } from "../shared/schema";
 
@@ -258,7 +259,7 @@ async function buildSupplementChanges(userId: string): Promise<ProposalChange[]>
         before: null,
         after: dosing.dailyDoseG,
         unit: "g",
-        rationale: `Goal is ${profile.goalType}. ${dosing.formula}. ${dosing.evidenceNote}`,
+        rationale: `Training goal: ${goalLabelOf(profile).toLowerCase()}. ${dosing.formula}. ${dosing.evidenceNote}`,
         sourceEngine: "ISSN dosing engine",
         severity: "advisory",
         apply: {

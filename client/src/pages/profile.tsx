@@ -31,7 +31,7 @@ import { SKINS } from "@/lib/skins";
 import { useSkin } from "@/lib/theme";
 import GoalSliders, { type GoalSlidersValue } from "@/components/onboarding/GoalSliders";
 import VoltOnboarding from "@/components/onboarding/volt-onboarding";
-import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, type GoalSubType } from "@/lib/goal-projection";
+import { computeProjection, GOAL_SUB_TYPE_META, AGGRESSIVENESS_LABELS, goalSubTypeOf, type GoalSubType } from "@/lib/goal-projection";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, ReferenceDot } from "recharts";
 import { asDate, todayKey } from "@/lib/dates";
 
@@ -209,7 +209,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
 
   // Enhanced goal state
   const [goalSliders, setGoalSliders] = useState<GoalSlidersValue>({
-    goalSubType: (existingProfile?.goalSubType as GoalSubType) ?? "lose_weight",
+    goalSubType: existingProfile?.goalSubType || existingProfile?.goalType ? goalSubTypeOf(existingProfile) : "lose_weight",
     goalTargetValue: existingProfile?.goalTargetValue ?? null,
     goalTargetDate: existingProfile?.goalTargetDate ? new Date(existingProfile.goalTargetDate) : null,
     goalAggressiveness: existingProfile?.goalAggressiveness ?? 3,
@@ -2095,9 +2095,7 @@ function TrainingGoalSheet({ open, onOpenChange, profile }: { open: boolean; onO
   const current = goalOfProfile(profile);
   const [picked, setPicked] = useState<TrainingGoalKey>(current);
   useEffect(() => { if (open) setPicked(current); }, [open, current]);
-  const goalTypeLabel = profile.goalType ? GOAL_SUB_TYPE_META[(profile.goalSubType ?? (
-    profile.goalType === "lose_fat" ? "lose_weight" : profile.goalType === "gain_muscle" ? "gain_muscle" : profile.goalType === "recomp" ? "recomp" : "maintain"
-  )) as GoalSubType]?.label : null;
+  const goalTypeLabel = profile.goalType ? GOAL_SUB_TYPE_META[goalSubTypeOf(profile)].label : null;
   const save = useMutation({
     // Only the goal: echoing the cached profile could put back a stale
     // pathway (moving her off a clinical pathway switched on another device,
@@ -2244,11 +2242,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
   const currentWeightLb = latestBody?.weight || profile.currentWeightLb || 175;
   const bodyFatPercent = latestBody?.bodyFatPercent || profile.bodyFatPercent;
 
-  const goalSubType = profile.goalSubType ?? (
-    profile.goalType === "lose_fat" ? "lose_weight" :
-    profile.goalType === "gain_muscle" ? "gain_muscle" :
-    profile.goalType === "recomp" ? "recomp" : "maintain"
-  ) as GoalSubType;
+  const goalSubType = goalSubTypeOf(profile);
 
   const [editGoal, setEditGoal] = useState<GoalSlidersValue>({
     goalSubType,
@@ -2409,63 +2403,66 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
         data-testid="card-goal"
         style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}
       >
+        {/* Header: the calorie goal and its edit pencil. The pathway has its
+            own row below (2026-12-20): at 320 px the pathway badge, its
+            Change button, the calorie badge and the pencil wrapped onto two
+            ragged lines, and that Change was a 22 px target. */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
           <VLabel>Goal</VLabel>
-          {/* Wraps on narrow phones: pathway + goal labels can be long ("Gain Lean Muscle"). */}
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 8, minWidth: 0 }}>
-            {profile.pathway && PATHWAYS[profile.pathway] && (
-              <span
-                data-testid="badge-pathway"
-                style={{
-                  background: tint(PATHWAYS[profile.pathway].color, 12), color: PATHWAYS[profile.pathway].color,
-                  padding: "3px 8px", fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
-                  fontFamily: "var(--font-sans)",
-                }}
-              >{/* Named as a pathway: since 2026-12-18 a goal change in the
-                  sheet below moves her goal but not her pathway, and an
-                  unlabelled "Hypertrophy" beside "Lose weight" read as her goal. */}
-                {PATHWAYS[profile.pathway].label} pathway</span>
-            )}
-            {/* Task #356 — Discoverable entry-point sitting next to the
-                pathway badge users already orient on. Opens the change-
-                pathway sheet (see ChangePathwaySheet above). */}
-            <button
-              type="button"
-              onClick={() => { setPendingDraft(null); setPathwaySheetOpen(true); }}
-              data-testid="button-change-pathway"
-              aria-label="Change pathway"
-              style={{
-                background: "transparent",
-                border: `1px solid ${C.seam}`,
-                color: C.t3,
-                padding: "3px 8px",
-                fontSize: 9,
-                fontWeight: 700,
-                letterSpacing: 1.2,
-                textTransform: "uppercase",
-                fontFamily: "var(--font-sans)",
-                cursor: "pointer",
-              }}
-            >
-              Change
-            </button>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4, minWidth: 0 }}>
             <span
               data-testid="badge-goal-type"
               style={{
                 background: tint(C.volt, 12), color: C.volt,
                 padding: "3px 8px", fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
-                fontFamily: "var(--font-sans)",
+                fontFamily: "var(--font-sans)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0,
               }}
             >{meta.label}</span>
             <button
               onClick={() => setEditOpen(true)}
               data-testid="button-edit-goal"
               aria-label="Edit goal"
-              style={{ background: "transparent", border: "none", cursor: "pointer", padding: 6, minWidth: 28, minHeight: 28 }}
+              style={{ flexShrink: 0, background: "transparent", border: "none", cursor: "pointer", padding: 6, minWidth: 44, minHeight: 44, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
             >
               <Ic n="pencil" sz={13} col={C.t4} />
             </button>
           </div>
+        </div>
+
+        {/* Pathway. Task #356 — the change-pathway entry point (see
+            ChangePathwaySheet above). Named as a pathway: since 2026-12-18 a
+            goal change moves her goal but not her pathway. */}
+        <div
+          data-testid="row-pathway"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "6px 12px", marginBottom: 8, background: C.ink, border: `1px solid ${C.seam}` }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--font-sans)" }}>Pathway</div>
+            {profile.pathway && PATHWAYS[profile.pathway] ? (
+              <span
+                data-testid="badge-pathway"
+                style={{
+                  display: "inline-block", marginTop: 4,
+                  background: tint(PATHWAYS[profile.pathway].color, 12), color: PATHWAYS[profile.pathway].color,
+                  padding: "3px 8px", fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
+                  fontFamily: "var(--font-sans)",
+                }}
+              >{PATHWAYS[profile.pathway].label} pathway</span>
+            ) : (
+              <div data-testid="text-pathway-none" style={{ color: C.t3, fontSize: 12, marginTop: 3, fontFamily: "var(--font-sans)" }}>None chosen</div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => { setPendingDraft(null); setPathwaySheetOpen(true); }}
+            data-testid="button-change-pathway"
+            aria-label="Change pathway"
+            style={{
+              flexShrink: 0, background: "transparent", border: `1px solid ${C.seam}`, color: C.t2,
+              padding: "6px 12px", minHeight: 44, fontSize: 9, fontWeight: 700, letterSpacing: 1.2,
+              textTransform: "uppercase", fontFamily: "var(--font-sans)", cursor: "pointer",
+            }}
+          >Change</button>
         </div>
 
         {/* Training goal (P3, 2026-12-19): the goal her plan, Quick Workout

@@ -476,9 +476,12 @@ export interface CoachAthleteContext {
   lastSession: string | null;
   toolIds: string[];
   passiveOnly: boolean;
-  /** Resolved program / pathway label used for the "Training goal" line.
-   * Defaults to "Hypertrophy" to match the spec when unknown. */
+  /** Her training goal as AI surfaces name it (`goalForAI` in
+   * shared/training-goals.ts). Was the pathway tag, defaulting to
+   * "Hypertrophy"; unknown now reads "not set". */
   trainingGoal?: string | null;
+  /** What recovery protects first for that goal (`recoveryPrioritiesForAI`). */
+  recoveryPriorities?: string | null;
   /** Resolved cycle phase, or null when the athlete hasn't opted in. */
   cyclePhase?: "menstrual" | "follicular" | "ovulatory" | "ovulation" | "luteal" | null;
 }
@@ -497,7 +500,8 @@ export function buildCoachSystemPrompt(ctx: CoachAthleteContext): string {
     `- Sleep: ${ctx.sleepHours ?? "unknown"}h`,
     `- Primary soreness: ${ctx.sorenessLocation ?? "not reported"} (${ctx.sorenessScore ?? "?"}/10)`,
     `- Last session: ${ctx.lastSession ?? "unknown"}`,
-    `- Training goal: ${ctx.trainingGoal ?? "Hypertrophy"}`,
+    `- Training goal: ${ctx.trainingGoal ?? "not set"}`,
+    ...(ctx.recoveryPriorities ? [`- What recovery protects first for this goal: ${ctx.recoveryPriorities}`] : []),
     `- Available recovery tools: ${toolNames || "bodyweight only"}`,
   ];
 

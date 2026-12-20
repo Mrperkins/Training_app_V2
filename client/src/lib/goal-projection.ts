@@ -184,3 +184,17 @@ export const GOAL_SUB_TYPE_META: Record<GoalSubType, { label: string; baseGoalTy
   recomp:           { label: "Body Recomp",    baseGoalType: "recomp",      unit: "",              icon: "trend",    amountLabel: "" },
   maintain:         { label: "Maintain",       baseGoalType: "maintain",    unit: "",              icon: "bar",      amountLabel: "" },
 };
+
+/**
+ * Her goal sub-type: the stored value when it is one of ours, else derived
+ * from the calorie goal. `goal_sub_type` is a free text column and any client
+ * can write it; an unknown value (e.g. "lean_bulk") crashed Profile on
+ * `GOAL_SUB_TYPE_META[x].label` (2026-12-20).
+ */
+export function goalSubTypeOf(p: { goalSubType?: string | null; goalType?: string | null } | null | undefined): GoalSubType {
+  const stored = p?.goalSubType;
+  if (stored && stored in GOAL_SUB_TYPE_META) return stored as GoalSubType;
+  const t = p?.goalType;
+  return t === "lose_fat" ? "lose_weight" : t === "gain_muscle" ? "gain_muscle" : t === "recomp" ? "recomp" : "maintain";
+}
+
