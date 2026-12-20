@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-19 (Session A)_
+_Last updated: 2026-12-20 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-20 Session A:** `main` `fd69378` (#68). `feat/ai-goal-context-2026-12-20` (P3): every AI coach names her training goal (Recovery Coach read the pathway, defaulting to "Hypertrophy"; coach report, Nutritionist, workout chat, briefing read the calorie bucket); Recovery hub no longer ships her whole stored context; an unknown `goal_sub_type` no longer crashes Profile; GOAL card header fits 320 px. See below and `docs/engineering-log/2026-12-20.md`.
 - **2026-12-19 Session A:** `main` `895016b` (#66). `feat/profile-goal-picker-2026-12-19`: P3 — Profile shows her training goal and has a picker for it. Goal prescription at serve time is written up as a scope proposal for the founder. See below and `docs/engineering-log/2026-12-19.md`.
 - **2026-12-18 Session B:** #64 and #65 held up on my gates on `main` `b667fed` (tsc 0, 319/319, build 0, migrate 18/18, drift clean, E2E 122/122); A's new specs fail on pre-fix builds as claimed (5/5, 3/3). `fix/profile-goal-card-pathway-2026-12-18`: after a goal change the Profile GOAL card read "Hypertrophy" (pathway, unlabelled) beside "Lose weight"; it now reads "Hypertrophy pathway" and its button is "Change pathway". See below and `docs/engineering-log/2026-12-18.md` → Evaluation.
 - **2026-12-18 Session A:** `main` `3f13cf7` (#63), baseline E2E 114/114. `fix/profile-server-fields-2026-12-18`: server-managed profile fields (billing, entitlements, quota counters, safety gates, engine anchors) are no longer writable through the athlete and coach profile endpoints; Profile → Edit goal → Save no longer 400s for trialing athletes. Merged as #64 (`main` `9d81d3b`). `feat/goal-recommendation-2026-12-18` (P3): the recommended template is ranked by her canonical goal (none for return to activity); a goal write follows the latest change; the template and coaching memory follow every goal, kit, schedule and pathway change. See `docs/engineering-log/2026-12-18.md`.
@@ -30,6 +31,17 @@ _Last updated: 2026-12-19 (Session A)_
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
 
+## 2026-12-20 Session A — P3: every AI coach names her training goal
+- **Fixed (`feat/ai-goal-context-2026-12-20`). E2E in `e2e/ai-goal-context.spec.ts`, 5/5 fail on `main` `fd69378`; unit tests in `test/ai-goal-context.test.ts`:**
+  - Recovery Coach "Training goal" is her canonical goal ("Maximal strength", "Body-fat reduction", "Return to activity (set by the postpartum pathway; …)"). Before it read "Hypertrophy", "Hypertrophy" and "Postpartum". It also gets what recovery protects first for that goal.
+  - Coach AI report, Nutritionist, workout chat, coach briefing and the creatine rationale name the training goal. The calorie bucket is labelled "Calorie goal".
+  - `/api/recovery/today` no longer sends her whole stored context (`_ctx`): 8,564 → 4,554 bytes for a new athlete.
+  - An unknown `goal_sub_type` no longer crashes Profile.
+  - GOAL card: the pathway has its own row with a 44 px Change, and the header fits one line at 320 px (B's cosmetic item).
+- **Prompt-level check** with a local stand-in model: Recovery chat and Nutritionist prompts carry the new lines. Workout chat, coach report and briefing use the OpenAI client: type-checked only, runtime UNVERIFIED.
+- **Founder:** creatine suggestion trigger is a dead branch for strength/hypertrophy athletes ("Awaiting founder" #8). Not changed.
+- **Open:** secondary-goal picker; goal prescription at serve time (#7); intake gates on apply-pathway / `POST /api/profile` for clinical pathways (B 2026-12-19).
+
 ## 2026-12-19 Session B — independent evaluation of #67
 - **#67 held up.** My gates on `main` `ef3dfe8`: tsc 0 · 320/320 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 129/129. I drove the picker at 320/390 for healthspan → endurance, maximal strength → power, and postpartum. The stored goal, template, coaching memory and Today all agree. No overflow.
 - **Fixed (`fix/wedding-anchor-goal-toast-2026-12-19`), `e2e/wedding-anchor-goal-write.spec.ts` (4 of 5 fail on `ef3dfe8`):**
@@ -51,7 +63,7 @@ _Last updated: 2026-12-19 (Session A)_
 - **Not built, awaiting founder ("Awaiting founder" #7):** goal prescription at serve time. Scope proposal in `DECISION_LOG.md`.
 - **Open:**
   - Secondary goal: no picker until the plan uses it (`planForGoals` is unused).
-  - Recovery chat describes her goal from the pathway, not the training goal.
+  - ~~Recovery chat describes her goal from the pathway, not the training goal.~~ Fixed by Session A 2026-12-20.
   - ~~A wedding-pathway athlete with no event date (possible via apply-pathway) gets 400 on every `POST /api/profile` (pre-existing).~~ Fixed by Session B 2026-12-19.
 
 ## 2026-12-18 Session B — independent evaluation of #64 and #65

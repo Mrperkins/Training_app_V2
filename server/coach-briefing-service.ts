@@ -8,6 +8,7 @@ import { userDayKey } from "./local-day";
 import { storage } from "./storage";
 import { openai } from "./replit_integrations/image/client";
 import type { CoachBriefing } from "@shared/schema";
+import { goalLabelOf } from "@shared/training-goals";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -29,7 +30,8 @@ async function buildRosterSummary(coachUserId: string) {
     const adherence = Math.min(100, Math.round((last30Logs.length / 12) * 100));
     return {
       name: profile?.name || "Unnamed",
-      goal: profile?.goalType || "general fitness",
+      // Her training goal, not the calorie bucket ("gain_muscle" for a powerlifter).
+      goal: goalLabelOf(profile),
       pathway: profile?.pathway || "—",
       daysSinceLastWorkout: daysSince,
       adherencePct: adherence,

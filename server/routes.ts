@@ -66,7 +66,7 @@ import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } f
 import { formatLoad } from "@shared/weight-entry";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
-import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalOfProfile, normalizeGoal, resolveGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalForAI, goalLabelOf, goalOfProfile, normalizeGoal, recoveryPrioritiesForAI, resolveGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -3726,7 +3726,10 @@ export async function registerRoutes(
         if (profile.recommendedProteinG) macroParts.push(`${profile.recommendedProteinG}g protein`);
         if (profile.recommendedCarbsG) macroParts.push(`${profile.recommendedCarbsG}g carbs`);
         if (profile.recommendedFatG) macroParts.push(`${profile.recommendedFatG}g fat`);
-        if (goalParts.length) athleteContext += `Goal: ${goalParts.join(", ")}.`;
+        // Her training goal first (the chat only had the calorie sub-goal and
+        // aggressiveness, so it coached without knowing what she trains for).
+        athleteContext += `Training goal: ${goalForAI(profile)}.`;
+        if (goalParts.length) athleteContext += ` Calorie goal: ${goalParts.join(", ")}.`;
         if (bodyParts.length) athleteContext += ` Body: ${bodyParts.join(", ")}.`;
         if (macroParts.length) athleteContext += ` Daily targets: ${macroParts.join(", ")}.`;
       }
@@ -10791,9 +10794,12 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const prefs = (profile?.dietaryPrefs ?? []) as string[];
       const restrictions = (profile?.dietaryRestrictions ?? []) as string[];
 
+      // The calorie bucket, named as one; her training goal is its own line
+      // (it was the only "Goal" the Nutritionist saw: a powerlifter read
+      // "gain_muscle").
       const goalLine = profile?.goalType
-        ? `${profile.goalType}${profile.goalSubType ? ` (${profile.goalSubType})` : ""}`
-        : "general";
+        ? `${profile.goalType.replace(/_/g, " ")}${profile.goalSubType ? ` (${profile.goalSubType.replace(/_/g, " ")})` : ""}`
+        : "not set";
       const wt = profile?.currentWeightLb ? `${profile.currentWeightLb} lbs` : "unknown";
 
       // Live pathway-adjusted targets — same primitive functions the
@@ -10832,7 +10838,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const systemPrompt = `${teamCtxDiet}\n\nNUTRITIONIST INSTRUCTIONS: You specialise in performance nutrition. You are not a registered dietitian or a medical provider; for medical nutrition therapy (diabetes management, eating disorders, kidney disease, allergies) refer the athlete to a licensed professional.
 
 USER PROFILE:
-- Goal: ${goalLine}
+- Training goal: ${goalForAI(profile)}
+- Calorie goal: ${goalLine}
 - Body weight: ${wt}
 - Calorie target (today, pathway-adjusted): ${cal} kcal/day
 - Protein target: ${pro}g/day
@@ -18404,7 +18411,8 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const prompt = `You are an expert strength coach. Analyze this athlete's training data for the last 4 weeks and return a structured JSON coaching report.
 
 ATHLETE: ${clientName}
-Goal: ${clientProfile?.goalType?.replace(/_/g, " ") || "general fitness"}
+Training goal: ${goalForAI(clientProfile)}
+Calorie goal: ${clientProfile?.goalType?.replace(/_/g, " ") || "not set"}
 Current weight: ${latestBodyComp?.weight ? `${latestBodyComp.weight} lbs` : "unknown"}
 Body fat: ${latestBodyComp?.bodyFatPercent ? `${latestBodyComp.bodyFatPercent}%` : "unknown"}
 Active program: ${activeProgram ? `Program ID ${activeProgram.programId}, Week ${activeProgram.currentWeek}` : "none"}
@@ -21469,9 +21477,11 @@ async function registerWearableAndBillingRoutes(
       // inside buildUserContext — no extra opt-in check needed here.
       const lutealSev = ctx.lutealSymptomSeverity;
       const passiveOnly = ctx.inForcedDeload || (typeof lutealSev === "number" && lutealSev >= 4);
-      const trainingGoal = ctx.profile?.pathway
-        ? ctx.profile.pathway.charAt(0).toUpperCase() + ctx.profile.pathway.slice(1)
-        : "Hypertrophy";
+      // Her training goal, as every other AI surface names it — not the
+      // pathway tag (a strength athlete read "Hypertrophy"; no pathway
+      // defaulted to "Hypertrophy").
+      const trainingGoal = goalForAI(ctx.profile);
+      const recoveryPriorities = recoveryPrioritiesForAI(ctx.profile);
 
       const today = todayStr();
       const checkInDate = ctx.latestCheckIn?.recordedAt
@@ -21494,9 +21504,8 @@ async function registerWearableAndBillingRoutes(
         // Recovery planners accept only the four concrete phases.
         cyclePhase: ctx.cyclePhase === "unknown" ? null : ctx.cyclePhase,
         trainingGoal,
+        recoveryPriorities,
         hasCheckInToday,
-        // Expose full context for AI prompt builders in this closure
-        _ctx: ctx,
       };
     }
 
@@ -21736,6 +21745,7 @@ async function registerWearableAndBillingRoutes(
           toolIds: ctx.toolIds,
           passiveOnly: ctx.passiveOnly,
           trainingGoal: ctx.trainingGoal,
+          recoveryPriorities: ctx.recoveryPriorities,
           cyclePhase: ctx.cyclePhase,
         });
         const system = `${teamCtxRecovery}\n\nRECOVERY COACH INSTRUCTIONS:\n${baseSystem}`;

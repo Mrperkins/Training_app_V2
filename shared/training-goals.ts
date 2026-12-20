@@ -437,3 +437,66 @@ export function planForGoals({ primary, secondary, daysAvailable }: GoalPlanInpu
     conditioningShare: Math.round(conditioningShare * 100) / 100, secondaryDose, nutritionEnergy, tradeoffs,
   };
 }
+
+// ── How AI surfaces name her goal (P3, 2026-12-20) ─────────────────────
+//
+// Every AI prompt and coach-facing summary names the same goal the plan is
+// built around (goalOfProfile), not the pathway tag or the calorie bucket.
+// Before this, the Recovery Coach read the pathway ("Training goal:
+// Hypertrophy" for a strength athlete, "FatLoss", and "Hypertrophy" for an
+// athlete with no pathway), and the coach report, Nutritionist, workout chat
+// and coach briefing read goalType ("gain muscle" for a powerlifter).
+
+const CLINICAL_PATHWAY_NAMES: Record<string, string> = {
+  rehab: "rehab",
+  postpartum: "postpartum",
+  intrapartum: "prenatal",
+};
+
+type GoalFields = { trainingGoal?: string | null; secondaryGoal?: string | null; goalType?: string | null; pathway?: string | null };
+
+/** Short label of her training goal for summaries ("Maximal strength"); "not set" with no profile. */
+export function goalLabelOf(p: GoalFields | null | undefined): string {
+  return p ? GOAL_PROFILES[goalOfProfile(p)].label : "not set";
+}
+
+/**
+ * One line naming her training goal for an AI prompt: the canonical goal,
+ * the secondary goal when one is stored, and — on a clinical pathway — that
+ * the pathway set it and its limits come first.
+ */
+export function goalForAI(p: GoalFields | null | undefined): string {
+  if (!p) return "not set";
+  const goal = goalOfProfile(p);
+  const label = GOAL_PROFILES[goal].label;
+  if (isClinicalPathway(p.pathway)) {
+    return `${label} (set by the ${CLINICAL_PATHWAY_NAMES[p.pathway!]} pathway; that pathway's limits come before any training goal)`;
+  }
+  const sec = p.secondaryGoal;
+  if (sec && sec !== goal && (TRAINING_GOAL_KEYS as readonly string[]).includes(sec) && sec !== "return_to_activity") {
+    return `${label}; secondary: ${GOAL_PROFILES[sec as TrainingGoalKey].label.toLowerCase()}`;
+  }
+  return label;
+}
+
+const RECOVERY_PRIORITY_LABELS: Record<string, string> = {
+  sleep: "sleep",
+  neural_fatigue: "neural fatigue",
+  joint_load: "joint load",
+  local_soreness: "local muscle soreness",
+  energy_intake: "eating enough to recover",
+  acwr: "sudden jumps in training load",
+  tissue_load: "tissue load",
+  hrv: "HRV trend",
+  energy_availability: "energy availability",
+  hunger: "hunger",
+  consistency: "consistency",
+  pain_response: "how pain responds to training",
+};
+
+/** What recovery should protect first for her goal, in plain words ("sleep, neural fatigue, joint load"). */
+export function recoveryPrioritiesForAI(p: GoalFields | null | undefined): string | null {
+  if (!p) return null;
+  const pr = GOAL_PROFILES[goalOfProfile(p)].recovery.priorities;
+  return pr.map(k => RECOVERY_PRIORITY_LABELS[k] ?? k.replace(/_/g, " ")).join(", ");
+}
