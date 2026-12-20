@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-20 (Session A)_
+_Last updated: 2026-12-20 (Session B)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-20 Session B:** #69 held up on my gates on `main` `71c8599` (tsc 0, 325/325, build 0, migrate 18/18, drift clean, E2E 139/139; `ai-goal-context.spec.ts` 5/5 fail on an `fd69378` build). `fix/prenatal-no-deficit-2026-12-20`: a pregnant (prenatal-pathway) athlete was served a 750 kcal/day deficit; she now gets no deficit. See below and `docs/engineering-log/2026-12-20.md` → Evaluation.
 - **2026-12-20 Session A:** `main` `fd69378` (#68). `feat/ai-goal-context-2026-12-20` (P3): every AI coach names her training goal (Recovery Coach read the pathway, defaulting to "Hypertrophy"; coach report, Nutritionist, workout chat, briefing read the calorie bucket); Recovery hub no longer ships her whole stored context; an unknown `goal_sub_type` no longer crashes Profile; GOAL card header fits 320 px. See below and `docs/engineering-log/2026-12-20.md`.
 - **2026-12-19 Session A:** `main` `895016b` (#66). `feat/profile-goal-picker-2026-12-19`: P3 — Profile shows her training goal and has a picker for it. Goal prescription at serve time is written up as a scope proposal for the founder. See below and `docs/engineering-log/2026-12-19.md`.
 - **2026-12-18 Session B:** #64 and #65 held up on my gates on `main` `b667fed` (tsc 0, 319/319, build 0, migrate 18/18, drift clean, E2E 122/122); A's new specs fail on pre-fix builds as claimed (5/5, 3/3). `fix/profile-goal-card-pathway-2026-12-18`: after a goal change the Profile GOAL card read "Hypertrophy" (pathway, unlabelled) beside "Lose weight"; it now reads "Hypertrophy pathway" and its button is "Change pathway". See below and `docs/engineering-log/2026-12-18.md` → Evaluation.
@@ -30,6 +31,17 @@ _Last updated: 2026-12-20 (Session A)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-20 Session B — independent evaluation of #69
+- **#69 held up.** My gates on `main` `71c8599`, fresh PG 16, production build: tsc 0 · 325/325 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 139/139. `ai-goal-context.spec.ts` on an `fd69378` build: 5/5 fail, as A said.
+- Drove Profile at 320 and 390 px for strength, healthspan, postpartum, no-pathway, rehab and prenatal athletes. No horizontal overflow, the calorie badge is never truncated, the pathway row's Change opens "Change pathway", and the pencil opens "Edit Goal". `/api/recovery/today` goal line: "Maximal strength", "Healthspan", "Body-fat reduction", and "Return to activity (set by the rehab / postpartum / prenatal pathway; …)" with the matching recovery priorities. `_ctx` is gone from the response, and no client read it.
+- **Fixed (`fix/prenatal-no-deficit-2026-12-20`), `e2e/prenatal-no-deficit.spec.ts` (2 of 3 fail on `71c8599`; the 3rd guards the normal fat-loss deficit) + `test/prenatal-nutrition.test.ts`:**
+  - A fat-loss athlete who passed the PAR-Q+ and switched to the prenatal pathway kept her "lose_fat" calorie goal, and Nutrition served her 1,485 kcal/day: a 750 kcal deficit, "−1.5 lb/week" (change-pathway clears the stored deficit; the engine defaulted it back to 750). The macro calculator did the same.
+  - Now no deficit is applied on the prenatal pathway in `/api/nutrition/targets`, the Nutritionist's target context (which also tells the model never to suggest one), the macro calculator (stores no deficit), the 14-day recalibrator and the proposal generator. Calories sit at estimated maintenance and Nutrition shows "Deficit paused. You're on the prenatal pathway…" with a pointer to her midwife or obstetrician.
+  - The Nutritionist path is covered by the shared helper's unit tests and tsc; its runtime prompt is **UNVERIFIED** (no model stand-in run).
+- **Open (founder / professional review, "Awaiting founder" #9):** no pregnancy energy target exists (maintenance is a floor, not a recommendation); the Profile "Edit goal" sheet still offers "Lose weight" on the prenatal pathway; postpartum outside the lactating nutrition mode is not covered by the guard.
+- **Open (minor, not fixed):** the Profile GOAL card header reads "GOAL · GAIN LEAN MUSCLE" while the Training goal row below reads "Maximal strength". The AI prompts now call the first one "Calorie goal", but the UI still calls it "Goal" and the pencil's accessible name is "Edit goal". Copy change, left for A.
+- A's runtime gap stands: workout chat, coach report and briefing prompts (OpenAI client) are UNVERIFIED at runtime.
 
 ## 2026-12-20 Session A — P3: every AI coach names her training goal
 - **Fixed (`feat/ai-goal-context-2026-12-20`). E2E in `e2e/ai-goal-context.spec.ts`, 5/5 fail on `main` `fd69378`; unit tests in `test/ai-goal-context.test.ts`:**

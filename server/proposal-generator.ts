@@ -20,6 +20,7 @@ import {
 } from "./algorithms";
 import { computeDosing, SUPPLEMENT_CATALOG, type SupplementKey } from "../shared/supplement-dosing";
 import { goalLabelOf } from "../shared/training-goals";
+import { deficitBlockedByPathway } from "../shared/prenatal-nutrition";
 import { buildTriageResult } from "./biomarker-triage";
 import type { ProposalChange, PlanProposal } from "../shared/schema";
 
@@ -98,7 +99,8 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
   let computedFat: number;
   let engineLabel: string;
 
-  if (isFatLoss) {
+  // Prenatal pathway: never propose a deficit (Session B 2026-12-20).
+  if (isFatLoss && !deficitBlockedByPathway(profile.pathway)) {
     const deficit = Math.min(
       FAT_LOSS_DEFICIT_MAX_KCAL,
       Math.max(FAT_LOSS_DEFICIT_MIN_KCAL, nz(profile.fatLossDeficitKcal) ?? 500),

@@ -66,6 +66,7 @@ import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } f
 import { formatLoad } from "@shared/weight-entry";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
+import { PRENATAL_NO_DEFICIT_NOTE, PRENATAL_NO_DEFICIT_REASON, deficitBlockedByPathway, withoutDeficit } from "@shared/prenatal-nutrition";
 import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalForAI, goalLabelOf, goalOfProfile, normalizeGoal, recoveryPrioritiesForAI, resolveGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
 import {
   ensemble1RM,
@@ -8494,7 +8495,11 @@ export async function registerRoutes(
     let carbsG: number;
     let fatG: number;
     let fatLossEngineResult: ReturnType<typeof computeFatLossTarget> | null = null;
-    if (goalType === "lose_fat") {
+    // Prenatal pathway: never a deficit (Session B 2026-12-20). A "lose_fat"
+    // calorie goal falls through to maintenance below.
+    const macrosPathway = parsed.data.pathway !== undefined ? parsed.data.pathway : macrosUserProfile?.pathway ?? null;
+    const deficitBlocked = deficitBlockedByPathway(macrosPathway);
+    if (goalType === "lose_fat" && !deficitBlocked) {
       // Route Fat Loss through the engine so calories/macros come from the
       // single source of truth used by /api/nutrition/targets and the
       // every-2-weeks recalibrator. Guarantees the 500–1000 deficit band
@@ -8581,7 +8586,7 @@ export async function registerRoutes(
     // and which body weight it was anchored against. Skipped silently for
     // non-Fat-Loss goals so the legacy gain_muscle / recomp / maintain
     // pipelines are not affected.
-    if (goalType === "lose_fat") {
+    if (goalType === "lose_fat" && !deficitBlocked) {
       try {
         const deficitMagnitude = fatLossEngineResult?.requestedDeficitKcal ?? fatLossDeficits[level];
         await db.update(userProfiles)
@@ -9648,6 +9653,12 @@ Use evidence-based exercise selection. Include compound movements first, then is
           deficitKcal: profile.fatLossDeficitKcal ?? 750,
           measuredRmrKcal: effectiveMeasuredRmr(profile as any),
         });
+        if (deficitBlockedByPathway(profile.pathway)) {
+          // Prenatal pathway: never a deficit, whatever her calorie goal says.
+          const m = withoutDeficit(fatLossResult);
+          notes.push(PRENATAL_NO_DEFICIT_NOTE);
+          return { mode: "standard", calories: m.calories, proteinG: m.proteinG, carbsG: m.carbsG, fatG: m.fatG, pathwayNotes: notes };
+        }
         notes.push(`Fat loss pathway · applied deficit ${fatLossResult.appliedDeficitKcal} kcal/day · projected ${fatLossResult.projectedWeeklyChangeLb.toFixed(1)} lb/week. Stay above the floor — do not recommend deeper deficits.`);
         return {
           mode: "standard",
@@ -9905,7 +9916,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         recommendedDeficitMaxKcal: number;
         recalibrationIntervalDays: number;
         weeklyTrainingMix: { resistanceSessions: number; cardioSessions: number; rationale: string };
-        deficitPaused?: { lowEaDays: number; reason: string };
+        deficitPaused?: { cause: "low_ea" | "prenatal"; lowEaDays?: number; reason: string };
         tdeeSource: "adaptive" | "formula";
         adaptive: import("@shared/adaptive-tdee").AdaptiveTdeeResult | null;
         adaptiveNote: string | null;
@@ -9982,6 +9993,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
           recalibrationIntervalDays: FAT_LOSS_RECALIBRATION_INTERVAL_DAYS,
           weeklyTrainingMix: { ...fatLossResult.weeklyTrainingMix },
         };
+        // Prenatal pathway: never a deficit (Session B 2026-12-20). Her
+        // calorie goal can still read "lose_fat" after she switches pathway,
+        // and the engine defaults the cleared deficit back to 750 kcal.
+        if (deficitBlockedByPathway(profile.pathway)) {
+          fatLoss = {
+            ...withoutDeficit(fatLoss),
+            withinRecommendedBand: false,
+            deficitPaused: { cause: "prenatal", reason: PRENATAL_NO_DEFICIT_REASON },
+          };
+        }
         // Safety layer: five or more consecutive days of clinically low EA
         // pauses the deficit entirely (calories back to estimated TDEE, the
         // difference added as carbohydrate) until intake recovers.
@@ -10001,6 +10022,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
               trigger: { lowEaDays: run, threshold: "EA < 30 kcal/kg FFM/day for 5+ consecutive days", latestEa: (snaps as any[])[0]?.ea ?? null },
             });
             fatLoss.deficitPaused = {
+              cause: "low_ea",
               lowEaDays: run,
               reason: `Energy availability has been below 30 kcal/kg fat-free mass for ${run} days in a row, so your deficit is paused and calories are set to maintenance. Weight loss resumes once intake recovers. If this keeps happening, talk to a physician or registered dietitian.`,
             };
