@@ -26,6 +26,7 @@
  */
 
 import { storage } from "./storage";
+import { formatLoad } from "@shared/weight-entry";
 import { computeReadinessForUser } from "./readiness-engine";
 import type {
   AiNotificationCategory,
@@ -216,11 +217,13 @@ async function generatePr(userId: string): Promise<InsightCandidate | null> {
     // Capture into local for TS narrowing — control-flow analysis loses
     // the non-null guarantee through the Map.forEach callback boundary.
     const b: { weight: number; reps: number } = best;
+    // Her unit: a kg athlete's 60 kg read "You hit 132.277 lb".
+    const unit: "kg" | "lb" = (await storage.getUserProfile(userId))?.unitWeight === "kg" ? "kg" : "lb";
     return {
       category: "pr",
       severity: "low",
       headline: `Strong session on ${ex.name}`,
-      body: `You hit ${b.weight} lb × ${b.reps} reps. PR opportunity next time you train this lift.`,
+      body: `You hit ${formatLoad(b.weight, unit)} ${unit} × ${b.reps} reps. PR opportunity next time you train this lift.`,
       sourceSignal: "Last completed workout top set",
       signalHash: `pr-opportunity:${bestExId}:${b.weight}x${b.reps}`,
       deepLink: "/records",

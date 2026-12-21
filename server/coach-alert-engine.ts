@@ -6,6 +6,7 @@
 
 import { dayKeyIn } from "./local-day";
 import { storage } from "./storage";
+import { LB_PER_KG } from "@shared/weight-entry";
 import { log } from "./index";
 import type { InsertCoachAlert } from "@shared/schema";
 import { muscleBalanceAnalyzer, weakPointIdentifier, inferPattern, type MusclePatternSets } from "./algorithms";
@@ -247,10 +248,14 @@ async function rulePersonalRecord(clientUserId: string): Promise<RuleResult | nu
     const priorMax = Math.max(...priorOnly.map(s => epley(s.weight!, s.reps!)));
     if (recentMax >= priorMax + 2.5) {
       const exercise = await storage.getExercise(exId);
+      // In her unit, as her coach sees her loads everywhere else: a kg
+      // athlete's 70 kg estimate read "154 lbs (prev 129)".
+      const unit: "kg" | "lb" = (await storage.getUserProfile(clientUserId))?.unitWeight === "kg" ? "kg" : "lb";
+      const e1rm = (lb: number) => `${(unit === "kg" ? lb / LB_PER_KG : lb).toFixed(0)} ${unit}`;
       return {
         type: "pr",
         severity: "info",
-        message: `New ${exercise?.name || "lift"} PR — estimated 1RM ${recentMax.toFixed(0)} lbs (prev ${priorMax.toFixed(0)})`,
+        message: `New ${exercise?.name || "lift"} PR — estimated 1RM ${e1rm(recentMax)} (prev ${e1rm(priorMax)})`,
         suggestedAction: "Send a congratulations note and consider planning the next progression",
         payload: { exerciseId: exId, exerciseName: exercise?.name, recentE1rm: recentMax, priorE1rm: priorMax, workoutLogId: lastLog.id },
         workoutLogId: lastLog.id,
