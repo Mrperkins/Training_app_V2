@@ -2403,30 +2403,37 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
         data-testid="card-goal"
         style={{ background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.volt}`, padding: 16 }}
       >
-        {/* Header: the calorie goal and its edit pencil. The pathway has its
-            own row below (2026-12-20): at 320 px the pathway badge, its
-            Change button, the calorie badge and the pencil wrapped onto two
-            ragged lines, and that Change was a 22 px target. */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
-          <VLabel>Goal</VLabel>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4, minWidth: 0 }}>
+        {/* Calorie goal (2026-12-21): the calorie bucket the AI prompts call
+            "Calorie goal". Headed "GOAL" it read "GOAL · GAIN LEAN MUSCLE"
+            above "Training goal: Maximal strength". It is a row like Pathway
+            and Training goal below: label, badge under it, 44 px pencil. On
+            one line at 320 px "Calorie goal" wrapped and the badge was cut
+            to "GAIN LEAN M…". */}
+        <div
+          data-testid="row-calorie-goal"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "6px 12px", marginBottom: 8, background: C.ink, border: `1px solid ${C.seam}` }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", fontFamily: "var(--font-sans)" }}>Calorie goal</div>
             <span
               data-testid="badge-goal-type"
               style={{
+                display: "inline-block", marginTop: 4,
                 background: tint(C.volt, 12), color: C.volt,
                 padding: "3px 8px", fontSize: 9, fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase",
-                fontFamily: "var(--font-sans)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0,
+                fontFamily: "var(--font-sans)",
               }}
             >{meta.label}</span>
-            <button
-              onClick={() => setEditOpen(true)}
-              data-testid="button-edit-goal"
-              aria-label="Edit goal"
-              style={{ flexShrink: 0, background: "transparent", border: "none", cursor: "pointer", padding: 6, minWidth: 44, minHeight: 44, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
-            >
-              <Ic n="pencil" sz={13} col={C.t4} />
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            data-testid="button-edit-goal"
+            aria-label="Edit calorie goal"
+            style={{ flexShrink: 0, background: "transparent", border: `1px solid ${C.seam}`, cursor: "pointer", padding: 6, minWidth: 44, minHeight: 44, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+          >
+            <Ic n="pencil" sz={13} col={C.t2} />
+          </button>
         </div>
 
         {/* Pathway. Task #356 — the change-pathway entry point (see
@@ -2673,7 +2680,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
       <Sheet open={editOpen} onOpenChange={setEditOpen}>
         <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }}>
           <SheetHeader>
-            <SheetTitle style={{ color: "var(--t1)", fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 0.5 }}>Edit Goal</SheetTitle>
+            <SheetTitle style={{ color: "var(--t1)", fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 0.5 }}>Edit calorie goal</SheetTitle>
           </SheetHeader>
           <div style={{ paddingTop: 16, paddingBottom: 8 }}>
             <GoalSliders

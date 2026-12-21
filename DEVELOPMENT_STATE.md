@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-20 (Session B)_
+_Last updated: 2026-12-21 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-21 Session A:** `main` `2739fcb` (#70). `feat/ai-runtime-goal-2026-12-21`: a local model stand-in verifies the AI prompts at runtime (workout chat, coach report, briefing, Nutritionist were UNVERIFIED). It found and this fixes: chat swap marker shown as text and no swap chip; a failed chat read "Done."; kg loads sent to the chat and coach report in pounds; coach report JSON stored unchecked (share page crashed); a failed briefing cached all day. Profile "Calorie goal" row. See below and `docs/engineering-log/2026-12-21.md`.
 - **2026-12-20 Session B:** #69 held up on my gates on `main` `71c8599` (tsc 0, 325/325, build 0, migrate 18/18, drift clean, E2E 139/139; `ai-goal-context.spec.ts` 5/5 fail on an `fd69378` build). `fix/prenatal-no-deficit-2026-12-20`: a pregnant (prenatal-pathway) athlete was served a 750 kcal/day deficit; she now gets no deficit. See below and `docs/engineering-log/2026-12-20.md` → Evaluation.
 - **2026-12-20 Session A:** `main` `fd69378` (#68). `feat/ai-goal-context-2026-12-20` (P3): every AI coach names her training goal (Recovery Coach read the pathway, defaulting to "Hypertrophy"; coach report, Nutritionist, workout chat, briefing read the calorie bucket); Recovery hub no longer ships her whole stored context; an unknown `goal_sub_type` no longer crashes Profile; GOAL card header fits 320 px. See below and `docs/engineering-log/2026-12-20.md`.
 - **2026-12-19 Session A:** `main` `895016b` (#66). `feat/profile-goal-picker-2026-12-19`: P3 — Profile shows her training goal and has a picker for it. Goal prescription at serve time is written up as a scope proposal for the founder. See below and `docs/engineering-log/2026-12-19.md`.
@@ -31,6 +32,18 @@ _Last updated: 2026-12-20 (Session B)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-21 Session A — AI runtime against a model stand-in
+- **Harness:** `e2e/model-standin.ts` starts a recording stand-in for the OpenAI and Anthropic APIs plus a second app server (same throwaway DB, keys stripped) pointed at it. `e2e/ai-runtime.spec.ts` uses it. No real model is called; live provider behaviour stays UNVERIFIED.
+- **Fixed (each test fails on a `main` `2739fcb` build):**
+  - Workout chat: the swap marker leaked as text and the chip never appeared (14-character holdback; `shared/swap-marker.ts`).
+  - Workout chat: a failed call read "Done." and the provider's error text reached the browser.
+  - kg loads were sent to the workout chat ("132.277lb × 5", "Body: 180lb") and the coach AI report ("max 132.277 lbs") in pounds.
+  - The coach AI report was stored unchecked; a string list crashed the share page (`shared/coach-ai-report.ts`), and an empty reply was stored.
+  - A failed coach briefing was stored for the day as "Fresh", and Refresh during an outage replaced a good briefing.
+- **Verified at runtime:** training goal in the chat, report and briefing prompts; the Nutritionist's prenatal maintenance + no-deficit note.
+- **Profile:** the "Calorie goal" row (B's copy item), whole badge at 320 px, pencil "Edit calorie goal".
+- **Open:** the debrief prompt's "lbs total volume"; founder items #7–#9 unchanged.
 
 ## 2026-12-20 Session B — independent evaluation of #69
 - **#69 held up.** My gates on `main` `71c8599`, fresh PG 16, production build: tsc 0 · 325/325 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 139/139. `ai-goal-context.spec.ts` on an `fd69378` build: 5/5 fail, as A said.
