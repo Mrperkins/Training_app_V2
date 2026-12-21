@@ -63,7 +63,7 @@ import { EQUIPMENT_INFO, EQUIPMENT_TOKENS, isEquipmentToken } from "@shared/equi
 import { recommendInputOf, recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
-import { formatLoad } from "@shared/weight-entry";
+import { formatLoad, LB_PER_KG } from "@shared/weight-entry";
 import { normalizeAiReport, parseAiReport, aiReportHasContent } from "@shared/coach-ai-report";
 import { swapMarkerFilter } from "@shared/swap-marker";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
@@ -3940,7 +3940,12 @@ export async function registerRoutes(
         const sys = `${teamCtx}\n\nPOST-WORKOUT TEAM DEBRIEF: The athlete just finished and rated a session. Write the team's debrief as three short labeled lines — "Head Coach:" what this means for the next session; "Recovery Coach:" the recovery adjustment for the next 24 hours; "Nutritionist:" what to eat or drink now. Be specific to the data given and to today's team plan. No generic motivational filler.`;
         const feedbackText = ratingFeedbackText || ratingNote || "none";
         const scoreLabel = ratingScore !== undefined ? ` (score: ${ratingScore}/10)` : "";
-        const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${Math.round(sessionStats.volumeTotal)} lbs total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.`;
+        // The summary sends the session volume in stored pounds. A kg
+        // athlete's 900 kg session reached the model as "1984 lbs total
+        // volume", and the debrief is posted into her team thread.
+        const debriefUnit: "kg" | "lb" = (await storage.getUserProfile(userId).catch(() => undefined))?.unitWeight === "kg" ? "kg" : "lb";
+        const volumeInUnit = Math.round(debriefUnit === "kg" ? sessionStats.volumeTotal / LB_PER_KG : sessionStats.volumeTotal);
+        const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${volumeInUnit} ${debriefUnit} total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.\nThe athlete loads in ${debriefUnit === "kg" ? "kilograms" : "pounds"}: give any load in ${debriefUnit}.`;
         const c = await openai.chat.completions.create({
           model: "gpt-5.1",
           messages: [{ role: "system", content: sys }, { role: "user", content: usr }],
@@ -10822,7 +10827,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const goalLine = profile?.goalType
         ? `${profile.goalType.replace(/_/g, " ")}${profile.goalSubType ? ` (${profile.goalSubType.replace(/_/g, " ")})` : ""}`
         : "not set";
-      const wt = profile?.currentWeightLb ? `${profile.currentWeightLb} lbs` : "unknown";
+      // Her unit: a kg athlete's 81.6 kg reached the Nutritionist as "180 lbs".
+      const wtUnit: "kg" | "lb" = profile?.unitWeight === "kg" ? "kg" : "lb";
+      const wt = profile?.currentWeightLb ? `${formatLoad(profile.currentWeightLb, wtUnit)} ${wtUnit}` : "unknown";
 
       // Live pathway-adjusted targets — same primitive functions the
       // /api/nutrition/targets endpoint uses, so plans/lists track today's
