@@ -49,7 +49,7 @@ for (const c of CASES) {
   });
 }
 
-test("GOAL card header fits one line at 320 px; the pathway has its own row with a 44 px Change", async ({ page }) => {
+test("GOAL card at 320 px: the calorie goal row shows its whole badge and a 44 px pencil; the pathway has its own row with a 44 px Change", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await register(page, { email: uniqueEmail("aigoalhdr"), firstName: "Ines", intent: "athlete" });
   // "Gain Lean Muscle" + "Hypertrophy pathway" was the longest header.
@@ -62,15 +62,27 @@ test("GOAL card header fits one line at 320 px; the pathway has its own row with
   await expect(card).toBeVisible({ timeout: 20_000 });
   await card.scrollIntoViewIfNeeded();
 
-  const badge = (await card.getByTestId("badge-goal-type").boundingBox())!;
-  const edit = (await card.getByTestId("button-edit-goal").boundingBox())!;
-  const label = (await card.getByText("Goal", { exact: true }).first().boundingBox())!;
-  // One line: badge, pencil and the GOAL label share a row.
-  const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
-  expect(Math.abs(mid(badge) - mid(label))).toBeLessThan(6);
-  expect(Math.abs(mid(edit) - mid(label))).toBeLessThan(6);
+  // "Calorie goal" since 2026-12-21: it is the calorie bucket, not her
+  // training goal (the header read "GOAL · GAIN LEAN MUSCLE" above
+  // "Training goal: Maximal strength"). It is a row like Pathway: label,
+  // badge under it, pencil on the right.
+  const cal = card.getByTestId("row-calorie-goal");
+  const label = (await cal.getByText("Calorie goal", { exact: true }).boundingBox())!;
+  const badge = (await cal.getByTestId("badge-goal-type").boundingBox())!;
+  const edit = (await cal.getByRole("button", { name: "Edit calorie goal" }).boundingBox())!;
+  const calRow = (await cal.boundingBox())!;
+  // The badge is whole ("GAIN LEAN MUSCLE", not "GAIN LEAN M…") and under its label.
+  const clipped = await cal.getByTestId("badge-goal-type").evaluate(el => el.scrollWidth > el.clientWidth);
+  expect(clipped, "calorie badge truncated at 320 px").toBe(false);
+  await expect(cal.getByTestId("badge-goal-type")).toHaveText(/^Gain lean muscle$/i);
+  expect(badge.y).toBeGreaterThan(label.y);
+  expect(Math.abs(badge.x - label.x)).toBeLessThan(2);
+  // The pencil sits in the same row, at full size, on screen.
+  expect(edit.y).toBeGreaterThanOrEqual(calRow.y);
+  expect(edit.y + edit.height).toBeLessThanOrEqual(calRow.y + calRow.height);
   expect(edit.x + edit.width).toBeLessThanOrEqual(320);
   expect(edit.height).toBeGreaterThanOrEqual(44);
+  expect(edit.width).toBeGreaterThanOrEqual(44);
 
   const row = card.getByTestId("row-pathway");
   await expect(row.getByTestId("badge-pathway")).toHaveText(/^Hypertrophy pathway$/i);
@@ -84,7 +96,7 @@ test("GOAL card header fits one line at 320 px; the pathway has its own row with
 
   // The pathway Change still opens the pathway sheet.
   await change.click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Change pathway" })).toBeVisible();
 });
 
 test("an unknown stored goal sub-type no longer crashes Profile; the calorie badge falls back to her calorie goal", async ({ page }) => {

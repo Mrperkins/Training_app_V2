@@ -31,6 +31,18 @@ interface CoachAlert {
   createdAt: string | null;
 }
 
+/** The `message` of an `apiRequest` error ("503: {\"message\":…}"), else its text. */
+function serverMessage(e: Error): string {
+  const m = /^\d{3}: (.*)$/s.exec(e.message);
+  if (!m) return e.message;
+  try {
+    const body = JSON.parse(m[1]) as { message?: unknown };
+    return typeof body.message === "string" ? body.message : m[1];
+  } catch {
+    return m[1];
+  }
+}
+
 interface CoachBriefing {
   id: number;
   body: string;
@@ -587,8 +599,10 @@ export default function CoachCommandCenter() {
       queryClient.invalidateQueries({ queryKey: ["/api/coach/briefing"] });
       toast({ title: "Briefing refreshed" });
     },
+    // The server says why (503: nothing was written, the old briefing stands);
+    // show its sentence, not "503: {json}".
     onError: (e: Error) =>
-      toast({ title: "Couldn't refresh briefing", description: e.message, variant: "destructive" }),
+      toast({ title: "Couldn't refresh briefing", description: serverMessage(e), variant: "destructive" }),
   });
 
   const scanProgression = useMutation<{ emitted?: number }, Error, void>({

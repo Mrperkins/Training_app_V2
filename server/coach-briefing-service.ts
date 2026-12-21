@@ -44,14 +44,22 @@ async function buildRosterSummary(coachUserId: string) {
   return summary;
 }
 
-async function generateBriefingText(roster: any[]): Promise<string> {
+/**
+ * The briefing text, and whether it is one (`ok`). A failed or empty model
+ * call is not a briefing: it used to be stored as the day's briefing, so a
+ * brief outage at 6 am left "Briefing temporarily unavailable" on the coach's
+ * dashboard until midnight, and a Refresh during an outage replaced a good
+ * briefing with it.
+ */
+async function generateBriefingText(roster: any[]): Promise<{ text: string; ok: boolean }> {
   if (roster.length === 0) {
-    return "No clients on roster yet. Once you add clients, Aithōs will write a daily briefing covering priority client, today's actions, and a strategic insight.";
+    return { ok: true, text: "No clients on roster yet. Once you add clients, Aithōs will write a daily briefing covering priority client, today's actions, and a strategic insight." };
   }
   const summary = roster.map(c =>
     `${c.name} — ${c.goal}, adherence ${c.adherencePct}%, last workout ${c.daysSinceLastWorkout ?? "never"}d ago, sleep ${c.latestSleep ?? "—"}h, stress ${c.latestStress ?? "—"}/10${c.painLocation ? `, PAIN: ${c.painLocation}` : ""}`
   ).join("\n");
   const dayName = new Date().toLocaleDateString("en-US", { weekday: "long" });
+  const fallback = `Briefing temporarily unavailable. Roster snapshot: ${roster.length} active client${roster.length === 1 ? "" : "s"}, ${roster.filter(c => c.painLocation).length} flagged with pain reports.`;
   try {
     const completion = await openai.chat.completions.create({
       model: "gpt-5.1",
@@ -60,31 +68,42 @@ async function generateBriefingText(roster: any[]): Promise<string> {
         { role: "user", content: `Today is ${dayName}. Generate the trainer's morning briefing based on this client roster:\n\n${summary}` },
       ],
     });
-    return completion.choices[0]?.message?.content?.trim() || "Briefing generation returned empty.";
-  } catch (e) {
-    return `Briefing temporarily unavailable. Roster snapshot: ${roster.length} active client${roster.length === 1 ? "" : "s"}, ${roster.filter(c => c.painLocation).length} flagged with pain reports.`;
+    const text = completion.choices[0]?.message?.content?.trim();
+    return text ? { ok: true, text } : { ok: false, text: fallback };
+  } catch {
+    return { ok: false, text: fallback };
   }
 }
-export async function getOrGenerateBriefing(coachUserId: string, force = false): Promise<CoachBriefing> {
+
+/** A briefing row, or (`unavailable`) a snapshot that was not stored because no briefing could be written. */
+export type BriefingResult = CoachBriefing & { unavailable?: boolean };
+
+export async function getOrGenerateBriefing(coachUserId: string, force = false): Promise<BriefingResult> {
   // The coach's own day, so the morning briefing rolls over at their midnight.
   const date = await userDayKey(coachUserId);
-  if (!force) {
-    const existing = await storage.getCoachBriefingForDate(coachUserId, date);
-    // A cached briefing is only good while the roster it describes still
-    // matches: a client who joins (or leaves) after this morning's briefing
-    // would otherwise be missing until tomorrow.
-    if (existing) {
-      const snapshotSize = Array.isArray(existing.rosterSnapshot) ? (existing.rosterSnapshot as unknown[]).length : -1;
-      const currentSize = (await storage.getCoachClients(coachUserId)).length;
-      if (snapshotSize === currentSize) return existing;
-    }
-  }
+  const existing = await storage.getCoachBriefingForDate(coachUserId, date);
+  // A stored briefing is only good while the roster it describes still
+  // matches: a client who joins (or leaves) after this morning's briefing
+  // would otherwise be missing until tomorrow.
+  const existingMatches = existing
+    ? (Array.isArray(existing.rosterSnapshot) ? (existing.rosterSnapshot as unknown[]).length : -1)
+      === (await storage.getCoachClients(coachUserId)).length
+    : false;
+  if (!force && existing && existingMatches) return existing;
   const roster = await buildRosterSummary(coachUserId);
-  const body = await generateBriefingText(roster);
+  const { text, ok } = await generateBriefingText(roster);
+  if (!ok) {
+    // Keep today's briefing while it still describes her roster (Refresh
+    // during an outage); otherwise show the snapshot without storing it, so
+    // the next load tries again. An out-of-date one ("No clients on roster
+    // yet" after her first client joined) is not shown as current.
+    if (existing && existingMatches) return { ...existing, unavailable: true };
+    return { id: 0, coachUserId, briefingDate: date, body: text, rosterSnapshot: roster, generatedAt: null, unavailable: true };
+  }
   return storage.upsertCoachBriefing({
     coachUserId,
     briefingDate: date,
-    body,
+    body: text,
     rosterSnapshot: roster,
   });
 }

@@ -64,6 +64,8 @@ import { recommendInputOf, recommendProgram } from "@shared/catalog/recommend";
 import { adjustSession, roleForExercise, synthesisLoadCap, type SessionDirective } from "@shared/session-adjust";
 import { capLoadLb, heldLoadLb, increasedLoadLb, roundLoadLb, type PlateUnit } from "@shared/plate-step";
 import { formatLoad } from "@shared/weight-entry";
+import { normalizeAiReport, parseAiReport, aiReportHasContent } from "@shared/coach-ai-report";
+import { swapMarkerFilter } from "@shared/swap-marker";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
 import { PRENATAL_NO_DEFICIT_NOTE, PRENATAL_NO_DEFICIT_REASON, deficitBlockedByPathway, withoutDeficit } from "@shared/prenatal-nutrition";
@@ -3681,6 +3683,10 @@ export async function registerRoutes(
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const { question, exercise, sessionContext, availableExercises, history } = parsed.data;
 
+    // Loads are stored in pounds; the coach talks to her in her unit. A kg
+    // athlete's 60 kg sets reached the model as "132.277lb × 5", and its
+    // load advice came back in pounds.
+    const chatUnit: "kg" | "lb" = (await storage.getUserProfile(userId).catch(() => undefined))?.unitWeight === "kg" ? "kg" : "lb";
     let lastPerformance = exercise.last;
     if (!lastPerformance && exercise.currentExerciseId) {
       try {
@@ -3691,7 +3697,7 @@ export async function registerRoutes(
         if (recent.length > 0) {
           const top = recent.slice(0, 5);
           lastPerformance = top
-            .map(s => `${s.weight ?? "?"}lb × ${s.reps ?? "?"}${s.rpe ? ` @RPE${s.rpe}` : ""}`)
+            .map(s => `${s.weight != null && s.weight > 0 ? `${formatLoad(s.weight, chatUnit)} ${chatUnit}` : s.weight === 0 ? "bodyweight" : "?"} × ${s.reps ?? "?"}${s.rpe ? ` @RPE${s.rpe}` : ""}`)
             .join(", ");
         }
       } catch (err) {
@@ -3720,7 +3726,7 @@ export async function registerRoutes(
           goalParts.push(agLabels[(profile.goalAggressiveness - 1)] ?? "moderate");
         }
         const bodyParts: string[] = [];
-        if (profile.currentWeightLb) bodyParts.push(`${profile.currentWeightLb}lb`);
+        if (profile.currentWeightLb) bodyParts.push(`${formatLoad(profile.currentWeightLb, chatUnit)} ${chatUnit}`);
         if (profile.bodyFatPercent) bodyParts.push(`${profile.bodyFatPercent}% BF`);
         const macroParts: string[] = [];
         if (profile.recommendedCalories) macroParts.push(`${profile.recommendedCalories} kcal`);
@@ -3816,7 +3822,7 @@ export async function registerRoutes(
         teamCtxWorkout = await buildTeamSystemPrompt(userId, "head", { channel: "workout" });
       } catch { /* best-effort: the session still works without the brief */ }
       const system = `${teamCtxWorkout ? `${teamCtxWorkout}\n\n` : ""}IN-SESSION INSTRUCTIONS: You are standing next to the athlete during a live workout. Be direct, precise, and energizing. Keep responses under 3 sentences. Respect today's team plan (load ceiling, pain flags) when giving load or exercise advice.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${!teamCtxWorkout && toneModifier ? `\n\n${toneModifier}` : ""}`;
-      const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
+      const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.\nThe athlete loads in ${chatUnit === "kg" ? "kilograms" : "pounds"}: give any load in ${chatUnit}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
 
       const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
         { role: "system", content: system },
@@ -3832,32 +3838,23 @@ export async function registerRoutes(
         max_completion_tokens: 400,
       });
 
-      let buffer = "";
+      // The swap marker is held back only while it could still be one
+      // (`swapMarkerFilter`): the old 14-character holdback split any marker
+      // longer than that, so "[[SWAP:Front Squat]]" reached her as text and
+      // no swap chip appeared.
       let markerEmitted = false;
-      const MARKER_RE = /\[\[SWAP:([^\]]+)\]\]/i;
-
+      const filter = swapMarkerFilter();
       for await (const chunk of stream) {
         const delta = chunk.choices?.[0]?.delta?.content ?? "";
         if (!delta) continue;
-        buffer += delta;
-        // Emit text but withhold any in-progress marker fragment
-        const safeUpTo = buffer.length - 14; // "[[SWAP:" longest tail we may need
-        if (safeUpTo > 0) {
-          const flushable = buffer.slice(0, safeUpTo);
-          // Strip any complete marker before flushing
-          const cleaned = flushable.replace(MARKER_RE, "");
-          if (cleaned) sse("token", { text: cleaned });
-          buffer = buffer.slice(safeUpTo);
-        }
+        const shown = filter.push(delta);
+        if (shown) sse("token", { text: shown });
       }
 
-      // Final flush: pull marker out of remaining buffer
-      const m = buffer.match(MARKER_RE);
-      let displayTail = buffer;
-      if (m) {
-        const targetName = m[1].trim();
-        const match = availableExercises.find(e => e.name.toLowerCase() === targetName.toLowerCase());
-        displayTail = displayTail.replace(MARKER_RE, "").trim();
+      const { text: tail, marker } = filter.end();
+      const displayTail = marker ? tail.trimEnd() : tail;
+      if (marker) {
+        const match = availableExercises.find(e => e.name.toLowerCase() === marker.toLowerCase());
         if (match && exercise.currentProgramExerciseId && exercise.currentExerciseId) {
           sse("swap", {
             originalExerciseId: exercise.currentExerciseId,
@@ -3873,10 +3870,11 @@ export async function registerRoutes(
       sse("done", { swap: markerEmitted });
       res.end();
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Chat unavailable";
       console.error("workout chat error:", e);
       res.locals.aiNoCharge = true; // failed AI call → not metered
-      sse("error", { message });
+      // The provider's error text ("401 Incorrect API key…") is for the log,
+      // not the athlete.
+      sse("error", { message: "The coach couldn't answer just now." });
       res.end();
     }
   });
@@ -4359,6 +4357,8 @@ export async function registerRoutes(
       if (profile?.role !== "coach") return res.status(403).json({ message: "Not a coach" });
       const { getOrGenerateBriefing } = await import("./coach-briefing-service");
       const briefing = await getOrGenerateBriefing(coachId, true);
+      // Nothing was written: say so instead of showing the old one as refreshed.
+      if (briefing.unavailable) return res.status(503).json({ message: "The briefing couldn't be written just now. Your current briefing is unchanged; try again in a moment." });
       res.json(briefing);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -18429,18 +18429,24 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         : clientProfile?.name || "the client";
 
       const dataWindow = `${fourWeeksAgo.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+      // Loads and body weight are stored in pounds. The report is read by
+      // her coach, who sees her loads in her unit everywhere else (since
+      // 2026-12-17): a kg athlete's 60 kg squat reached the model as
+      // "max 132.277 lbs", and the report echoed it.
+      const reportUnit: "kg" | "lb" = clientProfile?.unitWeight === "kg" ? "kg" : "lb";
+      const inUnit = (lb: number) => `${formatLoad(lb, reportUnit)} ${reportUnit}`;
 
       const prompt = `You are an expert strength coach. Analyze this athlete's training data for the last 4 weeks and return a structured JSON coaching report.
 
 ATHLETE: ${clientName}
 Training goal: ${goalForAI(clientProfile)}
 Calorie goal: ${clientProfile?.goalType?.replace(/_/g, " ") || "not set"}
-Current weight: ${latestBodyComp?.weight ? `${latestBodyComp.weight} lbs` : "unknown"}
+Current weight: ${latestBodyComp?.weight ? inUnit(latestBodyComp.weight) : "unknown"}
 Body fat: ${latestBodyComp?.bodyFatPercent ? `${latestBodyComp.bodyFatPercent}%` : "unknown"}
 Active program: ${activeProgram ? `Program ID ${activeProgram.programId}, Week ${activeProgram.currentWeek}` : "none"}
 
 TRAINING (last 4 weeks, ${recentWorkouts.length} sessions):
-${Object.entries(muscleGroupVolume).map(([mg, v]) => `- ${mg}: ${v.sets} sets, max ${v.maxWeight} lbs`).join("\n") || "No set data available"}
+${Object.entries(muscleGroupVolume).map(([mg, v]) => `- ${mg}: ${v.sets} sets, max ${v.maxWeight > 0 ? inUnit(v.maxWeight) : "bodyweight"}`).join("\n") || "No set data available"}
 
 RECOVERY (${recentCheckIns.length} check-ins):
 - Avg sleep: ${avgSleep}h
@@ -18451,6 +18457,8 @@ RECOVERY (${recentCheckIns.length} check-ins):
 NUTRITION (${recentNutrition.length} log entries):
 - Avg calories: ${avgCalories ?? "N/A"}
 - Avg protein: ${avgProtein ? `${avgProtein}g` : "N/A"}
+
+Loads and body weight above are in ${reportUnit === "kg" ? "kilograms (kg)" : "pounds (lb)"}; use that unit in the report.
 
 Return ONLY valid JSON with this exact structure:
 {
@@ -18478,21 +18486,13 @@ Return ONLY valid JSON with this exact structure:
         response_format: { type: "json_object" },
       });
 
-      const raw = completion.choices[0]?.message?.content || "{}";
-      type AiReportJson = {
-        progressSummary: string;
-        volumeTrends: Array<{ muscleGroup: string; trend: string; detail: string }>;
-        recoveryStatus: string;
-        potentialPlateaus: string[];
-        injuryRiskFlags: string[];
-        recommendations: string[];
-        dataWindow: string;
-      };
-      let reportJson: AiReportJson;
-      try {
-        reportJson = JSON.parse(raw) as AiReportJson;
-      } catch {
-        reportJson = { progressSummary: raw, volumeTrends: [], recoveryStatus: "", potentialPlateaus: [], injuryRiskFlags: [], recommendations: [], dataWindow };
+      // Model output is validated before it is stored or shown (constitution
+      // rule 5): a reply with recommendations as one string, or a trend row
+      // with no muscle group, crashed the coach's client page.
+      const reportJson = parseAiReport(completion.choices[0]?.message?.content ?? "", dataWindow);
+      if (!aiReportHasContent(reportJson)) {
+        res.locals.aiNoCharge = true;
+        return res.status(502).json({ message: "The report came back empty. Try again in a moment." });
       }
 
       const report = await storage.createCoachAiReport({
@@ -18516,7 +18516,8 @@ Return ONLY valid JSON with this exact structure:
       const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
       const reports = await storage.getCoachAiReports(coachId, String(req.params.clientId));
-      res.json(reports);
+      // Reports stored before 2026-12-21 were not validated.
+      res.json(reports.map(r => ({ ...r, reportJson: normalizeAiReport(r.reportJson) })));
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -18686,7 +18687,7 @@ Return ONLY valid JSON with this exact structure:
         : clientProfile?.name || "Client";
       const coachName = coachProfileData?.businessName ||
         (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Coach");
-      res.json({ ...report, clientName, coachName });
+      res.json({ ...report, reportJson: normalizeAiReport(report.reportJson), clientName, coachName });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }

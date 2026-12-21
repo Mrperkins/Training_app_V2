@@ -4537,24 +4537,31 @@ function WorkoutChatBar({
       const decoder = new TextDecoder();
       let buffer = "";
       let pendingSwap: SwapEventPayload | undefined;
+      // The server reports a failed model call as an `error` event. It used to
+      // be thrown inside the parse guard below and swallowed, so the reply
+      // bubble read "Done." while the coach had said nothing.
+      let streamError: string | undefined;
 
       const handleEvent = (eventName: string, dataLine: string) => {
+        let payload: { text?: unknown; message?: unknown };
         try {
-          const payload = JSON.parse(dataLine);
-          if (eventName === "token" && typeof payload.text === "string") {
-            setMessages(prev => {
-              const next = [...prev];
-              const i = next.length - 1;
-              next[i] = { ...next[i], text: next[i].text + payload.text };
-              return next;
-            });
-          } else if (eventName === "swap") {
-            pendingSwap = payload as SwapEventPayload;
-          } else if (eventName === "error") {
-            throw new Error(payload.message || "Chat error");
-          }
+          payload = JSON.parse(dataLine);
         } catch (err) {
           console.error("SSE parse error:", err);
+          return;
+        }
+        if (eventName === "token" && typeof payload.text === "string") {
+          const piece = payload.text;
+          setMessages(prev => {
+            const next = [...prev];
+            const i = next.length - 1;
+            next[i] = { ...next[i], text: next[i].text + piece };
+            return next;
+          });
+        } else if (eventName === "swap") {
+          pendingSwap = payload as unknown as SwapEventPayload;
+        } else if (eventName === "error") {
+          streamError = typeof payload.message === "string" && payload.message ? payload.message : "Chat error";
         }
       };
 
@@ -4575,15 +4582,18 @@ function WorkoutChatBar({
           if (dataLine) handleEvent(eventName, dataLine);
         }
       }
+      if (streamError) throw new Error(streamError);
 
       setMessages(prev => {
         const next = [...prev];
         const i = next.length - 1;
+        const text = next[i].text.trim();
         next[i] = {
           ...next[i],
           streaming: false,
           swap: pendingSwap,
-          text: next[i].text.trim() || "Done.",
+          // An empty reply is not an answer: say nothing came back.
+          text: text || (pendingSwap ? `Try ${pendingSwap.replacementName}.` : "No answer came back. Ask again in a moment."),
         };
         return next;
       });

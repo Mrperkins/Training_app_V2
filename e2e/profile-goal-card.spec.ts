@@ -40,7 +40,7 @@ for (const width of [320, 390]) {
     await expect(card.getByTestId("badge-goal-type")).toHaveText(/lose weight/i);
     // Both controls say what they change.
     await expect(card.getByRole("button", { name: "Change pathway" })).toBeVisible();
-    await expect(card.getByRole("button", { name: "Edit goal" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Edit calorie goal" })).toBeVisible();
     const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     expect(sw).toBeLessThanOrEqual(cw);
     await card.scrollIntoViewIfNeeded();

@@ -43,3 +43,16 @@ E2E_EVIDENCE=/tmp/shots npm run test:e2e   # also saves review screenshots
 
 The server's session cookie is `secure`; the config sends
 `X-Forwarded-Proto: https` so a plain-http local server can issue it.
+
+## Model stand-in (`model-standin.ts`, `ai-runtime.spec.ts`)
+The E2E server above has no AI keys, so its AI surfaces only show their
+"unavailable" states. `ai-runtime.spec.ts` starts a **second** app server
+itself (`node dist/index.cjs` on a free port, same `DATABASE_URL`) whose
+OpenAI and Anthropic base URLs point at a local stand-in on 127.0.0.1. The
+stand-in records every request (so a spec can assert the prompt), replies with
+whatever the spec sets (streamed or not), and can be told to fail (503).
+Provider keys and other secrets are stripped from the child's environment; no
+real model is ever called. It needs the production build and an exported
+`DATABASE_URL`, like the specs above. It is a test double: it verifies the
+app's side of each AI call (prompt, parsing, failure handling), never a live
+provider.

@@ -11,7 +11,7 @@ test("Profile goal row fits at 320px and its edit control is named", async ({ pa
   await page.goto("/profile");
   const edit = page.getByTestId("button-edit-goal");
   await expect(edit).toBeVisible({ timeout: 20_000 });
-  await expect(edit).toHaveAccessibleName(/edit goal/i);
+  await expect(edit).toHaveAccessibleName(/edit calorie goal/i);
   // Nothing on the page scrolls sideways, and the edit control is fully on screen.
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
   expect(scrollWidth, "horizontal overflow at 320px").toBeLessThanOrEqual(clientWidth);
