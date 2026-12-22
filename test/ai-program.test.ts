@@ -209,3 +209,11 @@ test("Session B: a cardio session on foot sprints or jumps is removed for return
     { goal: "athletic_performance", tolerance: false, injuries: [] });
   assert.equal(fit.program!.cardioSessions.length, 1);
 });
+
+test("Codex #74: reading a name as its catalog wording never drops a rule its own wording meets", () => {
+  // "Handstand Push-Up" reads as an overhead press for Shoulders, and is still a push-up for Wrists;
+  // an aside in brackets still counts.
+  assert.deepEqual(keptNames(["Handstand Push-Up"], { goal: "hypertrophy", tolerance: false, injuries: ["Wrists"] }), []);
+  assert.deepEqual(keptNames(["Dumbbell Press (Behind-the-Neck)"], { goal: "hypertrophy", tolerance: false, injuries: ["Shoulders"] }, "Dumbbell"), []);
+  assert.deepEqual(keptNames(["Barbell RDL (snatch-grip)"], { goal: "hypertrophy", tolerance: false, injuries: ["Hamstrings"] }, "Barbell"), []);
+});

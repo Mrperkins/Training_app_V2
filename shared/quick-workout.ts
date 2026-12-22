@@ -486,7 +486,7 @@ function exerciseForLimits(name: string, equipmentHint?: string): CatalogExercis
   return {
     name: canonical,
     pattern: isImpactName(name) || isImpactName(canonical) ? "plyo" : hinge ? "hinge" : "conditioning",
-    equipment, needs: [], skill: HIGH_SKILL_NAME.test(canonical) ? 3 : 1, muscleGroup: "",
+    equipment, needs: [], skill: HIGH_SKILL_NAME.test(canonical) || HIGH_SKILL_NAME.test(name) ? 3 : 1, muscleGroup: "",
   } as unknown as CatalogExercise;
 }
 
@@ -507,9 +507,13 @@ export function exerciseLimitReason(
   const limited = toleranceLimits(input as QuickWorkoutInput);
   const ex = exerciseForLimits(name, equipmentHint);
   if (limited && (ex.pattern === "plyo" || IMPACT.test(name))) return { kind: "impact" };
+  // Her rules see the move as the catalog reads it and as it was written:
+  // reading "Handstand Push-Up" as an overhead press must not hide that it is
+  // a push-up (Wrists), nor may a dropped aside hide "(Behind-the-Neck)" (Codex, #74).
+  const asWritten = { ...ex, name } as CatalogExercise;
   for (const injury of input.injuries ?? []) {
     const rule = INJURY_RULES[injury];
-    if (rule && rule(ex)) return { kind: "injury", injury };
+    if (rule && (rule(ex) || rule(asWritten))) return { kind: "injury", injury };
   }
   // The same cap `eligible()` applies to a tolerance-based athlete's quick session.
   if (limited && ex.skill > 2) return { kind: "skill" };
