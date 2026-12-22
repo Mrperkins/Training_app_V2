@@ -434,25 +434,85 @@ export function quickPlanViolations(names: readonly string[], input: Pick<QuickW
   return names.filter(name => exerciseLimitReason(name, input) !== null);
 }
 
+// ─── Names outside the catalog (model-written) ─────────────────────────
+// A model writes "Lateral Hops", "Sumo Deadlift" or "Barbell RDL", not the
+// catalog's names. Judged by the name alone, all of these passed her limits:
+// a postpartum athlete kept pogo hops, depth drops and hill sprints, and a
+// Lower Back athlete kept sumo, conventional and stiff-leg deadlifts while the
+// catalog's "Deadlift" was removed (Session B, 2026-12-22). These read a
+// model-written name as the catalog move it is; the rules themselves are
+// unchanged.
+
+// Impact work by another name. A sprint is impact on foot, not on a machine.
+const IMPACT_NAME = /jump|bound|hops?\b|plyo|pogo|depth drop|clap|double[- ]?unders?|\bskip(s|ping)?\b/i;
+const FOOT_SPRINT = /\bsprints?\b/i;
+const MACHINE = /bike|rower|\brow(ing)?\b|erg\b|ski\b|cycl|swim|sled/i;
+// High-skill lifts outside the catalog (the catalog's own `skill` covers the rest).
+const HIGH_SKILL_NAME = /snatch|\bclean\b|\bjerk\b|muscle[- ]?ups?\b|pistol|handstand|nordic|get[- ]?up\b/i;
+// Barbell hinges by another name; an implement named in it wins over the default.
+const HINGE_NAME = /deadlift|good morning|rack pull|stiff[- ]leg/i;
+const OTHER_IMPLEMENT = /dumbbell|kettlebell|trap[- ]?bar|hex[- ]?bar|band|cable|machine|landmine|smith|single[- ]leg|one[- ]leg/i;
+
+/** The catalog's wording for a model-written name: abbreviations spelled out, asides dropped. */
+function canonicalExerciseName(name: string): string {
+  return name.toLowerCase()
+    .replace(/\(.*?\)/g, " ")
+    .replace(/\brdls?\b/g, "romanian deadlift")
+    .replace(/\bsldls?\b/g, "stiff-leg deadlift")
+    .replace(/\bohp\b|\bstrict press\b|\bz[- ]press\b|\bhandstand push[- ]?ups?\b/g, "overhead press")
+    .replace(/\bdb\b/g, "dumbbell").replace(/\bbb\b/g, "barbell").replace(/\bkb\b/g, "kettlebell")
+    .replace(/\bbent[- ]over\s+/g, "")
+    .replace(/\s+/g, " ").trim();
+}
+
+function isImpactName(name: string): boolean {
+  return IMPACT_NAME.test(name) || (FOOT_SPRINT.test(name) && !MACHINE.test(name));
+}
+
+/**
+ * The catalog exercise a name stands for, or a stand-in judged from the name
+ * (and the equipment the model gave, when it gave one).
+ */
+function exerciseForLimits(name: string, equipmentHint?: string): CatalogExercise {
+  const exact = name.trim().toLowerCase();
+  const canonical = canonicalExerciseName(name);
+  const hit = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === exact)
+    ?? EXERCISE_CATALOG.find(e => e.name.toLowerCase() === canonical);
+  if (hit) return hit;
+  const hinge = HINGE_NAME.test(canonical);
+  const named = /barbell/.test(canonical) ? "barbell" : OTHER_IMPLEMENT.test(canonical) ? "other" : null;
+  const hint = (equipmentHint ?? "").trim().toLowerCase();
+  const equipment = named === "barbell" || (!named && (hint === "barbell" || (hinge && !hint))) ? "barbell" : "";
+  return {
+    name: canonical,
+    pattern: isImpactName(name) || isImpactName(canonical) ? "plyo" : hinge ? "hinge" : "conditioning",
+    equipment, needs: [], skill: HIGH_SKILL_NAME.test(canonical) ? 3 : 1, muscleGroup: "",
+  } as unknown as CatalogExercise;
+}
+
 /**
  * Why her deterministic limits rule an exercise out, or null if they don't:
  * `{ kind: "impact" }` for jumps and impact work on a tolerance-based goal,
- * `{ kind: "injury", injury }` for a move her injury rule excludes. Used for
- * model-built quick sessions and AI-built programs (shared/ai-program.ts).
+ * `{ kind: "injury", injury }` for a move her injury rule excludes, and
+ * `{ kind: "skill" }` for a high-skill lift on a tolerance-based goal (the
+ * catalog generator's skill cap, `eligible()`). Used for model-built quick
+ * sessions and AI-built programs (shared/ai-program.ts). `equipmentHint` is
+ * the equipment the model gave for it, if any.
  */
 export function exerciseLimitReason(
   name: string,
   input: Pick<QuickWorkoutInput, "injuries" | "tolerance" | "trainingGoal">,
-): { kind: "impact" } | { kind: "injury"; injury: string } | null {
+  equipmentHint?: string,
+): { kind: "impact" } | { kind: "injury"; injury: string } | { kind: "skill" } | null {
   const limited = toleranceLimits(input as QuickWorkoutInput);
-  const ex: CatalogExercise = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === name.trim().toLowerCase())
-    // A name outside the catalog is judged by its name alone.
-    ?? ({ name, pattern: /jump|bound|hop\b|plyo/i.test(name) ? "plyo" : "conditioning", equipment: "", needs: [], skill: 1, muscleGroup: "" } as unknown as CatalogExercise);
+  const ex = exerciseForLimits(name, equipmentHint);
   if (limited && (ex.pattern === "plyo" || IMPACT.test(name))) return { kind: "impact" };
   for (const injury of input.injuries ?? []) {
     const rule = INJURY_RULES[injury];
     if (rule && rule(ex)) return { kind: "injury", injury };
   }
+  // The same cap `eligible()` applies to a tolerance-based athlete's quick session.
+  if (limited && ex.skill > 2) return { kind: "skill" };
   return null;
 }
 

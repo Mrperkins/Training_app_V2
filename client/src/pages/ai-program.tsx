@@ -506,10 +506,10 @@ function ProgramPreview({ program, adjustments, onSave, saving }: {
               </Badge>
             )}
             <Badge variant="outline" className="text-[10px] border-primary/30 text-primary">
-              {program.totalWeeks} Weeks
+              {program.totalWeeks} Week{program.totalWeeks === 1 ? "" : "s"}
             </Badge>
-            <Badge variant="outline" className="text-[10px] border-cyan-500/30 text-cyan-300">
-              {program.workouts.length} Days/Week
+            <Badge variant="outline" className="text-[10px] border-cyan-500/30 text-cyan-300" data-testid="badge-program-days">
+              {program.workouts.length} Day{program.workouts.length === 1 ? "" : "s"}/Week
             </Badge>
             {program.cardioSessions.length > 0 && (
               <Badge variant="outline" className="text-[10px] border-green-500/30 text-green-300">

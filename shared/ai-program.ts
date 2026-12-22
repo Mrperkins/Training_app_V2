@@ -207,11 +207,13 @@ export function checkAiProgram(raw: unknown, limits: AiProgramLimits): AiProgram
       if (!name) { unnamed++; continue; }
       const equipment = normEquipment(x.equipment);
 
-      const limit = exerciseLimitReason(name, limitInput);
+      const limit = exerciseLimitReason(name, limitInput, str(x.equipment, 40));
       if (limit) {
         removed.set(name, limit.kind === "impact"
           ? `jumps and impact work aren't part of ${tolerance ? "return to activity" : goalName(goal)}`
-          : `it loads your ${limit.injury.toLowerCase()}, which you told us about`);
+          : limit.kind === "skill"
+            ? `high-skill lifts aren't part of ${tolerance ? "return to activity" : goalName(goal)}`
+            : `it loads your ${limit.injury.toLowerCase()}, which you told us about`);
         continue;
       }
       if (limits.equipment && !hasKit(equipment, limits.equipment)) {
@@ -273,13 +275,24 @@ export function checkAiProgram(raw: unknown, limits: AiProgramLimits): AiProgram
   for (const c of Array.isArray(r.cardioSessions) ? r.cardioSessions.slice(0, 7) : []) {
     if (!c || typeof c !== "object") continue;
     const s = c as Record<string, unknown>;
+    // The same impact and injury rules hold for a cardio session's modality
+    // ("Hill sprints", "Jump rope"; Session B, 2026-12-22). Its intensity
+    // (a VO2 session on return to activity) is a professional-review question.
+    const modality = str(s.modality, 60);
+    const limit = modality ? exerciseLimitReason(modality, limitInput) : null;
+    if (limit && limit.kind !== "skill") {
+      adjustments.push(`Removed the ${modality} cardio session: ${limit.kind === "impact"
+        ? `jumps and impact work aren't part of ${tolerance ? "return to activity" : goalName(goal)}`
+        : `it loads your ${limit.injury.toLowerCase()}, which you told us about`}.`);
+      continue;
+    }
     const t = str(s.type, 10).toUpperCase();
     const type = (t === "Z2" || t === "TEMPO" || t === "VO2") ? t : "Z2";
     const minutes = Math.round(num(s.durationMin) ?? 30);
     cardioSessions.push({
       dayLabel: str(s.dayLabel, 60) || `Cardio ${cardioSessions.length + 1}`,
       type,
-      modality: str(s.modality, 60) || "Any",
+      modality: modality || "Any",
       durationMin: Math.max(5, Math.min(180, minutes)),
       notes: str(s.notes, 200),
     });
