@@ -69,7 +69,8 @@ import { swapMarkerFilter } from "@shared/swap-marker";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
 import { PRENATAL_NO_DEFICIT_NOTE, PRENATAL_NO_DEFICIT_REASON, deficitBlockedByPathway, withoutDeficit } from "@shared/prenatal-nutrition";
-import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalForAI, goalLabelOf, goalOfProfile, normalizeGoal, recoveryPrioritiesForAI, resolveGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalForAI, goalLabelOf, goalOfProfile, isClinicalPathway, normalizeGoal, recoveryPrioritiesForAI, resolveGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
+import { aiProgramGoalBlock, checkAiProgram, type AiProgramLimits } from "@shared/ai-program";
 import {
   ensemble1RM,
   rpeToLoad,
@@ -338,6 +339,29 @@ async function refreshDailySynthesis(userId: string, why: string): Promise<void>
  * reads as (none for return to activity). Before 2026-12-18 these routes kept
  * the old template: a rehab athlete could still be offered a barbell split.
  */
+/**
+ * Her limits for an AI-built program (shared/ai-program.ts). A clinical
+ * pathway makes it a return-to-activity program whatever goal was picked;
+ * otherwise the picked goal (canonical, or the legacy five-way quiz goal),
+ * else her own goal. Tolerance and injuries always come from her profile.
+ */
+function aiProgramLimitsFor(
+  profile: UserProfile | undefined | null,
+  pick: { trainingGoal?: TrainingGoalKey; primaryGoal?: string; daysPerWeek?: number; equipment?: string[] },
+): AiProgramLimits {
+  const own = goalOfProfile(profile);
+  const goal: TrainingGoalKey = isClinicalPathway(profile?.pathway)
+    ? "return_to_activity"
+    : pick.trainingGoal ?? (pick.primaryGoal ? normalizeGoal(pick.primaryGoal) : own);
+  return {
+    goal,
+    tolerance: isToleranceBased(own) || isToleranceBased(goal),
+    injuries: (profile?.injuries ?? []).filter(i => i && i !== "None"),
+    daysPerWeek: pick.daysPerWeek,
+    equipment: pick.equipment,
+  };
+}
+
 async function pathwaySwitchGoalPatch(existing: UserProfile, nextPathway: string): Promise<Pick<InsertUserProfile, "trainingGoal" | "secondaryGoal" | "recommendedProgramId">> {
   const goal = resolveGoalWrite(existing, { pathway: nextPathway });
   const patch: Pick<InsertUserProfile, "trainingGoal" | "secondaryGoal" | "recommendedProgramId"> = {};
@@ -8855,7 +8879,11 @@ export async function registerRoutes(
 
   const aiProgramQuizSchema = z.object({
     experienceLevel: z.enum(["beginner", "intermediate", "advanced"]),
-    primaryGoal: z.enum(["strength", "hypertrophy", "recomp", "fat_loss", "general_fitness"]),
+    // Legacy five-way goal (cached clients); the builder now sends her canonical goal.
+    primaryGoal: z.enum(["strength", "hypertrophy", "recomp", "fat_loss", "general_fitness"]).optional(),
+    trainingGoal: z.enum(TRAINING_GOAL_KEYS).optional(),
+    // The unit she typed her lifts in (her preference); pounds for old clients.
+    liftUnit: z.enum(["kg", "lb"]).optional(),
     daysPerWeek: z.number().int().min(2).max(6),
     sessionLengthMin: z.number().int().min(20).max(120),
     equipment: z.array(z.string()).min(1),
@@ -8883,6 +8911,17 @@ export async function registerRoutes(
       const profileForAi = await storage.getUserProfile(userId);
       const pathwayKey = profileForAi?.pathway as PathwayKey | null | undefined;
       const pathwayDef = pathwayKey ? PATHWAYS[pathwayKey] : null;
+      // The goal this program is built for (shared/ai-program.ts). A clinical
+      // pathway outranks any choice; otherwise the goal she picked in the
+      // builder, else her own goal. Her profile's limits hold either way.
+      const limits = aiProgramLimitsFor(profileForAi, quiz);
+      const secondaryGoal = profileForAi?.secondaryGoal && (TRAINING_GOAL_KEYS as readonly string[]).includes(profileForAi.secondaryGoal)
+        ? profileForAi.secondaryGoal as TrainingGoalKey : null;
+      const goalBlock = aiProgramGoalBlock({
+        goal: limits.goal, tolerance: limits.tolerance, secondary: secondaryGoal,
+        daysPerWeek: quiz.daysPerWeek, athleteGoalLine: goalForAI(profileForAi),
+      });
+      const liftUnit = quiz.liftUnit ?? "lb";
 
       // PAR-Q+ medical-clearance gate. If the athlete has a flagged disqualifier
       // and no coach has acknowledged it, block plan generation.
@@ -8960,17 +8999,20 @@ HEALTHSPAN PROGRAMMING BIAS (mandatory for longevity pathway):
 
 CLIENT PROFILE:
 - Experience: ${quiz.experienceLevel}
-- Primary Goal: ${quiz.primaryGoal}
+- Primary Goal: ${GOAL_PROFILES[limits.goal].label}
 - Training Days/Week: ${quiz.daysPerWeek}
 - Session Length: ${quiz.sessionLengthMin} minutes
 - Equipment: ${quiz.equipment.join(", ")}
 - Include Cardio: ${quiz.includeCardio}
 ${quiz.cardioGoal ? `- Cardio Goal: ${quiz.cardioGoal}` : ""}
 ${quiz.cardioDaysPerWeek ? `- Cardio Days/Week: ${quiz.cardioDaysPerWeek}` : ""}
-${quiz.currentLifts ? `- Current Lifts (lbs): Bench ${quiz.currentLifts.benchPress || "unknown"}, Squat ${quiz.currentLifts.squat || "unknown"}, Deadlift ${quiz.currentLifts.deadlift || "unknown"}, OHP ${quiz.currentLifts.ohp || "unknown"}` : ""}
+${quiz.currentLifts ? `- Current Lifts (${liftUnit}, estimated 1RM): Bench ${quiz.currentLifts.benchPress || "unknown"}, Squat ${quiz.currentLifts.squat || "unknown"}, Deadlift ${quiz.currentLifts.deadlift || "unknown"}, OHP ${quiz.currentLifts.ohp || "unknown"}` : ""}
+- The athlete loads in ${liftUnit === "kg" ? "kilograms: give any load in kg" : "pounds: give any load in lb"}.
 ${quiz.currentVo2max ? `- Current VO2max: ${quiz.currentVo2max}` : ""}
 ${quiz.weakPoints?.length ? `- Weak Points: ${quiz.weakPoints.join(", ")}` : ""}
-${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${pathwayBlock}${healthspanBiasBlock}${assessmentBlock}${teamBlockProgram}
+${quiz.injuries ? `- Injuries/Limitations: ${quiz.injuries}` : ""}${limits.injuries.length ? `\n- Injuries from her profile (moves that load these are removed): ${limits.injuries.join(", ")}` : ""}
+
+${goalBlock}${pathwayBlock}${healthspanBiasBlock}${assessmentBlock}${teamBlockProgram}
 
 Generate a ${quiz.daysPerWeek}-day program for 8 weeks. For each training day, specify exercises with sets, reps, and RPE.
 
@@ -8979,7 +9021,7 @@ RESPOND IN THIS EXACT JSON FORMAT:
   "programName": "string - creative program name",
   "description": "string - 2-3 sentence program description",
   "totalWeeks": 8,
-  "type": "${quiz.primaryGoal}",
+  "type": "${limits.goal}",
   "workouts": [
     {
       "dayNumber": 1,
@@ -9022,15 +9064,22 @@ Use evidence-based exercise selection. Include compound movements first, then is
         response_format: { type: "json_object" },
       });
 
-      const resultText = completion.choices[0]?.message?.content || "{}";
-      let program;
+      const resultText = completion.choices[0]?.message?.content || "";
+      let parsedProgram: unknown;
       try {
-        program = JSON.parse(resultText);
+        parsedProgram = JSON.parse(resultText);
       } catch {
-        return res.status(500).json({ message: "AI returned invalid program data" });
+        return res.status(502).json({ message: "The AI coach's program couldn't be read. Try again." });
       }
-
-      res.json({ program, quiz });
+      // Model output is checked before use (constitution rule 5): her limits
+      // are applied and every change is listed for the preview.
+      const checked = checkAiProgram(parsedProgram, limits);
+      if (!checked.program) {
+        console.warn(`[ai-program] model program unusable (${checked.error}); ${checked.adjustments.join(" ")}`);
+        return res.status(502).json({ message: "The AI coach's program had no usable training days. Try again." });
+      }
+      if (checked.adjustments.length) console.log(`[ai-program] adjusted model program: ${checked.adjustments.join(" ")}`);
+      res.json({ program: checked.program, adjustments: checked.adjustments, goal: limits.goal, goalLabel: GOAL_PROFILES[limits.goal].label, quiz });
     } catch (e: any) {
       if (e instanceof z.ZodError) {
         return res.status(400).json({ message: "Invalid quiz data", errors: e.errors });
@@ -9042,16 +9091,16 @@ Use evidence-based exercise selection. Include compound movements first, then is
 
   app.post("/api/ai-program/save", isAuthenticated, async (req, res) => {
     try {
-      const { program } = req.body;
-      if (!program || !program.programName || !Array.isArray(program.workouts) || program.workouts.length === 0) {
+      const raw = req.body?.program;
+      if (!raw || !raw.programName || !Array.isArray(raw.workouts) || raw.workouts.length === 0) {
         return res.status(400).json({ message: "Invalid program data" });
       }
-      for (const w of program.workouts) {
-        if (!w.dayLabel || !Array.isArray(w.exercises)) {
+      for (const w of raw.workouts) {
+        if (!w?.dayLabel || !Array.isArray(w.exercises)) {
           return res.status(400).json({ message: "Each workout day must have a label and exercises" });
         }
         for (const ex of w.exercises) {
-          if (!ex.name) {
+          if (!ex?.name) {
             return res.status(400).json({ message: "Each exercise must have a name" });
           }
         }
@@ -9059,13 +9108,21 @@ Use evidence-based exercise selection. Include compound movements first, then is
 
       const userId = getUserId(req);
       const profile = await storage.getUserProfile(userId);
+      // The posted program is checked again with her limits as they are now:
+      // the client posts it back, and her pathway may have changed since.
+      const saveGoal = (TRAINING_GOAL_KEYS as readonly string[]).includes(raw.type) ? raw.type as TrainingGoalKey : undefined;
+      const checked = checkAiProgram(raw, aiProgramLimitsFor(profile, { trainingGoal: saveGoal }));
+      if (!checked.program) {
+        return res.status(400).json({ message: "This program has no training days left within your limits." });
+      }
+      const program = checked.program;
 
       const createdProgram = await storage.createProgram({
         name: program.programName,
         description: program.description || "",
         daysPerWeek: program.workouts.length,
-        totalWeeks: program.totalWeeks || 8,
-        type: program.type || "custom",
+        totalWeeks: program.totalWeeks,
+        type: program.type,
         pathway: profile?.pathway || null,
       });
 
@@ -9107,7 +9164,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         }
       }
 
-      res.json({ programId: createdProgram.id, program: createdProgram });
+      res.json({ programId: createdProgram.id, program: createdProgram, adjustments: checked.adjustments });
     } catch (e: any) {
       console.error("Save AI program error:", e);
       res.status(500).json({ message: "Failed to save program" });

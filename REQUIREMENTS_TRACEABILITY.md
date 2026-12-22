@@ -33,7 +33,7 @@ Last full update: 2026-12-01.
 | Onboarding → usable plan (equipment-aware) | **Verified locally** | athlete-journey spec; `test/program-recommendation.test.ts` |
 | Training goal shown and changeable in Profile (P3) | **Verified locally** (2026-12-19) | `e2e/profile-training-goal.spec.ts` (healthspan → hypertrophy at 320/390, strength ↔ hypertrophy, keyboard, clinical pathway read-only, goal-only write); `test/training-goals.test.ts`. Secondary goal not pickable yet (nothing plans from it). |
 | Curated programs (12 templates, 235+ exercises) | **Verified locally** (seed + `ensureCatalog` on fresh and existing DB) | `test/quick-workout.test.ts`; boot logs 2026-12-01 |
-| AI-generated programs `/ai-program` | Blocked by external dependency (Anthropic key) for live run | Code exists; needs key in staging. |
+| AI-generated programs `/ai-program` | Built for her goal and checked against her limits: **verified locally with a model stand-in** (2026-12-22); live run blocked by external dependency (provider key) | `e2e/ai-program.spec.ts`, `test/ai-program.test.ts`, `shared/ai-program.ts`. Live model behaviour UNVERIFIED; needs key in staging. |
 | Workout execution, set logging, persistence | **Verified locally** (sets persisted per log) | athlete-journey spec |
 | Quick Workout (instant) | **Verified locally** | `e2e/quick-workout.spec.ts` (generate → run → finish → labelled history + sets in notes); `test/quick-workout.test.ts` |
 | Workout resume after reload; double-tap protection | **Verified locally** | `e2e/workout-reliability.spec.ts` |

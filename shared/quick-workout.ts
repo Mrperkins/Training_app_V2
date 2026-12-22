@@ -431,15 +431,29 @@ export function generateQuickWorkout(input: QuickWorkoutInput): QuickPlan {
  * violation means the plan is not used.
  */
 export function quickPlanViolations(names: readonly string[], input: Pick<QuickWorkoutInput, "injuries" | "tolerance" | "trainingGoal">): string[] {
+  return names.filter(name => exerciseLimitReason(name, input) !== null);
+}
+
+/**
+ * Why her deterministic limits rule an exercise out, or null if they don't:
+ * `{ kind: "impact" }` for jumps and impact work on a tolerance-based goal,
+ * `{ kind: "injury", injury }` for a move her injury rule excludes. Used for
+ * model-built quick sessions and AI-built programs (shared/ai-program.ts).
+ */
+export function exerciseLimitReason(
+  name: string,
+  input: Pick<QuickWorkoutInput, "injuries" | "tolerance" | "trainingGoal">,
+): { kind: "impact" } | { kind: "injury"; injury: string } | null {
   const limited = toleranceLimits(input as QuickWorkoutInput);
-  const injuryRules = (input.injuries ?? []).map(i => INJURY_RULES[i]).filter(Boolean);
-  return names.filter(name => {
-    const ex: CatalogExercise = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === name.trim().toLowerCase())
-      // A name outside the catalog is judged by its name alone.
-      ?? ({ name, pattern: /jump|bound|hop\b|plyo/i.test(name) ? "plyo" : "conditioning", equipment: "", needs: [], skill: 1, muscleGroup: "" } as unknown as CatalogExercise);
-    if (limited && (ex.pattern === "plyo" || IMPACT.test(name))) return true;
-    return injuryRules.some(rule => rule(ex));
-  });
+  const ex: CatalogExercise = EXERCISE_CATALOG.find(e => e.name.toLowerCase() === name.trim().toLowerCase())
+    // A name outside the catalog is judged by its name alone.
+    ?? ({ name, pattern: /jump|bound|hop\b|plyo/i.test(name) ? "plyo" : "conditioning", equipment: "", needs: [], skill: 1, muscleGroup: "" } as unknown as CatalogExercise);
+  if (limited && (ex.pattern === "plyo" || IMPACT.test(name))) return { kind: "impact" };
+  for (const injury of input.injuries ?? []) {
+    const rule = INJURY_RULES[injury];
+    if (rule && rule(ex)) return { kind: "injury", injury };
+  }
+  return null;
 }
 
 export function quickAlternatives(name: string, input: QuickWorkoutInput, limit = 6): string[] {

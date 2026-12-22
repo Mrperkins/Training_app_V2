@@ -6,8 +6,8 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
-import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +16,8 @@ import { Label } from "@/components/ui/label";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
+import { useUnits } from "@/hooks/use-units";
+import { GOAL_PROFILES, PICKABLE_TRAINING_GOALS, goalOfProfile, isClinicalPathway, type TrainingGoalKey } from "@shared/training-goals";
 import {
   Brain, Dumbbell, Zap, Target, Heart, ChevronRight,
   ChevronLeft, Sparkles, Check, Loader2, Crown, Shield,
@@ -24,7 +26,8 @@ import {
 
 interface QuizData {
   experienceLevel: "beginner" | "intermediate" | "advanced";
-  primaryGoal: "strength" | "hypertrophy" | "recomp" | "fat_loss" | "general_fitness";
+  /** The canonical goal this program is built for (her own goal unless she picks another). */
+  trainingGoal: TrainingGoalKey;
   daysPerWeek: number;
   sessionLengthMin: number;
   equipment: string[];
@@ -48,8 +51,8 @@ interface GeneratedExercise {
   equipment: string;
   sets: number;
   reps: string;
-  rpe: number;
-  restTime: string;
+  rpe: number | null;
+  restTime: string | null;
   notes: string;
 }
 
@@ -71,7 +74,7 @@ interface GeneratedProgram {
   programName: string;
   description: string;
   totalWeeks: number;
-  type: string;
+  type: TrainingGoalKey;
   workouts: GeneratedWorkout[];
   cardioSessions: CardioSession[];
   progressionNotes: string;
@@ -88,13 +91,17 @@ const MUSCLE_WEAK_POINTS = [
   "Chest", "Back", "Shoulders", "Arms", "Core", "Quads", "Hamstrings", "Glutes", "Calves",
 ];
 
-const GOAL_INFO: Record<string, { label: string; icon: typeof Target; desc: string; color: string }> = {
-  strength: { label: "Strength", icon: Crown, desc: "Maximize 1RM on big lifts", color: "text-red-400" },
-  hypertrophy: { label: "Hypertrophy", icon: Shield, desc: "Build maximum muscle size", color: "text-primary" },
-  recomp: { label: "Recomposition", icon: Activity, desc: "Build muscle & lose fat", color: "text-cyan-400" },
-  fat_loss: { label: "Fat Loss", icon: Zap, desc: "Lean out while keeping muscle", color: "text-orange-400" },
-  general_fitness: { label: "General Fitness", icon: Heart, desc: "Well-rounded conditioning", color: "text-green-400" },
+// The nine goals she can pick (Profile's picker uses the same list); a
+// clinical pathway sets return to activity and shows no picker.
+const GOAL_ICONS: Record<TrainingGoalKey, typeof Target> = {
+  maximal_strength: Crown, hypertrophy: Shield, athletic_performance: Activity, power: Zap,
+  endurance: Timer, fat_loss: TrendingUp, recomp: Activity, general_fitness: Heart,
+  healthspan: Heart, return_to_activity: Shield,
 };
+
+const PATHWAY_NAMES: Record<string, string> = { rehab: "rehab", postpartum: "postpartum", intrapartum: "prenatal" };
+
+type GoalProfileFields = { trainingGoal?: string | null; goalType?: string | null; pathway?: string | null };
 
 function StepIndicator({ currentStep, totalSteps }: { currentStep: number; totalSteps: number }) {
   return (
@@ -149,33 +156,59 @@ function ExperienceStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDa
   );
 }
 
-function GoalsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) => void }) {
+function GoalsStep({ quiz, setQuiz, clinicalPathway, ownGoal }: {
+  quiz: QuizData; setQuiz: (q: QuizData) => void; clinicalPathway: string | null; ownGoal: TrainingGoalKey | null;
+}) {
+  if (clinicalPathway) {
+    const P = GOAL_PROFILES.return_to_activity;
+    return (
+      <div className="space-y-3" data-testid="section-goal-clinical">
+        <h3 className="text-lg font-bold text-foreground">Your goal</h3>
+        <div className="p-4 rounded-xl border border-primary/50 bg-primary/10">
+          <div className="font-bold text-foreground" data-testid="text-program-goal">{P.label}</div>
+          <div className="text-xs text-[var(--t3)] mt-1">
+            Set by your {PATHWAY_NAMES[clinicalPathway] ?? clinicalPathway} pathway. Its limits come first: no jumps or impact work, and moderate effort.
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
-      <h3 className="text-lg font-bold text-foreground">What's your primary goal?</h3>
-      <p className="text-sm text-[var(--t3)]">We'll optimize your program for this</p>
-      <div className="space-y-2 mt-4">
-        {Object.entries(GOAL_INFO).map(([key, { label, icon: Icon, desc, color }]) => (
-          <button
-            key={key}
-            className={`w-full text-left p-4 rounded-xl border transition-all ${
-              quiz.primaryGoal === key
-                ? "border-primary/50 bg-primary/10"
-                : "border-[var(--ink-5)] bg-[var(--ink-2)]/50 hover:border-[var(--ink-5)]"
-            }`}
-            onClick={() => setQuiz({ ...quiz, primaryGoal: key as QuizData["primaryGoal"] })}
-            data-testid={`button-goal-${key}`}
-          >
-            <div className="flex items-center gap-3">
-              <Icon className={`h-5 w-5 ${color}`} />
-              <div>
-                <div className="font-bold text-foreground">{label}</div>
-                <div className="text-xs text-[var(--t3)]">{desc}</div>
+      <h3 className="text-lg font-bold text-foreground">What's this program for?</h3>
+      <p className="text-sm text-[var(--t3)]">Reps, rest and effort follow the goal you pick</p>
+      <div className="space-y-2 mt-4" role="radiogroup" aria-label="Program goal">
+        {PICKABLE_TRAINING_GOALS.map((key) => {
+          const P = GOAL_PROFILES[key];
+          const Icon = GOAL_ICONS[key];
+          const picked = quiz.trainingGoal === key;
+          return (
+            <button
+              key={key}
+              role="radio"
+              aria-checked={picked}
+              className={`w-full min-h-[44px] text-left p-4 rounded-xl border transition-all ${
+                picked
+                  ? "border-primary/50 bg-primary/10"
+                  : "border-[var(--ink-5)] bg-[var(--ink-2)]/50 hover:border-[var(--ink-5)]"
+              }`}
+              onClick={() => setQuiz({ ...quiz, trainingGoal: key })}
+              data-testid={`button-goal-${key}`}
+            >
+              <div className="flex items-center gap-3">
+                <Icon className="h-5 w-5 shrink-0 text-primary" />
+                <div className="min-w-0">
+                  <div className="font-bold text-foreground">
+                    {P.label}
+                    {ownGoal === key && <span className="ml-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--t3)]">Your goal</span>}
+                  </div>
+                  <div className="text-xs text-[var(--t3)]">{P.promise}</div>
+                </div>
+                {picked && <Check className="h-5 w-5 text-primary ml-auto shrink-0" />}
               </div>
-              {quiz.primaryGoal === key && <Check className="h-5 w-5 text-primary ml-auto" />}
-            </div>
-          </button>
-        ))}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
@@ -264,7 +297,7 @@ function EquipmentStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizDat
   );
 }
 
-function LiftsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) => void }) {
+function LiftsStep({ quiz, setQuiz, unit }: { quiz: QuizData; setQuiz: (q: QuizData) => void; unit: "kg" | "lb" }) {
   const updateLift = (key: keyof QuizData["currentLifts"], val: string) => {
     setQuiz({
       ...quiz,
@@ -275,7 +308,7 @@ function LiftsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-bold text-foreground">Current strength levels</h3>
-      <p className="text-sm text-[var(--t3)]">Enter approximate 1RM in lbs (optional)</p>
+      <p className="text-sm text-[var(--t3)]">Enter approximate 1RM in {unit} (optional)</p>
       <div className="grid grid-cols-2 gap-3 mt-4">
         {[
           { key: "benchPress" as const, label: "Bench Press" },
@@ -287,7 +320,7 @@ function LiftsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData) =
             <Label className="text-[10px] text-[var(--t4)] uppercase tracking-wider">{label}</Label>
             <Input
               type="number"
-              placeholder="lbs"
+              placeholder={unit}
               value={quiz.currentLifts[key] || ""}
               onChange={(e) => updateLift(key, e.target.value)}
               className="bg-[var(--ink-2)] border-[var(--ink-5)] text-foreground mt-1"
@@ -445,8 +478,9 @@ function DetailsStep({ quiz, setQuiz }: { quiz: QuizData; setQuiz: (q: QuizData)
   );
 }
 
-function ProgramPreview({ program, onSave, saving }: {
+function ProgramPreview({ program, adjustments, onSave, saving }: {
   program: GeneratedProgram;
+  adjustments: string[];
   onSave: () => void;
   saving: boolean;
 }) {
@@ -465,7 +499,12 @@ function ProgramPreview({ program, onSave, saving }: {
           </div>
           <h2 className="text-xl font-black text-foreground mb-1" data-testid="text-program-name">{program.programName}</h2>
           <p className="text-xs text-[var(--t3)] leading-relaxed mb-3" data-testid="text-program-desc">{program.description}</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {GOAL_PROFILES[program.type] && (
+              <Badge variant="outline" className="text-[10px] border-[var(--volt)]/40 text-[var(--volt)]" data-testid="badge-program-goal">
+                {GOAL_PROFILES[program.type].label}
+              </Badge>
+            )}
             <Badge variant="outline" className="text-[10px] border-primary/30 text-primary">
               {program.totalWeeks} Weeks
             </Badge>
@@ -481,6 +520,22 @@ function ProgramPreview({ program, onSave, saving }: {
         </div>
       </div>
 
+      {adjustments.length > 0 && (
+        <Card className="border border-amber-500/30 bg-[var(--ink-2)]" data-testid="card-program-adjustments">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Shield className="h-4 w-4 text-amber-400" />
+              <span className="text-sm font-bold text-foreground">Changed to fit your limits</span>
+            </div>
+            <ul className="space-y-1.5">
+              {adjustments.map((a, i) => (
+                <li key={i} className="text-xs text-[var(--t2)] leading-relaxed" data-testid={`text-adjustment-${i}`}>{a}</li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
       {program.workouts.map((workout, idx) => (
         <Card key={idx} className="border-0 bg-[var(--ink-2)]">
           <CardContent className="p-0">
@@ -491,7 +546,7 @@ function ProgramPreview({ program, onSave, saving }: {
             >
               <div>
                 <div className="text-sm font-bold text-foreground">Day {workout.dayNumber}: {workout.dayLabel}</div>
-                <div className="text-[10px] text-[var(--t4)]">{workout.exercises.length} exercises</div>
+                <div className="text-[10px] text-[var(--t4)]">{workout.exercises.length} exercise{workout.exercises.length === 1 ? "" : "s"}</div>
               </div>
               {expandedDay === idx ? <ChevronLeft className="h-4 w-4 text-[var(--t4)] rotate-90" /> : <ChevronRight className="h-4 w-4 text-[var(--t4)] rotate-90" />}
             </button>
@@ -580,12 +635,18 @@ function ProgramPreview({ program, onSave, saving }: {
 export default function AIProgramBuilder() {
   const [step, setStep] = useState(0);
   const [generatedProgram, setGeneratedProgram] = useState<GeneratedProgram | null>(null);
+  const [adjustments, setAdjustments] = useState<string[]>([]);
   const { toast } = useToast();
   const [, navigate] = useLocation();
+  const { weightUnit } = useUnits();
+  const liftUnit: "kg" | "lb" = weightUnit === "kg" ? "kg" : "lb";
+  const { data: profile } = useQuery<GoalProfileFields | null>({ queryKey: ["/api/profile"] });
+  const clinicalPathway = profile && isClinicalPathway(profile.pathway) ? profile.pathway! : null;
+  const ownGoal: TrainingGoalKey | null = profile ? goalOfProfile(profile) : null;
 
   const [quiz, setQuiz] = useState<QuizData>({
     experienceLevel: "intermediate",
-    primaryGoal: "hypertrophy",
+    trainingGoal: "general_fitness",
     daysPerWeek: 4,
     sessionLengthMin: 60,
     equipment: ["Barbell", "Dumbbell", "Cable", "Machine", "Bench"],
@@ -597,9 +658,21 @@ export default function AIProgramBuilder() {
     injuries: "",
   });
 
+  // Start from her own goal once the profile arrives (until she picks one).
+  const [goalTouched, setGoalTouched] = useState(false);
+  useEffect(() => {
+    if (goalTouched || !ownGoal) return;
+    const start = clinicalPathway ? "return_to_activity" : PICKABLE_TRAINING_GOALS.includes(ownGoal) ? ownGoal : null;
+    if (start && quiz.trainingGoal !== start) setQuiz(q => ({ ...q, trainingGoal: start }));
+  }, [ownGoal, clinicalPathway, goalTouched, quiz.trainingGoal]);
+  const setQuizFromStep = (q: QuizData) => {
+    if (q.trainingGoal !== quiz.trainingGoal) setGoalTouched(true);
+    setQuiz(q);
+  };
+
   const generateMutation = useMutation({
     mutationFn: async () => {
-      const payload: any = { ...quiz };
+      const payload: any = { ...quiz, liftUnit };
       if (!quiz.includeCardio) {
         delete payload.cardioGoal;
         delete payload.cardioDaysPerWeek;
@@ -613,6 +686,7 @@ export default function AIProgramBuilder() {
       });
       const data = (await res.json().catch(() => ({}))) as {
         program?: GeneratedProgram;
+        adjustments?: string[];
         message?: string;
         code?: string;
         detail?: string;
@@ -626,10 +700,11 @@ export default function AIProgramBuilder() {
         err.detail = data.detail;
         throw err;
       }
-      return data as { program: GeneratedProgram };
+      return data as { program: GeneratedProgram; adjustments?: string[] };
     },
-    onSuccess: (data: { program: GeneratedProgram }) => {
+    onSuccess: (data: { program: GeneratedProgram; adjustments?: string[] }) => {
       setGeneratedProgram(data.program);
+      setAdjustments(Array.isArray(data.adjustments) ? data.adjustments : []);
     },
     onError: (e: Error & { code?: string; detail?: string }) => {
       if (e.code === "PARQ_GATE") {
@@ -640,7 +715,7 @@ export default function AIProgramBuilder() {
         });
         return;
       }
-      toast({ title: "Generation failed", description: "Could not generate program. Try again.", variant: "destructive" });
+      toast({ title: "Generation failed", description: e.message || "Could not generate program. Try again.", variant: "destructive" });
     },
   });
 
@@ -684,7 +759,7 @@ export default function AIProgramBuilder() {
           </div>
           <h3 className="text-lg font-bold text-foreground">Building Your Program</h3>
           <p className="text-sm text-[var(--t3)] text-center max-w-xs">
-            AI is designing a custom {quiz.daysPerWeek}-day {GOAL_INFO[quiz.primaryGoal]?.label.toLowerCase()} program tailored to your profile...
+            AI is designing a custom {quiz.daysPerWeek}-day {GOAL_PROFILES[clinicalPathway ? "return_to_activity" : quiz.trainingGoal].label.toLowerCase()} program tailored to your profile...
           </p>
           <div className="flex gap-1.5 mt-2">
             {[0, 1, 2].map(i => (
@@ -710,6 +785,7 @@ export default function AIProgramBuilder() {
         </Button>
         <ProgramPreview
           program={generatedProgram}
+          adjustments={adjustments}
           onSave={() => saveMutation.mutate()}
           saving={saveMutation.isPending}
         />
@@ -719,10 +795,10 @@ export default function AIProgramBuilder() {
 
   const stepComponents = [
     <ExperienceStep quiz={quiz} setQuiz={setQuiz} />,
-    <GoalsStep quiz={quiz} setQuiz={setQuiz} />,
+    <GoalsStep quiz={quiz} setQuiz={setQuizFromStep} clinicalPathway={clinicalPathway} ownGoal={ownGoal} />,
     <ScheduleStep quiz={quiz} setQuiz={setQuiz} />,
     <EquipmentStep quiz={quiz} setQuiz={setQuiz} />,
-    <LiftsStep quiz={quiz} setQuiz={setQuiz} />,
+    <LiftsStep quiz={quiz} setQuiz={setQuiz} unit={liftUnit} />,
     <CardioStep quiz={quiz} setQuiz={setQuiz} />,
     <DetailsStep quiz={quiz} setQuiz={setQuiz} />,
   ];

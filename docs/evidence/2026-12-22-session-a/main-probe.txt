@@ -1,0 +1,9 @@
+Probe on a main fe252d3 production build (local model stand-in, throwaway PG 16; e2e/ai-program.spec.ts helpers).
+Postpartum athlete (stored goal "power"), legacy quiz primaryGoal "hypertrophy", stand-in returns Box Jump / Goblet Squat 3 @ RPE 9 / Burpee / Dumbbell Row.
+
+PROBE generate 200 [["Box Jump 8-10 @7","Goblet Squat 3 @9","Burpee 8-10 @7"],["Dumbbell Row 8-10 @7"]]
+PROBE prompt - Primary Goal: hypertrophy | - Current Lifts (lbs): Bench unknown, Squat 100, Deadlift unknown, OHP unknown | goal block: false
+PROBE saved 200 ["Box Jump 8-10 @7","Goblet Squat 3 @9","Burpee 8-10 @7","Dumbbell Row 8-10 @7"]
+PROBE non-JSON 500
+
+Same probe on this branch: see e2e/ai-program.spec.ts test 1 (saved: Goblet Squat 8-15 @7, Dumbbell Row 8-10 @7).
