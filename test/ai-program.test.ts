@@ -1,0 +1,121 @@
+/**
+ * The AI Program Builder's program is checked against her goal and limits
+ * before it is shown or saved (P3, Session A 2026-12-22). On `main` the
+ * model's JSON was returned and stored as parsed.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { aiProgramGoalBlock, checkAiProgram, maxRpeFor } from "../shared/ai-program";
+
+const ex = (name: string, more: Record<string, unknown> = {}) => ({
+  name, muscleGroup: "Quads", equipment: "Barbell", sets: 3, reps: "5", rpe: 8, restTime: "120s", notes: "", ...more,
+});
+
+test("return to activity: impact work is removed, RPE capped at 7, low reps raised into 8-15", () => {
+  const { program, adjustments } = checkAiProgram({
+    programName: "Rebuild", workouts: [
+      { dayNumber: 1, dayLabel: "Lower", exercises: [ex("Box Jump", { equipment: "Bodyweight" }), ex("Goblet Squat", { equipment: "Dumbbell", reps: "3-5", rpe: 9 }), ex("Burpee", { equipment: "Bodyweight" })] },
+    ],
+  }, { goal: "return_to_activity", tolerance: true, injuries: [] });
+  assert.ok(program);
+  assert.deepEqual(program.workouts[0].exercises.map(e => e.name), ["Goblet Squat"]);
+  const gs = program.workouts[0].exercises[0];
+  assert.equal(gs.rpe, 7);
+  assert.equal(gs.reps, "8-15");
+  assert.equal(program.type, "return_to_activity");
+  assert.ok(adjustments.some(a => a.startsWith("Removed Box Jump: jumps and impact work aren't part of return to activity")));
+  assert.ok(adjustments.some(a => a.startsWith("Removed Burpee")));
+  assert.ok(adjustments.some(a => a.includes("RPE 7") && a.includes("3 reps in reserve")));
+  assert.ok(adjustments.some(a => a.startsWith("Reps raised to 8-15 on 1 exercise")));
+});
+
+test("her profile's tolerance holds even if the program goal is not tolerance-based", () => {
+  const { program } = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Jump Squat"), ex("Back Squat", { reps: "3" })] }] },
+    { goal: "power", tolerance: true, injuries: [] });
+  assert.deepEqual(program!.workouts[0].exercises.map(e => [e.name, e.reps, e.rpe]), [["Back Squat", "8-15", 7]]);
+});
+
+test("a strength program keeps heavy low-rep work and RPE up to 9; RPE 10 is capped", () => {
+  const { program, adjustments } = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Back Squat", { reps: "3", rpe: 10 }), ex("Box Jump", { equipment: "Bodyweight" })] }] },
+    { goal: "maximal_strength", tolerance: false, injuries: [] });
+  const [sq, bj] = program!.workouts[0].exercises;
+  assert.equal(sq.reps, "3");
+  assert.equal(sq.rpe, 9);
+  assert.equal(bj.name, "Box Jump");
+  assert.equal(maxRpeFor("maximal_strength"), 9);
+  assert.equal(maxRpeFor("hypertrophy"), 10);
+  assert.ok(adjustments.some(a => a.includes("RPE 9") && a.includes("maximal strength")));
+});
+
+test("injury rules remove the moves that load her injury, with the reason", () => {
+  const { program, adjustments } = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Walking Lunge", { equipment: "Dumbbell" }), ex("Leg Press", { equipment: "Machine" })] }] },
+    { goal: "hypertrophy", tolerance: false, injuries: ["Knees"] });
+  assert.deepEqual(program!.workouts[0].exercises.map(e => e.name), ["Leg Press"]);
+  assert.ok(adjustments.includes("Removed Walking Lunge: it loads your knees, which you told us about."));
+});
+
+test("equipment she didn't pick is removed; bodyweight is always available", () => {
+  const { program, adjustments } = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Back Squat"), ex("Push-up", { equipment: "Bodyweight" }), ex("Dumbbell Row", { equipment: "dumbbell" })] }] },
+    { goal: "general_fitness", tolerance: false, injuries: [], equipment: ["Dumbbell"] });
+  assert.deepEqual(program!.workouts[0].exercises.map(e => [e.name, e.equipment]), [["Push-up", "Bodyweight"], ["Dumbbell Row", "Dumbbell"]]);
+  assert.ok(adjustments.includes("Removed Back Squat: it needs a barbell, which you didn't pick."));
+});
+
+test("malformed model JSON is coerced: sets, reps, RPE, days, text", () => {
+  const days = Array.from({ length: 9 }, (_, i) => ({ dayNumber: 1, dayLabel: `D${i}`, exercises: [ex("Bench Press", { sets: "lots", reps: 8, rpe: "11", muscleGroup: "Pecs", equipment: "Smith" })] }));
+  const { program, adjustments } = checkAiProgram({ programName: 42, totalWeeks: "40", workouts: days, cardioSessions: "none" },
+    { goal: "hypertrophy", tolerance: false, injuries: [], daysPerWeek: 3 });
+  assert.ok(program);
+  assert.equal(program.workouts.length, 3);
+  assert.deepEqual(program.workouts.map(w => w.dayNumber), [1, 2, 3]);
+  const b = program.workouts[0].exercises[0];
+  assert.equal(b.sets, 3);
+  assert.equal(b.reps, "8");
+  assert.equal(b.rpe, 10);
+  assert.equal(b.muscleGroup, "Full Body");
+  assert.equal(b.equipment, "Smith");
+  assert.equal(program.programName, "42");
+  assert.equal(program.totalWeeks, 16);
+  assert.deepEqual(program.cardioSessions, []);
+  assert.ok(adjustments[0].includes("9 training days; you asked for 3"));
+});
+
+test("sets above 8 are capped; a day emptied by the limits is dropped; nothing usable is refused", () => {
+  const r = checkAiProgram({ workouts: [
+    { dayLabel: "Plyo", exercises: [ex("Box Jump"), ex("Tuck Jump")] },
+    { dayLabel: "Lower", exercises: [ex("Goblet Squat", { equipment: "Dumbbell", sets: 20, reps: "10" })] },
+  ] }, { goal: "return_to_activity", tolerance: true, injuries: [] });
+  assert.deepEqual(r.program!.workouts.map(w => [w.dayNumber, w.dayLabel]), [[1, "Lower"]]);
+  assert.equal(r.program!.workouts[0].exercises[0].sets, 8);
+  assert.ok(r.adjustments.some(a => a.startsWith("1 day had nothing left")));
+
+  const none = checkAiProgram({ workouts: [{ dayLabel: "Plyo", exercises: [ex("Box Jump")] }] }, { goal: "return_to_activity", tolerance: true, injuries: [] });
+  assert.equal(none.program, null);
+  assert.equal(none.error, "no_usable_days");
+  assert.equal(checkAiProgram("nope", { goal: "hypertrophy", tolerance: false, injuries: [] }).error, "not_an_object");
+});
+
+test("timed work is not treated as low reps; the check is idempotent", () => {
+  const input = { workouts: [{ dayLabel: "Core", exercises: [ex("Plank", { equipment: "Bodyweight", reps: "30s", rpe: 6 }), ex("Side Plank", { equipment: "Bodyweight", reps: "3 x 20s/side" })] }] };
+  const limits = { goal: "return_to_activity" as const, tolerance: true, injuries: [] };
+  const once = checkAiProgram(input, limits);
+  assert.deepEqual(once.program!.workouts[0].exercises.map(e => e.reps), ["30s", "3 x 20s/side"]);
+  const twice = checkAiProgram(once.program, limits);
+  assert.deepEqual(twice.program, once.program);
+  assert.deepEqual(twice.adjustments, []);
+});
+
+test("goal block: her goal's reps, rest and effort; secondary dose from planForGoals; tolerance limits", () => {
+  const s = aiProgramGoalBlock({ goal: "maximal_strength", tolerance: false, secondary: "endurance", daysPerWeek: 4, athleteGoalLine: "Maximal strength; secondary: endurance" });
+  assert.match(s, /PROGRAM GOAL: Maximal strength/);
+  assert.match(s, /Main lifts: 1-6 reps; accessories 6-12 reps/);
+  assert.match(s, /never above RPE 9/);
+  assert.match(s, /Rest on main lifts: 180–300 s/);
+  assert.match(s, /Secondary goal: endurance at a maintenance dose/);
+  assert.match(s, /concurrent-training interference/);
+
+  const r = aiProgramGoalBlock({ goal: "return_to_activity", tolerance: true, daysPerWeek: 3, athleteGoalLine: "Return to activity (set by the postpartum pathway…)" });
+  assert.match(r, /no jumps, bounds, burpees/);
+  assert.match(r, /no sets below 8 reps; RPE 7 at most/);
+  assert.doesNotMatch(r, /Secondary goal/);
+});
