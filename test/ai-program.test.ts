@@ -119,3 +119,26 @@ test("goal block: her goal's reps, rest and effort; secondary dose from planForG
   assert.match(r, /no sets below 8 reps; RPE 7 at most/);
   assert.doesNotMatch(r, /Secondary goal/);
 });
+
+test("Codex #73: every builder equipment option is judged (Pull-up Bar, Bench)", () => {
+  const { program, adjustments } = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [
+    ex("Pull-up", { equipment: "Pull-up Bar" }), ex("Bench Dip", { equipment: "bench" }), ex("Push-up", { equipment: "Bodyweight" }),
+  ] }] }, { goal: "general_fitness", tolerance: false, injuries: [], equipment: ["Bodyweight"] });
+  assert.deepEqual(program!.workouts[0].exercises.map(e => e.name), ["Push-up"]);
+  assert.ok(adjustments.includes("Removed Pull-up: it needs a pull-up bar, which you didn't pick."));
+  assert.ok(adjustments.includes("Removed Bench Dip: it needs a bench, which you didn't pick."));
+});
+
+test("Codex #73: a tempo note doesn't hide a low rep count; real timed work is left alone", () => {
+  const limits = { goal: "return_to_activity" as const, tolerance: true, injuries: [] };
+  const reps = (r: string) => checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Goblet Squat", { reps: r })] }] }, limits).program!.workouts[0].exercises[0].reps;
+  assert.equal(reps("3 reps, 3s down"), "8-15");
+  assert.equal(reps("3s down, 4-6 reps"), "8-15");
+  assert.equal(reps("5 (3s pause)"), "8-15");
+  assert.equal(reps("10 reps, 3s down"), "10 reps, 3s down");
+  assert.equal(reps("3 x 20s/side"), "3 x 20s/side");
+  assert.equal(reps("2 min"), "2 min");
+  assert.equal(reps("400m"), "400m");
+  assert.equal(reps("30 sec"), "30 sec");
+  assert.equal(reps("12/side"), "12/side");
+});

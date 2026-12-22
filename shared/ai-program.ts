@@ -98,7 +98,8 @@ export interface AiProgramCheck {
 const MAX_DAYS = 7;
 const MAX_EXERCISES_PER_DAY = 12;
 const MAX_SETS = 8;
-const EQUIPMENT_LABELS = ["Barbell", "Dumbbell", "Cable", "Machine", "Bodyweight", "Band", "Kettlebell"] as const;
+// Every equipment option the builder offers, so each one she leaves unpicked is judged (Codex, #73).
+const EQUIPMENT_LABELS = ["Barbell", "Dumbbell", "Cable", "Machine", "Bodyweight", "Band", "Kettlebell", "Pull-up Bar", "Bench"] as const;
 const MUSCLE_LABELS = MUSCLE_GROUP_KEYS.map(k => MUSCLE_GROUPS[k].displayName);
 
 function str(v: unknown, max: number): string {
@@ -126,15 +127,20 @@ function rangeText(r: readonly [number, number]): string {
   return r[0] === r[1] ? String(r[0]) : `${r[0]}-${r[1]}`;
 }
 
-/** Timed or distance work ("30s", "2 min", "400m") has no rep count to judge. */
-function isTimed(reps: string): boolean {
-  return /\d\s*(s|sec|secs|seconds|m|min|mins|minutes)\b|\bmin\b|\bsec/i.test(reps) || /\d\s*(m|km|yd)\b/i.test(reps);
-}
-
+/**
+ * The rep count a target asks for, or null for timed or distance work
+ * ("30s", "2 min", "400m", "3 x 20s/side"). An explicit "N reps" wins, so a
+ * tempo note doesn't hide a rep count ("3 reps, 3s down" is 3 reps; Codex,
+ * #73). Otherwise the first number decides, after a leading "sets x".
+ */
 function lowestRep(reps: string): number | null {
-  if (isTimed(reps)) return null;
-  const m = reps.match(/\d+/);
-  return m ? Number(m[0]) : null;
+  const explicit = reps.match(/(\d+)\s*(?:-\s*\d+\s*)?reps?\b/i);
+  if (explicit) return Number(explicit[1]);
+  const target = reps.replace(/^\s*\d+\s*[x×]\s*/i, "");
+  const m = target.match(/(\d+)\s*([a-z]*)/i);
+  if (!m) return null;
+  if (/^(s|secs?|seconds?|m|mins?|minutes?|km|yds?|yards?|meters?|metres?)$/i.test(m[2])) return null;
+  return Number(m[1]);
 }
 
 function normEquipment(v: unknown): string {

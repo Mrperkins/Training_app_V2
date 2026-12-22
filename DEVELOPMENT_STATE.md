@@ -38,7 +38,7 @@ _Last updated: 2026-12-22 (Session A)_
 ## 2026-12-22 Session A — P3: AI Program Builder built around her goal, output checked
 - **On `main` `fe252d3` (probe with the model stand-in, `docs/evidence/2026-12-22-session-a/main-probe.txt`):** a postpartum athlete's generated and saved program kept Box Jump, Burpee and Goblet Squat 3 @ RPE 9; the prompt said "Primary Goal: hypertrophy" (quiz default) with no goal profile, and "Current Lifts (lbs)" for any unit; malformed JSON (sets "lots", 9 days for 3) was stored; non-JSON reply → 500.
 - **Fix:** `checkAiProgram` (removes impact work for return to activity / clinical pathways, injury-rule moves and unpicked equipment; RPE ≤ 10 − goal's min RIR; return-to-activity reps ≥ 8 → 8-15; coerces shape; every change listed) on generate **and** save; `aiProgramGoalBlock` puts the goal profile and secondary-goal dose (`planForGoals`) in the prompt; the builder's goal step offers the nine pickable goals with hers preselected (clinical pathway: read-only return to activity); lifts in her unit; preview lists "Changed to fit your limits".
-- **Gates:** tsc 0 · 346/346 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 159/159. `ai-program.spec.ts` 5/5 fail on a `fe252d3` build.
+- **Gates:** tsc 0 · 348/348 · build 0 · migrate 18/18 (151 tables) · drift clean · E2E 159/159. `ai-program.spec.ts` 5/5 fail on a `fe252d3` build.
 - **Open:** live model UNVERIFIED; non-catalog names judged by name only; cardio sessions not checked against tolerance limits; reps for other goals not rewritten (#7); secondary goal has no UI setter yet; B's daily-read lbs and briefing back-off items unchanged.
 
 ## 2026-12-21 Session B — independent evaluation of #71
