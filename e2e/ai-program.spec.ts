@@ -252,3 +252,46 @@ test("builder UI: a postpartum athlete sees return to activity set by her pathwa
   await noHorizontalOverflow(page);
   await evidence(page, "ai-program-04-preview-postpartum-390", { fullPage: true });
 });
+
+test("Session B: model-written names don't get past her limits; a postpartum Lower Back athlete keeps none of hops, sumo deadlift or front squat (320 px)", async ({ browser }) => {
+  // On `main` `cffd66f` the checker judged a name outside the catalog by
+  // /jump|bound|hop\b|plyo/ alone and never applied the catalog generator's
+  // skill cap, so all three of these were generated, shown and saved.
+  const page = await newPage(browser);
+  await page.setViewportSize({ width: 320, height: 760 });
+  const name = marker("Efua");
+  await postpartumAthlete(page, name);
+  const prof = await page.request.post("/api/profile", { data: { injuries: ["Lower Back"] } });
+  expect(prof.ok(), await prof.text()).toBeTruthy();
+  const program = {
+    ...RISKY_PROGRAM,
+    workouts: [{ dayNumber: 1, dayLabel: "Lower", exercises: [
+      ex("Lateral Hops", { equipment: "Bodyweight" }), ex("Sumo Deadlift", { equipment: "Barbell", muscleGroup: "Hamstrings" }),
+      ex("Front Squat", { equipment: "Barbell" }), ex("Glute Bridge", { equipment: "Bodyweight", muscleGroup: "Glutes" }),
+    ] }],
+  };
+  standIn.responder = () => JSON.stringify(program);
+
+  await page.goto("/ai-program");
+  for (let i = 0; i < 6; i++) await page.getByTestId("button-next-step").click();
+  await page.getByTestId("input-injuries").fill(`None (${name})`);
+  await page.getByTestId("button-next-step").click();
+  await expect(page.getByTestId("section-program-preview")).toBeVisible({ timeout: 30_000 });
+  const adj = page.getByTestId("card-program-adjustments");
+  await expect(adj).toContainText("Removed Lateral Hops: jumps and impact work aren't part of return to activity.");
+  await expect(adj).toContainText("Removed Sumo Deadlift: it loads your lower back, which you told us about.");
+  await expect(adj).toContainText("Removed Front Squat: high-skill lifts aren't part of return to activity.");
+  await expect(page.getByText("1 exercise", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("badge-program-days")).toHaveText("1 Day/Week");
+  await noHorizontalOverflow(page);
+  await evidence(page, "ai-program-05-preview-postpartum-lowerback-320", { fullPage: true });
+
+  // Saving the model's raw program re-checks it: none of the three is stored.
+  const save = await page.request.post("/api/ai-program/save", { data: { program } });
+  expect(save.status(), await save.text()).toBe(200);
+  const { programId } = await save.json() as { programId: number };
+  const [day] = await json<Array<{ id: number }>>(page.request, `/api/programs/${programId}/workouts`);
+  const rows = await json<Array<{ exerciseId: number }>>(page.request, `/api/program-workouts/${day.id}/exercises`);
+  const saved = await Promise.all(rows.map(r => json<{ name: string }>(page.request, `/api/exercises/${r.exerciseId}`).then(e => e.name)));
+  expect(saved).toEqual(["Glute Bridge"]);
+});

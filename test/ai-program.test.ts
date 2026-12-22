@@ -142,3 +142,78 @@ test("Codex #73: a tempo note doesn't hide a low rep count; real timed work is l
   assert.equal(reps("30 sec"), "30 sec");
   assert.equal(reps("12/side"), "12/side");
 });
+
+// ─── Session B, 2026-12-22: names outside the catalog ──────────────────
+// On `main` `cffd66f` every name below passed her limits: a model-written
+// name was judged only by /jump|bound|hop\b|plyo/, and the skill cap that the
+// catalog generator applies to a tolerance-based athlete was never applied.
+
+const keptNames = (names: string[], limits: Parameters<typeof checkAiProgram>[1], equipment = "Bodyweight") =>
+  names.filter(n => checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex(n, { equipment, reps: "10", rpe: 6 }), ex("Glute Bridge", { equipment: "Bodyweight", reps: "10", rpe: 6 })] }] }, limits)
+    .program!.workouts[0].exercises.some(e => e.name === n));
+
+test("Session B: return to activity removes impact work by any name (hops, pogos, depth drops, sprints on foot)", () => {
+  const limits = { goal: "return_to_activity" as const, tolerance: true, injuries: [] };
+  const impact = ["Lateral Hops", "Pogo Hops", "Pogos", "Single-Leg Hops", "Depth Drop", "Clap Push-Up", "Double Unders", "Skipping", "A-Skips", "Hill Sprints", "Sprint"];
+  assert.deepEqual(keptNames(impact, limits), []);
+  const { adjustments } = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Lateral Hops", { equipment: "Bodyweight" }), ex("Glute Bridge", { equipment: "Bodyweight" })] }] }, limits);
+  assert.ok(adjustments.includes("Removed Lateral Hops: jumps and impact work aren't part of return to activity."));
+  // A sprint on a machine isn't impact; ordinary rehab moves stay.
+  assert.deepEqual(keptNames(["Bike Sprint", "Rower Sprint", "Glute Bridge", "Goblet Squat", "Dumbbell Row", "Bird Dog", "Clamshell", "Step-Up", "Cable Pull-Through", "Sit-Up", "Kettlebell Deadlift"], limits),
+    ["Bike Sprint", "Rower Sprint", "Glute Bridge", "Goblet Squat", "Dumbbell Row", "Bird Dog", "Clamshell", "Step-Up", "Cable Pull-Through", "Sit-Up", "Kettlebell Deadlift"]);
+});
+
+test("Session B: return to activity removes high-skill lifts, the catalog generator's skill cap", () => {
+  const limits = { goal: "return_to_activity" as const, tolerance: true, injuries: [] };
+  assert.deepEqual(keptNames(["Front Squat", "Power Clean", "Hang Power Clean", "Barbell Snatch", "Clean and Jerk", "Kettlebell Snatch", "Muscle-Up", "Pistol Squat", "Nordic Ham Curl", "Turkish Get-Up"], limits, "Barbell"), []);
+  const { adjustments } = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Front Squat"), ex("Glute Bridge", { equipment: "Bodyweight" })] }] }, limits);
+  assert.ok(adjustments.includes("Removed Front Squat: high-skill lifts aren't part of return to activity."));
+  // Not a tolerance-based athlete: high-skill lifts stay.
+  assert.deepEqual(keptNames(["Front Squat", "Barbell Snatch"], { goal: "power", tolerance: false, injuries: [] }, "Barbell"), ["Front Squat", "Barbell Snatch"]);
+});
+
+test("Session B: a Lower Back athlete loses barbell hinges by any name, keeps other implements", () => {
+  const limits = { goal: "hypertrophy" as const, tolerance: false, injuries: ["Lower Back"] };
+  assert.deepEqual(keptNames(["Barbell RDL", "RDL", "Conventional Deadlift", "Sumo Deadlift", "Stiff-Leg Deadlift", "Deficit Deadlift", "Rack Pull", "Barbell Bent-Over Row", "Bent-Over Barbell Row"], limits, "Barbell"), []);
+  // No equipment given: a deadlift is a barbell deadlift.
+  assert.deepEqual(keptNames(["Sumo Deadlift"], limits, ""), []);
+  assert.deepEqual(keptNames(["Trap Bar Deadlift", "Hex Bar Deadlift", "Dumbbell RDL", "DB RDL", "Single-Leg RDL", "Barbell Hip Thrust"], limits, "Barbell"),
+    ["Trap Bar Deadlift", "Hex Bar Deadlift", "Dumbbell RDL", "DB RDL", "Single-Leg RDL", "Barbell Hip Thrust"]);
+  const { adjustments } = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Sumo Deadlift"), ex("Glute Bridge", { equipment: "Bodyweight" })] }] }, limits);
+  assert.ok(adjustments.includes("Removed Sumo Deadlift: it loads your lower back, which you told us about."));
+});
+
+test("Session B: Knees, Ankles and Shoulders rules see model-written names", () => {
+  const knees = { goal: "hypertrophy" as const, tolerance: false, injuries: ["Knees"] };
+  assert.deepEqual(keptNames(["Lateral Hops", "Pogo Hops", "Depth Drop"], knees), []);
+  const ankles = { goal: "hypertrophy" as const, tolerance: false, injuries: ["Ankles"] };
+  assert.deepEqual(keptNames(["Lateral Hops", "Pogo Hops", "Depth Drop"], ankles), []);
+  const shoulders = { goal: "hypertrophy" as const, tolerance: false, injuries: ["Shoulders"] };
+  assert.deepEqual(keptNames(["OHP", "Strict Press", "Z Press", "Handstand Push-Up"], shoulders, "Barbell"), []);
+  assert.deepEqual(keptNames(["Landmine Press", "Standing Arnold Dumbbell Press"], shoulders, "Dumbbell"), ["Landmine Press", "Standing Arnold Dumbbell Press"]);
+});
+
+test("Session B: a cardio session on foot sprints or jumps is removed for return to activity; a bike session stays", () => {
+  const { program, adjustments } = checkAiProgram({
+    workouts: [{ dayLabel: "A", exercises: [ex("Glute Bridge", { equipment: "Bodyweight", reps: "10", rpe: 6 })] }],
+    cardioSessions: [
+      { dayLabel: "Tue", type: "VO2", modality: "Hill Sprints", durationMin: 20 },
+      { dayLabel: "Thu", type: "Z2", modality: "Jump Rope", durationMin: 15 },
+      { dayLabel: "Sat", type: "Z2", modality: "Stationary Bike", durationMin: 30 },
+    ],
+  }, { goal: "return_to_activity", tolerance: true, injuries: [] });
+  assert.deepEqual(program!.cardioSessions.map(c => c.modality), ["Stationary Bike"]);
+  assert.ok(adjustments.includes("Removed the Hill Sprints cardio session: jumps and impact work aren't part of return to activity."));
+  // Not tolerance-based, no injuries: sprints stay.
+  const fit = checkAiProgram({ workouts: [{ dayLabel: "A", exercises: [ex("Back Squat")] }], cardioSessions: [{ dayLabel: "Tue", type: "VO2", modality: "Hill Sprints", durationMin: 20 }] },
+    { goal: "athletic_performance", tolerance: false, injuries: [] });
+  assert.equal(fit.program!.cardioSessions.length, 1);
+});
+
+test("Codex #74: reading a name as its catalog wording never drops a rule its own wording meets", () => {
+  // "Handstand Push-Up" reads as an overhead press for Shoulders, and is still a push-up for Wrists;
+  // an aside in brackets still counts.
+  assert.deepEqual(keptNames(["Handstand Push-Up"], { goal: "hypertrophy", tolerance: false, injuries: ["Wrists"] }), []);
+  assert.deepEqual(keptNames(["Dumbbell Press (Behind-the-Neck)"], { goal: "hypertrophy", tolerance: false, injuries: ["Shoulders"] }, "Dumbbell"), []);
+  assert.deepEqual(keptNames(["Barbell RDL (snatch-grip)"], { goal: "hypertrophy", tolerance: false, injuries: ["Hamstrings"] }, "Barbell"), []);
+});
