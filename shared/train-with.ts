@@ -171,8 +171,9 @@ export function channelReadiness(c: { displayName?: string | null; slug?: string
 }
 
 /** Follow statuses that grant access to a channel. */
+export const LIVE_FOLLOW_STATUSES = ["active", "trialing", "past_due", "comp"] as const;
 export function followIsLive(status: string | null | undefined): boolean {
-  return status === "active" || status === "trialing" || status === "past_due" || status === "comp";
+  return (LIVE_FOLLOW_STATUSES as readonly string[]).includes(status ?? "");
 }
 
 // ── Live sessions ───────────────────────────────────────────────────────────

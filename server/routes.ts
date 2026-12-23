@@ -2802,7 +2802,8 @@ export async function registerRoutes(
     // also reads /api/state-machine/me, so the banner is shown regardless
     // of whether the athlete first hits this route.
     if (!(await assertNotInForcedRest(userId, res))) return;
-    const programWorkout = await storage.getProgramWorkout(Number(String(req.params.id)));
+    const programWorkoutId = Number(String(req.params.id));
+    const programWorkout = Number.isFinite(programWorkoutId) ? await storage.getProgramWorkout(programWorkoutId) : undefined;
     if (!programWorkout || !(await storage.getReadableProgram(userId, programWorkout.programId))) {
       return res.status(404).json({ message: "Workout not found" });
     }
@@ -3180,6 +3181,16 @@ export async function registerRoutes(
     // maliciously stamping the log with athlete B's id.
     if (parsed.data.userId != null && parsed.data.userId !== ownerId) {
       return res.status(400).json({ message: "Body userId does not match resolved program owner" });
+    }
+    // The planned workout must be one she may read (shared/program-access.ts).
+    // Unchecked, any account could open a log on another athlete's private
+    // workout: its summary listed that workout's moves, and a set of a move
+    // the plan lacked was added to her program (Session B, 2026-12-23).
+    if (parsed.data.programWorkoutId != null) {
+      const plannedWorkout = await storage.getProgramWorkout(parsed.data.programWorkoutId);
+      if (!plannedWorkout || !(await storage.getReadableProgram(ownerId, plannedWorkout.programId))) {
+        return res.status(404).json({ message: "Workout not found" });
+      }
     }
     // Hard enforcement: if the OWNER is inside a forced-rest window, the
     // server refuses to create the log no matter which UI / caller / role
@@ -5488,7 +5499,8 @@ export async function registerRoutes(
     // programExerciseId; give them one so they can be stored and mirrored live.
     if (req.body && req.body.programExerciseId == null && req.body.exerciseId != null && req.body.workoutLogId != null) {
       const peId = await resolveFreeformExercise(getUserId(req), Number(req.body.workoutLogId), Number(req.body.exerciseId)).catch(() => null);
-      if (peId) req.body.programExerciseId = peId;
+      if (!peId) return res.status(400).json({ message: "That exercise isn't in this workout's plan." });
+      req.body.programExerciseId = peId;
     }
     const parsed = insertSetLogSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });

@@ -536,6 +536,17 @@ export async function resolveFreeformExercise(userId: string, workoutLogId: numb
     live = await ensureMirror(c, live);
     pwId = live.programWorkoutId!;
     await db.execute(sql`UPDATE workout_logs SET program_workout_id = ${pwId} WHERE id = ${workoutLogId} AND program_workout_id IS NULL`);
+  } else {
+    // Only a plan that is hers grows: her own program, or her channel's live
+    // mirror. Never the shared catalog (every athlete on it would be served
+    // the move), a coach's program, or another athlete's (Session B, 2026-12-23).
+    const [pw] = await db.select().from(programWorkouts).where(eq(programWorkouts.id, pwId)).limit(1);
+    const program = pw ? await storage.getProgram(pw.programId) : undefined;
+    if (!program) return null;
+    const hers = program.type === "creator_drops"
+      ? (await creatorByUser(userId))?.dropsProgramId === program.id
+      : program.visibility === "private" && program.ownerUserId === userId;
+    if (!hers) return null;
   }
   const existing = await storage.getProgramExercises(pwId);
   const hit = existing.find((pe) => pe.exerciseId === exerciseId);

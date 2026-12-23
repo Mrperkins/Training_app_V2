@@ -24,6 +24,8 @@ export type ProgramVisibility = (typeof PROGRAM_VISIBILITY)[number];
 export interface ProgramAccessRow {
   visibility: string;
   ownerUserId: string | null;
+  /** "creator_drops" = a Train With channel's published sessions. */
+  type?: string | null;
 }
 
 /** What the server knows about the viewer and this program. */
@@ -34,10 +36,26 @@ export interface ProgramAccessFacts {
   onProgram: boolean;
   /** The viewer coaches the owner or an athlete who is on the program. */
   coachesOwnerOrAthlete: boolean;
+  /**
+   * For a channel's published sessions: the viewer is the creator or has a
+   * live follow (paid, trialing, past due or comp) of that channel.
+   */
+  seesChannel?: boolean;
 }
 
+/**
+ * A Train With channel's published sessions (Session B, 2026-12-23). The
+ * channel shows non-followers its look, never the sessions, and a paid
+ * channel charges for them; the generic program routes served them to
+ * anyone, anonymous included, and let anyone start them.
+ */
+export function isChannelSessions(p: ProgramAccessRow): boolean {
+  return p.type === "creator_drops";
+}
+
+/** The shared catalog, open to everyone. A channel's sessions are not part of it. */
 export function isLibraryProgram(p: ProgramAccessRow): boolean {
-  return p.visibility === "library";
+  return p.visibility === "library" && !isChannelSessions(p);
 }
 
 /**
@@ -46,6 +64,9 @@ export function isLibraryProgram(p: ProgramAccessRow): boolean {
  * found" so a private program's existence isn't confirmed either.
  */
 export function canReadProgram(p: ProgramAccessRow, facts: ProgramAccessFacts): boolean {
+  // A channel's sessions: the creator and live followers only. Having once
+  // trained one (a lapsed follower) or coaching someone who did doesn't count.
+  if (isChannelSessions(p)) return !!facts.viewerId && !!facts.seesChannel;
   if (isLibraryProgram(p)) return true;
   if (!facts.viewerId) return false;
   if (p.ownerUserId && p.ownerUserId === facts.viewerId) return true;
@@ -60,6 +81,9 @@ export function canReadProgram(p: ProgramAccessRow, facts: ProgramAccessFacts): 
  * program on the coach's own account.
  */
 export function canStartProgram(p: ProgramAccessRow, viewerId: string, onProgram: boolean, followsItsChannel = false): boolean {
+  // Followers train a channel's sessions from the channel (drops/:id/start,
+  // live/join), which checks the follow; never as a plan of their own.
+  if (isChannelSessions(p)) return false;
   if (isLibraryProgram(p)) return true;
   if (p.ownerUserId && p.ownerUserId === viewerId) return true;
   return onProgram || followsItsChannel;

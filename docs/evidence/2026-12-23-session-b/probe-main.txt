@@ -1,0 +1,12 @@
+1a Bea GET /api/program-workouts/<Ana's>/exercises: 404
+1b Bea POST /api/workout-logs { programWorkoutId: <Ana's workout> }: 200
+1c Bea's summary lists Ana's planned moves: ["Goblet Squat 0/3","Glute Bridge 0/3"]
+1d Bea POST /api/set-logs (Box Jump, no programExerciseId) into that log: 200
+1e Ana's own Day 1 now: ["Goblet Squat","Glute Bridge","Box Jump"]
+2a Bea POST /api/set-logs (Dumbbell Lateral Raise, no programExerciseId) in a catalog workout: 200
+2b catalog 'Fundamentals Full Body' day 1 exercise count for Oli (before → after): 8 → 9
+3a Rae publishes a drop: 200
+3b Oli (not following) GET /api/train-with/:slug/drops/:id: 403
+3c anonymous GET /api/programs/<drops program>/workouts: 200 ["Members session"]
+3d Oli GET /api/program-workouts/<drop workout>/exercises: 200 ["undefined 1x10"]
+3e Oli POST /api/user-programs { programId: <drops program> }: 200

@@ -8,7 +8,8 @@ import { randomBytes } from "crypto";
 import { db } from "./db";
 import { nextProgramDay } from "@shared/program-day";
 import { deficitBlockedByPathway } from "@shared/prenatal-nutrition";
-import { canReadProgram, isLibraryProgram } from "@shared/program-access";
+import { canReadProgram, isChannelSessions, isLibraryProgram } from "@shared/program-access";
+import { LIVE_FOLLOW_STATUSES } from "@shared/train-with";
 import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like, ilike } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
@@ -1228,6 +1229,20 @@ export class DatabaseStorage implements IStorage {
     if (!program) return undefined;
     if (isLibraryProgram(program)) return program;
     if (!viewerId) return undefined;
+    if (isChannelSessions(program)) {
+      // A channel's published sessions: its creator, or a live follower.
+      const statuses = sql.join(LIVE_FOLLOW_STATUSES.map(s => sql`${s}`), sql`, `);
+      const rows = await db.execute(sql`
+        SELECT 1 FROM creators c
+        WHERE c.drops_program_id = ${id}
+          AND (c.user_id = ${viewerId}
+               OR EXISTS (SELECT 1 FROM creator_follows f
+                          WHERE f.creator_id = c.id AND f.follower_user_id = ${viewerId}
+                            AND f.status IN (${statuses})))
+        LIMIT 1`);
+      const seesChannel = ((rows as any).rows ?? rows).length > 0;
+      return canReadProgram(program, { viewerId, onProgram: false, coachesOwnerOrAthlete: false, seesChannel }) ? program : undefined;
+    }
     const onProgram = await this.isUserOnProgram(viewerId, id);
     let coachesOwnerOrAthlete = false;
     if (!onProgram && program.ownerUserId !== viewerId) {

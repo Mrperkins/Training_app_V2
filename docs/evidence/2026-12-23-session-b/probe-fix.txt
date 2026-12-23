@@ -1,0 +1,7 @@
+1a Bea GET /api/program-workouts/<Ana's>/exercises: 404
+1b Bea POST /api/workout-logs { programWorkoutId: <Ana's workout> }: 404
+2a Bea POST /api/set-logs (Nordic Ham Curl, no programExerciseId) in a catalog workout: 400
+2b catalog 'Fundamentals Full Body' day 1 exercise count for Oli (before → after): 7 → 7
+3a Rae's finished session is published to her channel: yes
+3b Oli (not following) GET /api/train-with/:slug/drops/:id: 403
+3c anonymous id walk 1..200 finds the drops program: no
