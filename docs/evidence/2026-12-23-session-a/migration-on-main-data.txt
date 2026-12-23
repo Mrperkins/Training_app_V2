@@ -1,0 +1,40 @@
+## main 0cd243f DB populated by probe.mjs (two runs), before migration 0018
+ id |           name            |         type          |                                   users                                   |               coaches                
+----+---------------------------+-----------------------+---------------------------------------------------------------------------+--------------------------------------
+  2 | Fundamentals Full Body    | fundamentals_fullbody | 03d6c334-5519-4d1c-994d-f76914bed973,269fcce3-7fbd-480c-87fe-fccb3b66f6f4 | 
+ 13 | Ana Rebuild 1797990781536 | custom                | 8b66be3c-272d-4944-bcf7-9d3a68c1a4cb                                      | 
+ 14 | Bea Saved 1797990781536   | custom                |                                                                           | 
+ 15 | Push / Pull / Legs        | custom                |                                                                           | 
+ 16 | Cole Block 1797990781536  | custom                |                                                                           | 
+ 17 | Ana Rebuild 1797990791689 | custom                | 03d6c334-5519-4d1c-994d-f76914bed973,63431efa-769c-43e1-83b7-7644bc67fb03 | 
+ 18 | Bea Saved 1797990791689   | custom                |                                                                           | 
+ 19 | Push / Pull / Legs        | custom                |                                                                           | 
+ 20 | Cole Block 1797990791689  | custom                | 03d6c334-5519-4d1c-994d-f76914bed973                                      | 66297203-254d-4fd5-9ec3-409482f5da02
+(9 rows)
+
+
+## after this branch's npm run db:migrate (0018_program_visibility)
+ id |                name                |           type           | visibility |            owner_user_id             
+----+------------------------------------+--------------------------+------------+--------------------------------------
+  1 | Powerbuilding 4x/Week              | powerbuilding            | library    | 
+  2 | Fundamentals Full Body             | fundamentals_fullbody    | library    | 
+  3 | Fundamentals Upper/Lower           | fundamentals_upper_lower | library    | 
+  4 | Fundamentals Body Part Split       | fundamentals_bodypart    | library    | 
+  5 | Home Dumbbell Builder              | home_dumbbell            | library    | 
+  6 | Anywhere Bodyweight                | bodyweight               | library    | 
+  7 | Kettlebell Strength & Conditioning | kettlebell               | library    | 
+  8 | Push / Pull / Legs                 | ppl                      | library    | 
+  9 | Express 2-Day Full Body            | express                  | library    | 
+ 10 | Athletic Performance               | athletic                 | library    | 
+ 11 | Glute & Lower Body Focus           | glute_focus              | library    | 
+ 12 | Fat Loss Metcon                    | metcon                   | library    | 
+ 13 | Ana Rebuild 1797990781536          | custom                   | private    | 8b66be3c-272d-4944-bcf7-9d3a68c1a4cb
+ 14 | Bea Saved 1797990781536            | custom                   | private    | 
+ 15 | Push / Pull / Legs                 | custom                   | private    | 
+ 16 | Cole Block 1797990781536           | custom                   | private    | 
+ 17 | Ana Rebuild 1797990791689          | custom                   | private    | 
+ 18 | Bea Saved 1797990791689            | custom                   | private    | 
+ 19 | Push / Pull / Legs                 | custom                   | private    | 
+ 20 | Cole Block 1797990791689           | custom                   | private    | 66297203-254d-4fd5-9ec3-409482f5da02
+(20 rows)
+

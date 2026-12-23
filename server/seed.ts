@@ -289,6 +289,8 @@ async function createCatalogProgram(
     totalWeeks: program.totalWeeks,
     type: program.type,
     pathway: program.pathway,
+    // The catalog is the shared library; a new row is private by default.
+    visibility: "library",
   });
   for (const phase of program.phases) {
     for (const workout of phase.workouts) {

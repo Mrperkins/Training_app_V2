@@ -35,6 +35,8 @@ import { applyAiQuota, applyApiRateLimit } from "./hardening";
 import { applyAiMeter, tryConsume } from "./ai-meter";
 import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
+import { signedInUserId } from "./replit_integrations/auth/replitAuth";
+import { canAssignProgram, canStartProgram, ownProgramFields } from "@shared/program-access";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
 import { sql, and, eq, isNull } from "drizzle-orm";
@@ -2651,8 +2653,11 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/programs", async (_req, res) => {
-    const data = await storage.getPrograms();
+  // The library for everyone; signed in, also her own programs and the ones
+  // she is on (a coach's assignment). Never another athlete's program.
+  app.get("/api/programs", async (req, res) => {
+    const viewer = signedInUserId(req);
+    const data = viewer ? await storage.getProgramsVisibleTo(viewer) : await storage.getPrograms();
     res.json(data);
   });
 
@@ -2709,13 +2714,15 @@ export async function registerRoutes(
     // pointing to deleted exercises) would silently disappear from the
     // map and the card would render no badge at all — which the task
     // spec explicitly requires for every clinical-pathway athlete.
-    const allPrograms = await storage.getPrograms();
+    // Her library only: another athlete's program (and its moves) is not
+    // hers to screen.
+    const allPrograms = await storage.getProgramsVisibleTo(userId);
     for (const p of allPrograms) {
       summaries[p.id] = { programId: p.id, totalExercises: 0, conflicts: [], aclLocked: [] };
     }
 
     const { exerciseConflictsWithPathway } = await import("@shared/pathways");
-    const rows = await storage.getProgramExerciseScreeningRows();
+    const rows = await storage.getProgramExerciseScreeningRows(allPrograms.map(p => p.id));
     // Layered scan applies ACL jump/run/agility lock when relevant. We
     // only run the pathway phrase check when the athlete actually has a
     // contraindicated pathway — otherwise the loop is purely for the
@@ -2769,14 +2776,18 @@ export async function registerRoutes(
     res.json({ pathway, aclProtocol: aclEnabled, aclGateUnlocked, programs: summaries });
   });
 
+  // A private program reads as not found to anyone who may not see it, so
+  // its existence isn't confirmed either (shared/program-access.ts).
   app.get("/api/programs/:id", async (req, res) => {
-    const program = await storage.getProgram(Number(String(req.params.id)));
+    const program = await storage.getReadableProgram(signedInUserId(req), Number(String(req.params.id)));
     if (!program) return res.status(404).json({ message: "Program not found" });
     res.json(program);
   });
 
   app.get("/api/programs/:id/workouts", async (req, res) => {
-    const workouts = await storage.getProgramWorkouts(Number(String(req.params.id)));
+    const program = await storage.getReadableProgram(signedInUserId(req), Number(String(req.params.id)));
+    if (!program) return res.status(404).json({ message: "Program not found" });
+    const workouts = await storage.getProgramWorkouts(program.id);
     res.json(workouts);
   });
 
@@ -2791,7 +2802,11 @@ export async function registerRoutes(
     // also reads /api/state-machine/me, so the banner is shown regardless
     // of whether the athlete first hits this route.
     if (!(await assertNotInForcedRest(userId, res))) return;
-    const exercises = await storage.getProgramExercises(Number(String(req.params.id)));
+    const programWorkout = await storage.getProgramWorkout(Number(String(req.params.id)));
+    if (!programWorkout || !(await storage.getReadableProgram(userId, programWorkout.programId))) {
+      return res.status(404).json({ message: "Workout not found" });
+    }
+    const exercises = await storage.getProgramExercises(programWorkout.id);
     // Task #276 (+ interconnection upgrade) — Athlete-side automatic
     // Low-EA volume cap. When the requesting user's latest EA snapshot is
     // in the clinical low band, every program exercise has its prescribed
@@ -2990,6 +3005,12 @@ export async function registerRoutes(
     const parsed = insertUserProgramSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
+
+    // She may start a library program, her own, or one she is already on.
+    const startProgram = await storage.getProgram(parsed.data.programId);
+    if (!startProgram || !canStartProgram(startProgram, userId, await storage.isUserOnProgram(userId, startProgram.id))) {
+      return res.status(404).json({ message: "Program not found" });
+    }
 
     // ACL return-to-sport gate: if the athlete is on the ACL protocol and
     // the gate is unmet, refuse to assign a prebuilt program that contains
@@ -7409,7 +7430,7 @@ export async function registerRoutes(
     const allLogs = await storage.getAllWorkoutLogs(userId);
     const allUserPrograms = await storage.getUserPrograms(userId);
     const upMap = new Map(allUserPrograms.map(up => [up.id, up]));
-    const allPrograms = await storage.getPrograms();
+    const allPrograms = await storage.getProgramsVisibleTo(userId);
     const progMap = new Map(allPrograms.map(p => [p.id, p]));
 
     let totalMinutes = 0;
@@ -9124,6 +9145,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         totalWeeks: program.totalWeeks,
         type: program.type,
         pathway: profile?.pathway || null,
+        ...ownProgramFields(userId),
       });
 
       for (const workout of program.workouts) {
@@ -9198,6 +9220,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         totalWeeks: body.totalWeeks || 8,
         type: body.type || "custom",
         pathway: profile?.pathway || null,
+        ...ownProgramFields(userId),
       });
 
       for (const workout of body.workouts) {
@@ -14439,6 +14462,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         totalWeeks,
         type: "custom",
         pathway: profile?.pathway || null,
+        ...ownProgramFields(userId),
       });
       for (const day of days) {
         const workout = await storage.createProgramWorkout({
@@ -18316,13 +18340,20 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (programId && customWorkoutJson) {
         return res.status(400).json({ message: "Provide either programId or customWorkoutJson, not both" });
       }
+      // A library program, one of hers, or the client's own; never another
+      // athlete's private program. Checked before anything changes, so a
+      // refused request leaves her current assignment in place.
+      if (programId) {
+        const prog = await storage.getProgram(Number(programId));
+        if (!prog || !canAssignProgram(prog, coachId, String(req.params.clientId))) {
+          return res.status(404).json({ message: "Program not found" });
+        }
+      }
       const existingActive = await storage.getCoachAssignments(coachId, String(req.params.clientId));
       for (const a of existingActive.filter(a => a.isActive)) {
         await storage.deactivateCoachAssignment(a.id, coachId);
       }
       if (programId) {
-        const prog = await storage.getProgram(Number(programId));
-        if (!prog) return res.status(404).json({ message: "Program not found" });
         await storage.deactivateAllUserPrograms(String(req.params.clientId));
         await storage.createUserProgram({
           userId: String(req.params.clientId),

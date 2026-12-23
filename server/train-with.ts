@@ -12,6 +12,7 @@ import crypto from "crypto";
 import { z } from "zod";
 import { db } from "./db";
 import { storage } from "./storage";
+import { canAssignProgram } from "@shared/program-access";
 import { sql, and, or, eq, desc, inArray, gte, isNull } from "drizzle-orm";
 import {
   buddyPairs, buddyNudges, creators, creatorFollows, creatorDrops, creatorDropCompletions,
@@ -215,6 +216,9 @@ async function ensureDropsProgram(c: Creator): Promise<number> {
   const p = await storage.createProgram({
     name: `${c.displayName} · Train With`, description: `Sessions published by ${c.displayName}.`,
     daysPerWeek: 7, totalWeeks: 52, type: "creator_drops",
+    // Published sessions: readable like the library, never listed in it
+    // (`getPrograms` skips creator_drops).
+    visibility: "library",
   } as any);
   await db.update(creators).set({ dropsProgramId: p.id }).where(eq(creators.id, c.id));
   return p.id;
@@ -827,7 +831,9 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if (body.priceCents !== undefined) patch.priceCents = clampAddonPrice(body.priceCents);
       if (body.programId) {
         const p = await storage.getProgram(body.programId);
-        if (!p || p.type === "creator_drops") return res.status(400).json({ message: "Choose one of your programs." });
+        // Her channel runs a library program or one she owns, never another
+        // athlete's private program (followers would be started on it).
+        if (!p || p.type === "creator_drops" || !canAssignProgram(p, me, me)) return res.status(400).json({ message: "Choose one of your programs." });
       }
       if (!c) {
         const card = await personCard(me);

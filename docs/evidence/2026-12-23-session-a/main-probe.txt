@@ -1,0 +1,27 @@
+{
+  "base": "http://localhost:5056",
+  "ids": {
+    "p1_ana_started": 17,
+    "p2_bea_orphan": 18,
+    "p3_coach_assigned": 20,
+    "p4_ana_catalog_name_copy": 19,
+    "catalog_ffb": 2
+  },
+  "coachAssign": 200,
+  "anonymous_GET_program_p1": {
+    "status": 200,
+    "body": {
+      "id": 17,
+      "name": "Ana Rebuild 1797990791689",
+      "description": "Built around a C-section recovery and lower back pain.",
+      "daysPerWeek": 1,
+      "totalWeeks": 4,
+      "type": "custom",
+      "pathway": "hypertrophy"
+    }
+  },
+  "anonymous_list_contains_p1": true,
+  "anonymous_list_count": 20,
+  "bea_list_contains_ana_p1": true,
+  "bea_can_start_ana_p1": 200
+}
