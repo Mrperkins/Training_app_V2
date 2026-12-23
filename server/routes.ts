@@ -17,7 +17,7 @@ import { seedDummyClients, seedDevPayments } from "./seed-dev-clients";
 import { insertBodyCompositionSchema, insertSetLogSchema, insertWorkoutLogSchema, insertUserProgramSchema, insertDailyCheckInSchema, insertCardioProfileSchema, insertCreatineLogSchema, insertCreatineProtocolSchema, insertUserProfileSchema, insertProgressPhotoSchema, insertRecompSnapshotSchema, insertNutritionLogSchema, insertUserSupplementSchema, insertCoachProfileSchema, insertCoachAssignmentSchema, insertCoachPaymentSchema, insertCoachRateSchema, insertTrainingRescheduleOverrideSchema, type ProgressionSuggestion, type InsertUserProfile, type UserProfile, SERVER_MANAGED_PROFILE_FIELDS, SERVER_MANAGED_COACH_PROFILE_FIELDS, type UserSupplement, type InsertUserSupplement, userProfiles, VIDEO_COACH_DAILY_LIMITS, VIDEO_COACH_DEFAULT_DAILY_LIMIT, VIDEO_COACH_COST_PER_CHECK_CENTS, MEASURED_RMR_FRESHNESS_DAYS, AI_NOTIFICATION_CATEGORIES, type AiNotificationCategory, type InboxSnoozedCategories, type MicroSession } from "@shared/schema";
 import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
-import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutDiscardedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise } from "./train-with";
+import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutDiscardedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise, channelGrantsProgram } from "./train-with";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
 import { openai } from "./replit_integrations/image/client";
 import Anthropic from "@anthropic-ai/sdk";
@@ -3007,8 +3007,13 @@ export async function registerRoutes(
     const userId = getUserId(req);
 
     // She may start a library program, her own, or one she is already on.
+    // A Train With follower may also adopt the channel's base program.
     const startProgram = await storage.getProgram(parsed.data.programId);
-    if (!startProgram || !canStartProgram(startProgram, userId, await storage.isUserOnProgram(userId, startProgram.id))) {
+    if (!startProgram || !canStartProgram(
+      startProgram, userId,
+      await storage.isUserOnProgram(userId, startProgram.id),
+      startProgram.visibility !== "library" && await channelGrantsProgram(startProgram.id, userId),
+    )) {
       return res.status(404).json({ message: "Program not found" });
     }
 

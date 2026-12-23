@@ -53,14 +53,16 @@ export function canReadProgram(p: ProgramAccessRow, facts: ProgramAccessFacts): 
 }
 
 /**
- * She may start a program from the library, one she owns, or one she is
- * already on (a coach assignment she reopens). Coaching someone doesn't let a
- * coach start that athlete's program on the coach's own account.
+ * She may start a program from the library, one she owns, one she is already
+ * on (a coach assignment she reopens), or the base program of a Train With
+ * channel she follows ("Make it my training plan"; the creator published it
+ * to followers). Coaching someone doesn't let a coach start that athlete's
+ * program on the coach's own account.
  */
-export function canStartProgram(p: ProgramAccessRow, viewerId: string, onProgram: boolean): boolean {
+export function canStartProgram(p: ProgramAccessRow, viewerId: string, onProgram: boolean, followsItsChannel = false): boolean {
   if (isLibraryProgram(p)) return true;
   if (p.ownerUserId && p.ownerUserId === viewerId) return true;
-  return onProgram;
+  return onProgram || followsItsChannel;
 }
 
 /**

@@ -143,3 +143,45 @@ test("her own program is hers: not listed or readable by anyone else; her coach 
   await anon.dispose();
   await Promise.all([ctxA.close(), ctxB.close(), ctxC.close()]);
 });
+
+test("a Train With follower can make the creator's own base program her plan; nobody else can start it (Codex #75)", async ({ browser }) => {
+  const ctxCr = await browser.newContext();
+  const ctxF = await browser.newContext();
+  const ctxO = await browser.newContext();
+  const creator = await ctxCr.newPage();
+  const fan = await ctxF.newPage();
+  const other = await ctxO.newPage();
+  await athlete(creator, "Rae");
+  await athlete(fan, "Fay");
+  await athlete(other, "Oli");
+  const stamp = Date.now();
+  const base = await importProgram(creator.request, `Rae Base ${stamp}`, "Rae's own block.");
+  const notHers = await importProgram(other.request, `Oli Private ${stamp}`, "Oli's own block.");
+
+  // A creator's channel runs a program she owns, never another athlete's.
+  const slug = `rae-${stamp.toString(36)}`;
+  expect((await creator.request.put("/api/creators/me", { data: { displayName: "Rae Lifts", slug, programId: notHers.id } })).status()).toBe(400);
+  const setup = await creator.request.put("/api/creators/me", { data: { displayName: "Rae Lifts", slug, programId: base.id } });
+  expect(setup.ok(), await setup.text()).toBeTruthy();
+  const live = await creator.request.post("/api/creators/me/status", { data: { status: "live" } });
+  expect(live.ok(), await live.text()).toBeTruthy();
+
+  const start = { programId: base.id, currentWeek: 1, currentDay: 1, isActive: true };
+  // Not following yet: refused, and her plan is unchanged.
+  expect((await fan.request.post("/api/user-programs", { data: start })).status()).toBe(404);
+  const follow = await fan.request.post(`/api/train-with/${slug}/follow`);
+  expect(follow.ok(), await follow.text()).toBeTruthy();
+
+  // Following: the channel page's "Make it my training plan" works.
+  await fan.goto(`/with/${slug}`);
+  await fan.getByTestId("button-adopt-plan").click();
+  await expect.poll(async () => (await json<{ programId: number } | null>(fan.request, "/api/active-program"))?.programId).toBe(base.id);
+  expect((await fan.request.get(`/api/programs/${base.id}/workouts`)).status()).toBe(200);
+  await evidence(fan, "ownership-03-follower-adopted-base-program");
+
+  // Someone who doesn't follow still can't start or read it.
+  expect((await other.request.post("/api/user-programs", { data: start })).status()).toBe(404);
+  expect((await other.request.get(`/api/programs/${base.id}`)).status()).toBe(404);
+
+  await Promise.all([ctxCr.close(), ctxF.close(), ctxO.close()]);
+});

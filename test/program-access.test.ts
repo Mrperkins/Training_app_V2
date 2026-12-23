@@ -47,6 +47,11 @@ test("starting: library, her own, or one she's on; a coach can't start a client'
   assert.equal(canStartProgram(orphan, "ana", false), false);
 });
 
+test("a Train With follower may start the channel's base program (Codex #75)", () => {
+  assert.equal(canStartProgram(hers, "bea", false, true), true);
+  assert.equal(canStartProgram(hers, "bea", false, false), false);
+});
+
 test("assigning: library, the coach's own, or the client's own; never another athlete's", () => {
   assert.equal(canAssignProgram(library, "coach", "bea"), true);
   assert.equal(canAssignProgram({ visibility: "private", ownerUserId: "coach" }, "coach", "bea"), true);

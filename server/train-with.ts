@@ -154,6 +154,20 @@ async function canSeeChannel(c: Creator, userId: string): Promise<boolean> {
   return !!f && followIsLive(f.status);
 }
 
+/**
+ * She can see a channel whose base program this is: she follows it (live
+ * follow, live channel) or it is her own. Lets a follower adopt a creator's
+ * own private base program (Codex #75) without opening it to anyone else.
+ */
+export async function channelGrantsProgram(programId: number, userId: string): Promise<boolean> {
+  const list = await db.select().from(creators).where(eq(creators.programId, programId));
+  for (const c of list) {
+    if (c.status !== "live" && c.userId !== userId) continue;
+    if (await canSeeChannel(c, userId)) return true;
+  }
+  return false;
+}
+
 async function followerCount(creatorId: number): Promise<number> {
   const r = rows(await db.execute(sql`
     SELECT COUNT(*)::int AS n FROM creator_follows
