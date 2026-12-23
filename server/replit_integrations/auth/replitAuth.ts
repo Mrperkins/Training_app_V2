@@ -150,6 +150,21 @@ export async function setupAuth(app: Express) {
   });
 }
 
+/**
+ * The signed-in account on a route that also serves anonymous requests, or
+ * null. Accepts exactly the sessions `isAuthenticated` accepts (and the dev
+ * user in development), so a public route never trusts a session the
+ * protected routes would refuse.
+ */
+export function signedInUserId(req: Parameters<RequestHandler>[0]): string | null {
+  if (IS_DEV) return DEV_USER_ID;
+  const user = req.user as any;
+  if (typeof req.isAuthenticated !== "function" || !req.isAuthenticated() || !user?.claims?.sub) return null;
+  return user.authMethod === "local" || user.authMethod === "google" || user.authMethod === "magic-link"
+    ? String(user.claims.sub)
+    : null;
+}
+
 export const isAuthenticated: RequestHandler = (req, res, next) => {
   if (IS_DEV) {
     assertDevOnly("auth bypass middleware");

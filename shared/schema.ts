@@ -68,7 +68,18 @@ export const programs = pgTable("programs", {
   // rows. Backfilled in server/seed.ts for every seeded program type so
   // the catalog is meaningfully tagged out of the box.
   pathway: text("pathway"),
-});
+  // Who may see the program (2026-12-23). "library" = the shared catalog
+  // (seeded templates, creator channels); "private" = an athlete's or coach's
+  // own program, readable only through `shared/program-access.ts`. New rows
+  // are private unless the writer says otherwise, so a route that forgets to
+  // set it never publishes someone's program.
+  visibility: text("visibility").notNull().default("private"),
+  // The account that built it (AI builder, custom builder, import). Null on
+  // library rows and on legacy private rows whose author can't be told.
+  ownerUserId: text("owner_user_id"),
+}, (t) => [
+  index("programs_owner_user_idx").on(t.ownerUserId),
+]);
 export const programWorkouts = pgTable("program_workouts", {
   id: serial("id").primaryKey(),
   programId: integer("program_id").notNull().references(() => programs.id),

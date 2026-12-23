@@ -1,0 +1,7 @@
+  ✘  1 [mobile-390] › e2e/zz-main-check.spec.ts:45:1 › her own program is hers: not listed or readable by anyone else; her coach reads it; the library is unchanged (5.5s)
+    Received: [31m{"daysPerWeek": 2, "description": "Built around a C-section recovery and lower back pain.", "id": 22, "name": "Ana Rebuild 1797990839395", "pathway": "hypertrophy", "totalWeeks": 6, "type": "custom"}[39m
+    > 67 |   expect(anonList.find(p => p.id === mine.id)).toBeUndefined();
+    ../../../tmp/claude-0/main-out2/zz-main-check-her-own-prog-e2ee1-it-the-library-is-unchanged-mobile-390/test-failed-3.png
+    ../../../tmp/claude-0/main-out2/zz-main-check-her-own-prog-e2ee1-it-the-library-is-unchanged-mobile-390/test-failed-1.png
+    ../../../tmp/claude-0/main-out2/zz-main-check-her-own-prog-e2ee1-it-the-library-is-unchanged-mobile-390/test-failed-2.png
+  1 failed

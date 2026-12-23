@@ -8,6 +8,7 @@ import { randomBytes } from "crypto";
 import { db } from "./db";
 import { nextProgramDay } from "@shared/program-day";
 import { deficitBlockedByPathway } from "@shared/prenatal-nutrition";
+import { canReadProgram, isLibraryProgram } from "@shared/program-access";
 import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like, ilike } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
@@ -203,7 +204,14 @@ export interface IStorage {
   getExerciseAlternatives(exerciseId: number): Promise<ExerciseAlternative[]>;
   createExerciseAlternative(data: InsertExerciseAlternative): Promise<ExerciseAlternative>;
 
+  /** The shared library only (catalog), never an athlete's own program. */
   getPrograms(): Promise<Program[]>;
+  /** The library plus programs she owns or is on (`shared/program-access.ts`). */
+  getProgramsVisibleTo(userId: string): Promise<Program[]>;
+  /** The program, if `viewerId` (null = anonymous) may read it; else undefined. */
+  getReadableProgram(viewerId: string | null, id: number): Promise<Program | undefined>;
+  /** Whether she has a user_programs row for the program. */
+  isUserOnProgram(userId: string, programId: number): Promise<boolean>;
   getProgram(id: number): Promise<Program | undefined>;
   createProgram(program: InsertProgram): Promise<Program>;
 
@@ -217,7 +225,7 @@ export interface IStorage {
   // (program, exercise) tuple across the entire library so the pathway
   // screen can run in a single round-trip instead of N+1 queries per
   // program → workouts → exercises.
-  getProgramExerciseScreeningRows(): Promise<Array<{
+  getProgramExerciseScreeningRows(programIds?: number[]): Promise<Array<{
     programId: number;
     exerciseId: number;
     name: string;
@@ -1190,7 +1198,50 @@ export class DatabaseStorage implements IStorage {
   async getPrograms(): Promise<Program[]> {
     // Creator channels keep each published session in a hidden program
     // (type "creator_drops"); it never belongs in the program library.
-    return db.select().from(programs).where(sql`${programs.type} <> 'creator_drops'`);
+    // An athlete's or coach's own program (visibility "private") never does
+    // either: it was listed to everyone, signed in or not, until 2026-12-23.
+    return db.select().from(programs).where(
+      and(sql`${programs.type} <> 'creator_drops'`, eq(programs.visibility, "library")),
+    );
+  }
+
+  async getProgramsVisibleTo(userId: string): Promise<Program[]> {
+    return db.select().from(programs).where(and(
+      sql`${programs.type} <> 'creator_drops'`,
+      or(
+        eq(programs.visibility, "library"),
+        eq(programs.ownerUserId, userId),
+        sql`${programs.id} IN (SELECT ${userPrograms.programId} FROM ${userPrograms} WHERE ${userPrograms.userId} = ${userId})`,
+      ),
+    ));
+  }
+
+  async isUserOnProgram(userId: string, programId: number): Promise<boolean> {
+    const [row] = await db.select({ id: userPrograms.id }).from(userPrograms)
+      .where(and(eq(userPrograms.userId, userId), eq(userPrograms.programId, programId))).limit(1);
+    return !!row;
+  }
+
+  async getReadableProgram(viewerId: string | null, id: number): Promise<Program | undefined> {
+    if (!Number.isFinite(id)) return undefined;
+    const program = await this.getProgram(id);
+    if (!program) return undefined;
+    if (isLibraryProgram(program)) return program;
+    if (!viewerId) return undefined;
+    const onProgram = await this.isUserOnProgram(viewerId, id);
+    let coachesOwnerOrAthlete = false;
+    if (!onProgram && program.ownerUserId !== viewerId) {
+      // A coach reads a program her client owns or is on (the client detail
+      // screens, the assignment she made). Roster membership, not role.
+      const rows = await db.execute(sql`
+        SELECT 1 FROM ${coachClients} cc
+        WHERE cc.coach_user_id = ${viewerId}
+          AND (cc.client_user_id = ${program.ownerUserId}
+               OR cc.client_user_id IN (SELECT up.user_id FROM ${userPrograms} up WHERE up.program_id = ${id}))
+        LIMIT 1`);
+      coachesOwnerOrAthlete = ((rows as any).rows ?? rows).length > 0;
+    }
+    return canReadProgram(program, { viewerId, onProgram, coachesOwnerOrAthlete }) ? program : undefined;
   }
 
   async getProgram(id: number): Promise<Program | undefined> {
@@ -1221,7 +1272,7 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(programExercises).where(eq(programExercises.programWorkoutId, programWorkoutId));
   }
 
-  async getProgramExerciseScreeningRows(): Promise<Array<{
+  async getProgramExerciseScreeningRows(programIds?: number[]): Promise<Array<{
     programId: number;
     exerciseId: number;
     name: string;
@@ -1243,7 +1294,10 @@ export class DatabaseStorage implements IStorage {
       })
       .from(programExercises)
       .innerJoin(programWorkouts, eq(programWorkouts.id, programExercises.programWorkoutId))
-      .innerJoin(exercises, eq(exercises.id, programExercises.exerciseId));
+      .innerJoin(exercises, eq(exercises.id, programExercises.exerciseId))
+      // Only the programs the caller may see (her library), never every
+      // athlete's program and its moves.
+      .where(programIds ? (programIds.length ? inArray(programWorkouts.programId, programIds) : sql`false`) : undefined);
     return rows;
   }
 
