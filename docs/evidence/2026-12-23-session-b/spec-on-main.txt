@@ -1,0 +1,29 @@
+  ✘  1 [mobile-390] › e2e/program-writes.spec.ts:54:1 › a workout log only opens on a workout she may read; an unplanned set never grows someone else's program or the catalog (3.7s)
+  ✘  2 [mobile-390] › e2e/program-writes.spec.ts:104:1 › a Train With channel's sessions are for its creator and followers only, not the generic program routes (5.5s)
+  1) [mobile-390] › e2e/program-writes.spec.ts:54:1 › a workout log only opens on a workout she may read; an unplanned set never grows someone else's program or the catalog 
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+    Expected: [32m404[39m
+    Received: [31m200[39m
+    > 72 |   expect(foreign.status()).toBe(404);
+      73 |   expect((await bea.request.post("/api/workout-logs", { data: { programWorkoutId: 99_999_999, isFinished: false } })).status()).toBe(404);
+        at /home/claude/training_app_v2/e2e/program-writes.spec.ts:72:28
+    test-results/e2e/program-writes-a-workout-l-27b85-se-s-program-or-the-catalog-mobile-390/test-failed-1.png
+    test-results/e2e/program-writes-a-workout-l-27b85-se-s-program-or-the-catalog-mobile-390/test-failed-2.png
+    Error Context: test-results/e2e/program-writes-a-workout-l-27b85-se-s-program-or-the-catalog-mobile-390/error-context.md
+  2) [mobile-390] › e2e/program-writes.spec.ts:104:1 › a Train With channel's sessions are for its creator and followers only, not the generic program routes 
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+    Expected: [32m404[39m
+    Received: [31m200[39m
+      151 |   expect((await other.request.get(`/api/train-with/${slug}/drops/${dropId}`)).status()).toBe(403);
+    > 152 |   expect((await anon.get(`/api/programs/${dropsProgramId.programId}`)).status()).toBe(404);
+      153 |   expect((await anon.get(`/api/programs/${dropsProgramId.programId}/workouts`)).status()).toBe(404);
+      154 |   expect((await other.request.get(`/api/programs/${dropsProgramId.programId}/workouts`)).status()).toBe(404);
+      155 |   expect((await other.request.get(`/api/program-workouts/${dropsProgramId.programWorkoutId}/exercises`)).status()).toBe(404);
+        at /home/claude/training_app_v2/e2e/program-writes.spec.ts:152:82
+    test-results/e2e/program-writes-a-Train-Wit-50804--the-generic-program-routes-mobile-390/test-failed-1.png
+    test-results/e2e/program-writes-a-Train-Wit-50804--the-generic-program-routes-mobile-390/test-failed-2.png
+    test-results/e2e/program-writes-a-Train-Wit-50804--the-generic-program-routes-mobile-390/test-failed-3.png
+    Error Context: test-results/e2e/program-writes-a-Train-Wit-50804--the-generic-program-routes-mobile-390/error-context.md
+  2 failed
+    [mobile-390] › e2e/program-writes.spec.ts:54:1 › a workout log only opens on a workout she may read; an unplanned set never grows someone else's program or the catalog 
+    [mobile-390] › e2e/program-writes.spec.ts:104:1 › a Train With channel's sessions are for its creator and followers only, not the generic program routes 

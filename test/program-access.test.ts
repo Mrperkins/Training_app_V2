@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { canAssignProgram, canReadProgram, canStartProgram, ownProgramFields } from "../shared/program-access";
+import { canAssignProgram, canReadProgram, canStartProgram, isLibraryProgram, ownProgramFields } from "../shared/program-access";
 import { CATALOG_PROGRAMS } from "../shared/catalog/programs";
 import { programs } from "../shared/schema";
 
@@ -73,4 +73,30 @@ test("migration 0018 keeps exactly the catalog (name, type) pairs in the library
   const pairs = Array.from(sql.matchAll(/\('([^']+)', '([^']+)'\)/g), m => `${m[1]}|${m[2]}`).sort();
   const catalog = CATALOG_PROGRAMS.map(p => `${p.name.toLowerCase()}|${p.type}`).sort();
   assert.deepEqual(pairs, catalog);
+});
+
+// Session B, 2026-12-23: a Train With channel's published sessions are kept
+// in a "creator_drops" program stored as `library`. On `main` `0cb3cea`
+// they were readable by anyone (anonymous included) through the generic
+// program routes, and anyone could start them, though the channel shows
+// non-followers only its look and a paid channel charges for the sessions.
+const channelSessions = { visibility: "library", ownerUserId: null, type: "creator_drops" };
+
+test("a channel's sessions: the creator and live followers read them; nobody else", () => {
+  assert.equal(canReadProgram(channelSessions, none), false);
+  assert.equal(canReadProgram(channelSessions, { ...none, viewerId: "oli" }), false);
+  // Having trained one once (a lapsed follower) or coaching a follower isn't access.
+  assert.equal(canReadProgram(channelSessions, { viewerId: "oli", onProgram: true, coachesOwnerOrAthlete: true }), false);
+  assert.equal(canReadProgram(channelSessions, { ...none, viewerId: "fay", seesChannel: true }), true);
+  assert.equal(canReadProgram(channelSessions, { ...none, viewerId: null, seesChannel: true }), false);
+});
+
+test("a channel's sessions are never started or assigned as a plan, and are not the library", () => {
+  assert.equal(isLibraryProgram(channelSessions), false);
+  assert.equal(canStartProgram(channelSessions, "oli", false), false);
+  assert.equal(canStartProgram(channelSessions, "fay", true, true), false);
+  assert.equal(canAssignProgram(channelSessions, "coach", "fay"), false);
+  // The catalog is unchanged.
+  assert.equal(isLibraryProgram({ ...library, type: "ppl" }), true);
+  assert.equal(canStartProgram({ ...library, type: "ppl" }, "oli", false), true);
 });
