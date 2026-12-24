@@ -1,5 +1,5 @@
 import { CoachDataNotice } from "@/components/coach-data-notice";
-import { GOAL_PROFILES, goalOfProfile, type TrainingGoalKey } from "@shared/training-goals";
+import { GOAL_PROFILES, goalOfProfile, secondaryGoalOf } from "@shared/training-goals";
 import { getCoachPlanRestriction } from "@shared/coach-plan-status";
 import { loadChangeText } from "@shared/weight-entry";
 /**
@@ -1749,10 +1749,12 @@ export default function CoachClientDetail() {
           <h1 className="text-xl font-black tracking-tight" data-testid="text-client-name">
             {displayName || profile?.name || "Client"}
           </h1>
-          <p className="text-xs text-[var(--t4)]">
+          <p className="text-xs text-[var(--t4)]" data-testid="text-client-goal">
             {profile?.age && `${profile.age} yrs · `}
             {profile && GOAL_PROFILES[goalOfProfile(profile)].label}
-            {profile?.secondaryGoal && GOAL_PROFILES[profile.secondaryGoal as TrainingGoalKey] ? ` + ${GOAL_PROFILES[profile.secondaryGoal as TrainingGoalKey].label.toLowerCase()}` : ""}
+            {/* The secondary goal in force, as she and her AI coaches read it:
+                none on a clinical pathway or on top of return to activity. */}
+            {(() => { const sec = profile ? secondaryGoalOf(profile) : null; return sec ? ` + ${GOAL_PROFILES[sec].label.toLowerCase()}` : ""; })()}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">

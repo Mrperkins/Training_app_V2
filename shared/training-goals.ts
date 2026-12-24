@@ -472,11 +472,11 @@ export function goalForAI(p: GoalFields | null | undefined): string {
   if (isClinicalPathway(p.pathway)) {
     return `${label} (set by the ${CLINICAL_PATHWAY_NAMES[p.pathway!]} pathway; that pathway's limits come before any training goal)`;
   }
-  const sec = p.secondaryGoal;
-  if (sec && sec !== goal && (TRAINING_GOAL_KEYS as readonly string[]).includes(sec) && sec !== "return_to_activity") {
-    return `${label}; secondary: ${GOAL_PROFILES[sec as TrainingGoalKey].label.toLowerCase()}`;
-  }
-  return label;
+  // The secondary goal in force (secondaryGoalOf), so every AI prompt agrees
+  // with Profile, coaching memory and her coach's view: none on top of
+  // return to activity (Session B, 2026-12-24).
+  const sec = secondaryGoalOf(p);
+  return sec ? `${label}; secondary: ${GOAL_PROFILES[sec].label.toLowerCase()}` : label;
 }
 
 const RECOVERY_PRIORITY_LABELS: Record<string, string> = {
@@ -499,4 +499,62 @@ export function recoveryPrioritiesForAI(p: GoalFields | null | undefined): strin
   if (!p) return null;
   const pr = GOAL_PROFILES[goalOfProfile(p)].recovery.priorities;
   return pr.map(k => RECOVERY_PRIORITY_LABELS[k] ?? k.replace(/_/g, " ")).join(", ");
+}
+
+// ── Secondary goal (P3, 2026-12-24) ────────────────────────────────────
+//
+// `secondary_goal` has been stored since 2026-12-01 and read by the AI
+// builder (`planForGoals`), every AI coach (`goalForAI`), coaching memory and
+// the coach's client view, but nothing in the app let her set it.
+
+const isGoalKey = (v: unknown): v is TrainingGoalKey =>
+  typeof v === "string" && (TRAINING_GOAL_KEYS as readonly string[]).includes(v);
+
+/** Goals she can add as a secondary goal: anything pickable except her main goal. */
+export function secondaryGoalOptions(primary: TrainingGoalKey): TrainingGoalKey[] {
+  return PICKABLE_TRAINING_GOALS.filter(k => k !== primary);
+}
+
+/**
+ * The secondary goal that is in force: none on a clinical pathway (its limits
+ * come first), none when it is her main goal, none for an unknown value.
+ */
+export function secondaryGoalOf(p: GoalFields | null | undefined): TrainingGoalKey | null {
+  if (!p || isClinicalPathway(p.pathway)) return null;
+  const sec = p.secondaryGoal;
+  if (!isGoalKey(sec) || sec === "return_to_activity") return null;
+  const primary = goalOfProfile(p);
+  // Return to activity is tolerance-led: nothing is added on top of it.
+  if (primary === "return_to_activity") return null;
+  return sec === primary ? null : sec;
+}
+
+/**
+ * What a profile write leaves in `secondary_goal`: `undefined` = unchanged.
+ * A secondary equal to the main goal the write leaves her with is cleared,
+ * whether it was sent now or stored before (moving her main goal to her
+ * secondary goal used to leave both the same).
+ */
+export function secondaryGoalWrite(
+  existing: { trainingGoal?: string | null; secondaryGoal?: string | null } | null | undefined,
+  write: { trainingGoal?: string | null; secondaryGoal?: string | null },
+): TrainingGoalKey | null | undefined {
+  const primary = write.trainingGoal !== undefined ? write.trainingGoal : existing?.trainingGoal ?? null;
+  if (write.secondaryGoal !== undefined) {
+    if (write.secondaryGoal === null || write.secondaryGoal === "return_to_activity") return null;
+    if (!isGoalKey(write.secondaryGoal)) return undefined;
+    return write.secondaryGoal === primary ? null : write.secondaryGoal;
+  }
+  const stored = existing?.secondaryGoal ?? null;
+  return stored && primary && stored === primary ? null : undefined;
+}
+
+/** One plain sentence on how her plan treats the secondary goal (for Profile). */
+export function secondaryGoalSummary(primary: TrainingGoalKey, secondary: TrainingGoalKey, daysAvailable: number): string {
+  const plan = planForGoals({ primary, secondary, daysAvailable });
+  const S = GOAL_PROFILES[secondary].label.toLowerCase();
+  const P = GOAL_PROFILES[primary].label.toLowerCase();
+  return plan.secondaryDose === "concurrent"
+    ? `Trained alongside ${P}, which gets a little less volume.`
+    : `Kept at a maintenance dose; ${P} leads${plan.tradeoffs.some(t => t.includes("interference")) ? ` (${S} work can blunt it)` : ""}.`;
 }

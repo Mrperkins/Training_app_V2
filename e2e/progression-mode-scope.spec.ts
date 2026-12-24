@@ -138,3 +138,59 @@ test("Tag main lifts with APRE-10 works while others share the template, and tag
     await close();
   }
 });
+
+// Session B (2026-12-24), A's evaluation ask: a VBT per-athlete row end to
+// end. Her coach's MVT and target velocity drive her own velocity maths (LVP
+// e1RM at that MVT, drop check against that target, the coach's fatigue
+// suggestion); another athlete on the template gets none of it, and the
+// numbers go when the mode does.
+test("A coach's VBT row with MVT and target velocity drives her velocity maths only", async ({ browser }) => {
+  const { ps: [coach, ana, bea], close } = await pages(browser, 3);
+  try {
+    await coachAccount(coach);
+    const { day1 } = await athleteWithProgram(ana, TEMPLATE);
+    await athleteWithProgram(bea, TEMPLATE);
+    const anaId = await join(coach, ana);
+    const [slot] = await day1Slots(ana, day1.id);
+
+    const set = await coach.request.patch(`/api/coach/program-exercises/${slot.id}/progression-mode`, {
+      data: { clientUserId: anaId, mode: "vbt", vbtMvtMps: 0.25, vbtTargetVelocityMps: 0.6 },
+    });
+    expect(set.status(), await set.text()).toBe(200);
+    expect(await set.json()).toMatchObject({ progressionMode: "vbt", vbtMvtMps: 0.25, vbtTargetVelocityMps: 0.6, scope: "client" });
+    expect((await day1Slots(ana, day1.id))[0]).toMatchObject({ progressionMode: "vbt", vbtMvtMps: 0.25, vbtTargetVelocityMps: 0.6 });
+    expect((await day1Slots(bea, day1.id))[0]).toMatchObject({ progressionMode: null, vbtMvtMps: null, vbtTargetVelocityMps: null });
+
+    type Sample = { baselineMps: number | null; drop: { level: string; dropPct: number } | null; lvpFit: { mvtMps: number; e1RmLb: number } | null; suggestionId: number | null };
+    const post = (page: Page, weightLb: number, velocityMps: number) =>
+      page.request.post("/api/workout/vbt/sample", { data: { programExerciseId: slot.id, weightLb, velocityMps } });
+    for (const [w, v] of [[95, 0.9], [135, 0.7]] as const) {
+      const r = await post(ana, w, v);
+      expect(r.status(), await r.text()).toBe(200);
+    }
+    // 20% under the coach's 0.60 m/s target: a stop-level drop, and his fatigue suggestion.
+    const third = await post(ana, 185, 0.48);
+    expect(third.status(), await third.text()).toBe(200);
+    const s = await third.json() as Sample;
+    expect(s.baselineMps).toBe(0.6);
+    expect(s.drop).toMatchObject({ level: "stop", dropPct: 20 });
+    expect(s.suggestionId).not.toBeNull();
+    // Her load-velocity profile is solved at the coach's MVT, not the default.
+    expect(s.lvpFit?.mvtMps).toBe(0.25);
+    expect(s.lvpFit!.e1RmLb).toBeGreaterThan(185);
+
+    // Bea, on the same template, is not in VBT mode.
+    const beaSample = await post(bea, 135, 0.7);
+    expect(beaSample.status(), await beaSample.text()).toBe(400);
+
+    // Another mode takes the VBT numbers with it.
+    const apre = await coach.request.patch(`/api/coach/program-exercises/${slot.id}/progression-mode`, {
+      data: { clientUserId: anaId, mode: "apre-6", vbtMvtMps: 0.25, vbtTargetVelocityMps: 0.6 },
+    });
+    expect(apre.status(), await apre.text()).toBe(200);
+    expect((await day1Slots(ana, day1.id))[0]).toMatchObject({ progressionMode: "apre-6", vbtMvtMps: null, vbtTargetVelocityMps: null });
+    expect((await post(ana, 135, 0.7)).status()).toBe(400);
+  } finally {
+    await close();
+  }
+});
