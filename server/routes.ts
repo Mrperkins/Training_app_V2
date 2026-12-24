@@ -72,7 +72,7 @@ import { swapMarkerFilter } from "@shared/swap-marker";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
 import { PRENATAL_NO_DEFICIT_NOTE, PRENATAL_NO_DEFICIT_REASON, deficitBlockedByPathway, withoutDeficit } from "@shared/prenatal-nutrition";
-import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalForAI, goalLabelOf, goalOfProfile, isClinicalPathway, normalizeGoal, recoveryPrioritiesForAI, resolveGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalForAI, goalLabelOf, goalOfProfile, isClinicalPathway, normalizeGoal, recoveryPrioritiesForAI, resolveGoalWrite, secondaryGoalOf, secondaryGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
 import { aiProgramGoalBlock, checkAiProgram, type AiProgramLimits } from "@shared/ai-program";
 import {
   ensemble1RM,
@@ -8147,9 +8147,11 @@ export async function registerRoutes(
     });
     if (resolvedGoal === undefined) delete parsed.data.trainingGoal;
     else parsed.data.trainingGoal = resolvedGoal;
-    if (parsed.data.secondaryGoal && parsed.data.secondaryGoal === (parsed.data.trainingGoal ?? existingProfile?.trainingGoal)) {
-      parsed.data.secondaryGoal = null;
-    }
+    // Never the same as her main goal, whether sent now or stored before
+    // (moving the main goal onto the secondary used to leave both equal).
+    const resolvedSecondary = secondaryGoalWrite(existingProfile, { trainingGoal: parsed.data.trainingGoal, secondaryGoal: parsed.data.secondaryGoal });
+    if (resolvedSecondary === undefined) delete parsed.data.secondaryGoal;
+    else parsed.data.secondaryGoal = resolvedSecondary;
     // The recommended template follows her goal, kit and schedule. The
     // server owns it: a client-sent id (from calculate-macros) is recomputed
     // from what this write leaves her with, so a goal changed in the same
@@ -8212,7 +8214,8 @@ export async function registerRoutes(
     const profile = await storage.upsertUserProfile({ ...snapshotProtected, userId, role: existingProfile?.role || "athlete" });
     // A goal change reaches the AI at once: coaching memory's primary_goal
     // is what every AI surface reads (deterministic refresh, best-effort).
-    if (existingProfile && goalBefore !== goalAfter) {
+    // Her secondary goal is in that line too (secondaryGoalOf).
+    if (existingProfile && (goalBefore !== goalAfter || secondaryGoalOf(existingProfile) !== secondaryGoalOf(profile))) {
       try {
         const { refreshCoachingMemory } = await import("./coaching-memory-service");
         await refreshCoachingMemory(userId);
