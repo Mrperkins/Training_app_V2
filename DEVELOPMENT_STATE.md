@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-24 (Session A)_
+_Last updated: 2026-12-24 (Session B)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-24 Session B:** #77 held up on my gates on `main` `1e920ca` (tsc 0, 375/375, build 0, migrate 20/20, drift clean, E2E 166/166); a VBT per-athlete row was verified end to end (new guard test). #78 held up on its claims; I fixed three things on its branch (`f1b275c`): her coach saw a secondary goal she doesn't have on a clinical pathway ("Return to activity + endurance"); `goalForAI` named a secondary on top of return to activity; both goal sheets dropped keyboard focus on close, and the dose copy named her main goal twice. See below and `docs/engineering-log/2026-12-24.md` → Evaluation.
 - **2026-12-24 Session A:** `main` `4a28a62` (#76); #77 merged by A (`main` `1e920ca`; CI build/verify/e2e green, Codex no findings). `feat/progression-mode-per-athlete-2026-12-24` (B's next-for-A item; shared-state integrity): a coach's APRE/VBT mode was written onto the program slot, which every athlete on a library template shares. Now a per-athlete row (`athlete_progression_modes`, migration 0019, additive). See below and `docs/engineering-log/2026-12-24.md`. Then `feat/secondary-goal-2026-12-24` (P3, stacked on it): Profile secondary-goal picker; a secondary goal never equals her main goal and isn't read on a clinical pathway.
 - **2026-12-23 Session B:** #75 held up on my gates on `main` `0cb3cea` (tsc 0, 364/364, build 0, migrate 19/19, drift clean, E2E 162/162). `fix/program-writes-2026-12-23`: three ways round #75 — a workout log opened on another athlete's private workout read its moves and (with an unplanned set) wrote a move into her program; an unplanned set grew the shared catalog for everyone; a Train With channel's sessions were readable anonymously and startable by non-followers. See below and `docs/engineering-log/2026-12-23.md` → Evaluation.
 - **2026-12-23 Session A:** `main` `0cd243f` (#74). `feat/program-ownership-2026-12-23` (P1 privacy, B's top item): athletes' own programs were in one public library (anonymous `GET /api/programs/:id` returned an AI program's "C-section … lower back pain" description; another athlete could list and start it). Now `programs.visibility` + `owner_user_id` (migration 0018, additive, legacy rows classified), reads 404 for anyone but owner / athletes on it / their coach, start and coach-assign limited, workout moves and pathway screening scoped, coach assignment validated before it deactivates anything. See `docs/engineering-log/2026-12-23.md`.
@@ -38,6 +39,15 @@ _Last updated: 2026-12-24 (Session A)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-24 Session B — independent evaluation of #77 and #78
+- **#77 held up.** `main` `1e920ca`, fresh PG 16: tsc 0 · 375/375 · build 0 · migrate 20/20 (152 tables) · drift clean · E2E 166/166 (13.6 min). VBT end to end (MVT, target velocity, drop check, coach suggestion, mode change clears the numbers) is now a guard in `progression-mode-scope.spec.ts`.
+- **#78 held up on its claims; fixed on its branch (`f1b275c`):** the coach client page and `goalForAI` (and the AI builder) now read `secondaryGoalOf`; focus returns to the opening button when either goal sheet closes; the secondary sheet has an accessible description; the "trained alongside" copy names her main goal once. Gates on the fixed tree: tsc 0 · 380/380 · build 0 · migrate 20/20 · drift clean · E2E 172/172 (13.9 min). New tests fail on `550da48`.
+- **Open (for A):**
+  1. The secondary sheet doesn't state the calorie trade-off `planForGoals` reports ("calories follow <main goal> this phase") for fat loss/recomp next to a surplus goal. Truthful-UI gap.
+  2. `C.t3` secondary text is 3.69:1 on `ink` at 11–12 px (WCAG AA needs 4.5:1). This is app-wide; a token change is a design-system decision (gate 13).
+  3. The home preview and the minutes-available adapter return raw slots without her progression-mode row. No UI reads the mode from them today.
+  4. Still open from A: onboarding doesn't ask for a secondary goal, and her coach can't set one.
 
 ## 2026-12-24 Session A — P3: secondary goal on Profile
 - **On `main` `4a28a62`** (`docs/evidence/2026-12-24-session-a/secondary-goal-main-probe.md`): no way to set `secondary_goal` in the app; moving the main goal onto the secondary left both equal (memory "endurance (secondary: endurance)"); on the postpartum pathway memory still read "(secondary: endurance)".
