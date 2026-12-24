@@ -8969,8 +8969,8 @@ export async function registerRoutes(
       // pathway outranks any choice; otherwise the goal she picked in the
       // builder, else her own goal. Her profile's limits hold either way.
       const limits = aiProgramLimitsFor(profileForAi, quiz);
-      const secondaryGoal = profileForAi?.secondaryGoal && (TRAINING_GOAL_KEYS as readonly string[]).includes(profileForAi.secondaryGoal)
-        ? profileForAi.secondaryGoal as TrainingGoalKey : null;
+      // The secondary goal in force (secondaryGoalOf), as Profile shows it.
+      const secondaryGoal = secondaryGoalOf(profileForAi);
       const goalBlock = aiProgramGoalBlock({
         goal: limits.goal, tolerance: limits.tolerance, secondary: secondaryGoal,
         daysPerWeek: quiz.daysPerWeek, athleteGoalLine: goalForAI(profileForAi),

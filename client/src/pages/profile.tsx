@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
 import { lbToKg, kgToLb } from "@/lib/units";
@@ -2124,7 +2124,7 @@ function TrainingGoalSheet({ open, onOpenChange, profile }: { open: boolean; onO
   });
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }} data-testid="sheet-training-goal">
+      <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }} data-testid="sheet-training-goal" onCloseAutoFocus={returnFocusTo("button-change-training-goal")}>
         <SheetHeader>
           <SheetTitle style={{ color: "var(--t1)", fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 0.5 }}>Training goal</SheetTitle>
         </SheetHeader>
@@ -2207,6 +2207,16 @@ function TrainingGoalSheet({ open, onOpenChange, profile }: { open: boolean; onO
 // builder, every AI coach, coaching memory and her coach's view, but nothing
 // let her set it. The main goal keeps the plan; this sheet says what the
 // secondary gets (planForGoals) and posts only `secondaryGoal`.
+// The goal sheets open from plain buttons (no SheetTrigger), so Radix has
+// nothing to give focus back to on close and it fell to <body> (Session B,
+// 2026-12-24). Give it back to the button that opened the sheet.
+function returnFocusTo(testId: string) {
+  return (e: Event) => {
+    const el = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    if (el) { e.preventDefault(); el.focus(); }
+  };
+}
+
 function SecondaryGoalSheet({ open, onOpenChange, profile }: { open: boolean; onOpenChange: (v: boolean) => void; profile: UserProfile }) {
   const { toast } = useToast();
   const primary = goalOfProfile(profile);
@@ -2232,13 +2242,13 @@ function SecondaryGoalSheet({ open, onOpenChange, profile }: { open: boolean; on
   });
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }} data-testid="sheet-secondary-goal">
+      <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }} data-testid="sheet-secondary-goal" onCloseAutoFocus={returnFocusTo("button-change-secondary-goal")}>
         <SheetHeader>
           <SheetTitle style={{ color: "var(--t1)", fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 0.5 }}>Secondary goal</SheetTitle>
         </SheetHeader>
-        <p style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, marginTop: 8, fontFamily: "var(--font-sans)" }}>
+        <SheetDescription style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, marginTop: 8, fontFamily: "var(--font-sans)" }}>
           {GOAL_PROFILES[primary].label} stays your main goal. A secondary goal gets a smaller dose in programs the AI builds for you, and your AI coach keeps it in mind. Your recommended plan and Quick Workout follow your main goal.
-        </p>
+        </SheetDescription>
         <div
           role="radiogroup"
           aria-label="Secondary goal"

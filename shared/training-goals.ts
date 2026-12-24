@@ -472,11 +472,11 @@ export function goalForAI(p: GoalFields | null | undefined): string {
   if (isClinicalPathway(p.pathway)) {
     return `${label} (set by the ${CLINICAL_PATHWAY_NAMES[p.pathway!]} pathway; that pathway's limits come before any training goal)`;
   }
-  const sec = p.secondaryGoal;
-  if (sec && sec !== goal && (TRAINING_GOAL_KEYS as readonly string[]).includes(sec) && sec !== "return_to_activity") {
-    return `${label}; secondary: ${GOAL_PROFILES[sec as TrainingGoalKey].label.toLowerCase()}`;
-  }
-  return label;
+  // The secondary goal in force (secondaryGoalOf), so every AI prompt agrees
+  // with Profile, coaching memory and her coach's view: none on top of
+  // return to activity (Session B, 2026-12-24).
+  const sec = secondaryGoalOf(p);
+  return sec ? `${label}; secondary: ${GOAL_PROFILES[sec].label.toLowerCase()}` : label;
 }
 
 const RECOVERY_PRIORITY_LABELS: Record<string, string> = {
@@ -555,6 +555,6 @@ export function secondaryGoalSummary(primary: TrainingGoalKey, secondary: Traini
   const S = GOAL_PROFILES[secondary].label.toLowerCase();
   const P = GOAL_PROFILES[primary].label.toLowerCase();
   return plan.secondaryDose === "concurrent"
-    ? `Trained alongside ${P}, with a little less volume for ${P}.`
+    ? `Trained alongside ${P}, which gets a little less volume.`
     : `Kept at a maintenance dose; ${P} leads${plan.tradeoffs.some(t => t.includes("interference")) ? ` (${S} work can blunt it)` : ""}.`;
 }

@@ -43,3 +43,24 @@ test("Profile says what the plan does with it", () => {
   const concurrent = secondaryGoalSummary("hypertrophy", "athletic_performance", 6);
   assert.match(concurrent, /^Trained alongside hypertrophy/);
 });
+
+// Session B (2026-12-24): the AI prompt line agrees with secondaryGoalOf.
+// On 550da48 goalForAI still named a secondary goal on top of return to
+// activity ("Return to activity; secondary: hypertrophy") while Profile and
+// coaching memory read none.
+test("AI prompts name the same secondary goal as Profile and coaching memory", async () => {
+  const { goalForAI } = await import("../shared/training-goals");
+  assert.equal(goalForAI({ trainingGoal: "maximal_strength", secondaryGoal: "endurance" }), "Maximal strength; secondary: endurance");
+  assert.equal(goalForAI({ trainingGoal: "return_to_activity", secondaryGoal: "hypertrophy" }), "Return to activity", "nothing added on top of return to activity");
+  assert.equal(goalForAI({ trainingGoal: "endurance", secondaryGoal: "endurance" }), "Endurance");
+  assert.match(goalForAI({ trainingGoal: "maximal_strength", secondaryGoal: "endurance", pathway: "postpartum" }), /^Return to activity \(set by the postpartum pathway/);
+  for (const p of [
+    { trainingGoal: "maximal_strength", secondaryGoal: "endurance" },
+    { trainingGoal: "return_to_activity", secondaryGoal: "hypertrophy" },
+    { trainingGoal: null, goalType: "gain_muscle", secondaryGoal: "hypertrophy" },
+    { trainingGoal: "fat_loss", secondaryGoal: "nonsense" },
+  ]) {
+    const sec = secondaryGoalOf(p);
+    assert.equal(goalForAI(p).includes("secondary:"), sec !== null, JSON.stringify(p));
+  }
+});
