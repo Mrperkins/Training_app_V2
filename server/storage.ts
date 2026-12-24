@@ -50,7 +50,7 @@ import {
   type ClientImport, type InsertClientImport,
   type ClientImportRow, type InsertClientImportRow,
   type MagicLinkToken, type InsertMagicLinkToken,
-  progressionSuggestions, clientProgramTargets, clientNotifications, aiNotifications,
+  progressionSuggestions, clientProgramTargets, athleteProgressionModes, type AthleteProgressionMode, clientNotifications, aiNotifications,
   velocitySamples, loadVelocityProfiles,
   type VelocitySample, type InsertVelocitySample,
   type LoadVelocityProfile, type InsertLoadVelocityProfile,
@@ -629,11 +629,12 @@ export interface IStorage {
   // ── Task #267 — APRE / VBT autoregulation ─────────────────────────────
   // Per-exercise progression mode override. `mode` is one of "rpe" | "apre-3"
   // | "apre-6" | "apre-10" | "vbt" — null clears it back to RPE default.
-  setProgramExerciseProgressionMode(programExerciseId: number, mode: string | null, vbtOpts?: { mvtMps?: number | null; targetVelocityMps?: number | null }): Promise<ProgramExercise | undefined>;
   getProgramExercise(id: number): Promise<ProgramExercise | undefined>;
   // Active client user ids who have this program assigned via userPrograms.
   // Used by coach-only mutation endpoints to check ownership / prevent IDOR.
   getActiveUserIdsForProgram(programId: number): Promise<string[]>;
+  getAthleteProgressionModes(userId: string, programExerciseIds: number[]): Promise<AthleteProgressionMode[]>;
+  setAthleteProgressionMode(userId: string, programExerciseId: number, mode: string | null, opts: { vbtMvtMps?: number | null; vbtTargetVelocityMps?: number | null; setByUserId: string }): Promise<AthleteProgressionMode>;
   // Manual velocity sample recording (one row per rep on a VBT-opted set).
   createVelocitySample(data: InsertVelocitySample): Promise<VelocitySample>;
   // All samples for a user × exercise, newest first, capped at `limit`.
@@ -3569,17 +3570,36 @@ export class DatabaseStorage implements IStorage {
   }
 
   // ── Task #267 — APRE / VBT autoregulation ─────────────────────────────────
-  async setProgramExerciseProgressionMode(
+  // A coach no longer writes a mode onto a program slot (shared by everyone
+  // on a library template); see setAthleteProgressionMode.
+  // 2026-12-24 — a coach's mode for one athlete's slot (shared/progression-mode.ts).
+  async getAthleteProgressionModes(userId: string, programExerciseIds: number[]): Promise<AthleteProgressionMode[]> {
+    if (programExerciseIds.length === 0) return [];
+    return db.select().from(athleteProgressionModes).where(and(
+      eq(athleteProgressionModes.userId, userId),
+      inArray(athleteProgressionModes.programExerciseId, programExerciseIds),
+    ));
+  }
+
+  async setAthleteProgressionMode(
+    userId: string,
     programExerciseId: number,
     mode: string | null,
-    vbtOpts?: { mvtMps?: number | null; targetVelocityMps?: number | null },
-  ): Promise<ProgramExercise | undefined> {
-    const patch: Partial<ProgramExercise> = { progressionMode: mode };
-    if (vbtOpts && "mvtMps" in vbtOpts) patch.vbtMvtMps = vbtOpts.mvtMps ?? null;
-    if (vbtOpts && "targetVelocityMps" in vbtOpts) patch.vbtTargetVelocityMps = vbtOpts.targetVelocityMps ?? null;
-    const [row] = await db.update(programExercises)
-      .set(patch)
-      .where(eq(programExercises.id, programExerciseId))
+    opts: { vbtMvtMps?: number | null; vbtTargetVelocityMps?: number | null; setByUserId: string },
+  ): Promise<AthleteProgressionMode> {
+    const values = {
+      mode,
+      vbtMvtMps: mode === "vbt" ? opts.vbtMvtMps ?? null : null,
+      vbtTargetVelocityMps: mode === "vbt" ? opts.vbtTargetVelocityMps ?? null : null,
+      setByUserId: opts.setByUserId,
+      updatedAt: new Date(),
+    };
+    const [row] = await db.insert(athleteProgressionModes)
+      .values({ userId, programExerciseId, ...values })
+      .onConflictDoUpdate({
+        target: [athleteProgressionModes.userId, athleteProgressionModes.programExerciseId],
+        set: values,
+      })
       .returning();
     return row;
   }

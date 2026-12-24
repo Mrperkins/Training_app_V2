@@ -37,6 +37,7 @@ import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { signedInUserId } from "./replit_integrations/auth/replitAuth";
 import { canAssignProgram, canStartProgram, ownProgramFields } from "@shared/program-access";
+import { PROGRESSION_MODES, effectiveSlot, effectiveSlots, storedMode } from "@shared/progression-mode";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
 import { sql, and, eq, isNull } from "drizzle-orm";
@@ -2807,7 +2808,9 @@ export async function registerRoutes(
     if (!programWorkout || !(await storage.getReadableProgram(userId, programWorkout.programId))) {
       return res.status(404).json({ message: "Workout not found" });
     }
-    const exercises = await storage.getProgramExercises(programWorkout.id);
+    // Her coach's APRE/VBT choice for her, over the program's own (2026-12-24).
+    const slots = await storage.getProgramExercises(programWorkout.id);
+    const exercises = effectiveSlots(slots, await storage.getAthleteProgressionModes(userId, slots.map(s => s.id)));
     // Task #276 (+ interconnection upgrade) — Athlete-side automatic
     // Low-EA volume cap. When the requesting user's latest EA snapshot is
     // in the clinical low band, every program exercise has its prescribed
@@ -4640,8 +4643,14 @@ export async function registerRoutes(
 
   // Coach: opt an exercise into a non-RPE progression mode. Default mode
   // is RPE (the column is null) — passing mode="rpe" or null clears it.
+  // Coach: set one client's progression mode on one slot of her program.
+  // Default is RPE (no mode) — "rpe" or null puts her on RPE, even on a slot
+  // whose program says APRE. Stored for her only (athlete_progression_modes):
+  // the slot itself is the program's, and a library template's slots are
+  // every athlete's (2026-12-24; before this it rewrote the shared slot).
   const setProgressionModeSchema = z.object({
-    mode: z.enum(["rpe", "apre-3", "apre-6", "apre-10", "vbt"]).nullable(),
+    clientUserId: z.string().min(1),
+    mode: z.enum(PROGRESSION_MODES).nullable(),
     vbtMvtMps: z.number().positive().nullable().optional(),
     vbtTargetVelocityMps: z.number().positive().nullable().optional(),
   });
@@ -4653,31 +4662,33 @@ export async function registerRoutes(
       const id = parseInt(String(req.params.id), 10);
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const parsed = setProgressionModeSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.issues.some(i => i.path[0] === "clientUserId") ? "Name the client (clientUserId): a mode is set for one athlete" : parsed.error.message });
+      }
+      const { clientUserId } = parsed.data;
 
-      // Ownership/authorization: prevent IDOR. The coach may only mutate a
-      // program exercise that belongs to a program currently assigned to one
-      // of their active clients. We walk programExercise → programWorkout →
-      // program, then check userPrograms ∩ coachClients(coach).
+      // She must be this coach's active client, and on the program now.
+      const rel = await storage.getCoachClient(coachId, clientUserId);
+      if (!rel) {
+        return res.status(403).json({ message: "Client not in your roster" });
+      }
       const pe = await storage.getProgramExercise(id);
       if (!pe) return res.status(404).json({ message: "Program exercise not found" });
       const workout = await storage.getProgramWorkout(pe.programWorkoutId);
       if (!workout) return res.status(404).json({ message: "Program workout not found" });
-      const programOwnerIds = await storage.getActiveUserIdsForProgram(workout.programId);
-      const myClients = await storage.getCoachClients(coachId);
-      const myClientIds = new Set(myClients.map((c) => c.clientUserId));
-      const isOwnedByMyClient = programOwnerIds.some((uid) => myClientIds.has(uid));
-      if (!isOwnedByMyClient) {
-        return res.status(403).json({ message: "Program is not assigned to one of your active clients" });
+      const onProgram = await storage.getActiveUserIdsForProgram(workout.programId);
+      if (!onProgram.includes(clientUserId)) {
+        return res.status(403).json({ message: "That program is not assigned to this client" });
       }
 
-      const mode = parsed.data.mode === "rpe" ? null : parsed.data.mode;
-      const updated = await storage.setProgramExerciseProgressionMode(id, mode, {
-        mvtMps: parsed.data.vbtMvtMps ?? null,
-        targetVelocityMps: parsed.data.vbtTargetVelocityMps ?? null,
+      const mode = storedMode(parsed.data.mode);
+      const row = await storage.setAthleteProgressionMode(clientUserId, id, mode, {
+        vbtMvtMps: parsed.data.vbtMvtMps ?? null,
+        vbtTargetVelocityMps: parsed.data.vbtTargetVelocityMps ?? null,
+        setByUserId: coachId,
       });
-      if (!updated) return res.status(404).json({ message: "Program exercise not found" });
-      res.json(updated);
+      // The slot as she now trains it; the program's own slot is unchanged.
+      res.json({ ...effectiveSlot(pe, row), clientUserId, scope: "client" });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -4703,7 +4714,9 @@ export async function registerRoutes(
     if (!workout) return null;
     const owners = await storage.getActiveUserIdsForProgram(workout.programId);
     if (!owners.includes(userId)) return null;
-    return pe;
+    // The mode she trains it in: her coach's row, else the slot's own.
+    const [mine] = await storage.getAthleteProgressionModes(userId, [pe.id]);
+    return effectiveSlot(pe, mine);
   }
 
   // APRE and VBT are set for the slot's prescribed lift. While she has the
@@ -10544,7 +10557,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
         const taggedMainLifts: Array<TaggedMainLift> = [];
 
         for (const w of workouts) {
-          const pes = await storage.getProgramExercises(w.id);
+          const slots = await storage.getProgramExercises(w.id);
+          // Her modes: her coach's rows over the program's own.
+          const pes = effectiveSlots(slots, await storage.getAthleteProgressionModes(clientId, slots.map(p => p.id)));
           for (const pe of pes) {
             const ex = await storage.getExercise(pe.exerciseId);
             if (!ex) continue;
@@ -10632,10 +10647,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
   // active hypertrophy program. Idempotent: only flips exercises that are
   // currently on the default RPE engine; existing APRE/VBT tags are left
   // alone so a coach who has hand-picked APRE-3 or VBT for one lift won't
-  // get clobbered. Note: progressionMode lives on the SHARED program
-  // template (program_exercises.progression_mode) — tagging affects every
-  // athlete on the same program, mirroring the per-exercise mode dropdown
-  // in the existing program-builder page.
+  // get clobbered. The tags are hers only (athlete_progression_modes,
+  // 2026-12-24): the program's slots — a library template's are shared by
+  // every athlete on it — are left as they are.
   app.post("/api/coach/clients/:clientId/programs/:userProgramId/apply-apre-defaults", isAuthenticated, async (req, res) => {
     try {
       const clientId = String(req.params.clientId);
@@ -10659,48 +10673,26 @@ Use evidence-based exercise selection. Include compound movements first, then is
         });
       }
 
-      // Cross-tenant safety: programs are a shared catalog (no
-      // owner/creator column on the table — see shared/schema.ts:30).
-      // Mutating program_exercises.progression_mode here would silently
-      // change autoregulation for every other athlete (and every other
-      // coach) currently running this template. Refuse the bulk-tag when
-      // anyone outside this client is on the same program. The coach can
-      // still set per-exercise APRE modes individually via the existing
-      // PATCH /api/coach/program-exercises/:id/progression-mode flow if
-      // they truly intend a global change to a shared template.
-      const activeUserIds = await storage.getActiveUserIdsForProgram(userProgram.programId);
-      const otherUsers = activeUserIds.filter((u) => u !== clientId);
-      if (otherUsers.length > 0) {
-        return res.status(409).json({
-          message:
-            `This program is shared by ${otherUsers.length} other active athlete(s). ` +
-            `Bulk APRE tagging would change their autoregulation too. ` +
-            `Tag main lifts individually for this client, or duplicate the program first.`,
-          sharedWith: otherUsers.length,
-        });
-      }
-
       const workouts = await storage.getProgramWorkouts(userProgram.programId);
       const updates: Array<{ id: number; name: string; mode: string }> = [];
       let skipped = 0;
 
       for (const w of workouts) {
-        const pes = await storage.getProgramExercises(w.id);
+        const slots = await storage.getProgramExercises(w.id);
+        const pes = effectiveSlots(slots, await storage.getAthleteProgressionModes(clientId, slots.map(p => p.id)));
         for (const pe of pes) {
           const ex = await storage.getExercise(pe.exerciseId);
           if (!ex) continue;
           const recommended = defaultApreProtocolForExercise(ex.name, ex.muscleGroup);
           if (!recommended) continue;
-          // Idempotency: only touch exercises currently on the RPE default.
+          // Idempotency: only touch lifts she is on the RPE default for.
           const currentMode = pe.progressionMode || null;
           if (currentMode && currentMode !== "rpe") {
             skipped++;
             continue;
           }
-          const updated = await storage.setProgramExerciseProgressionMode(pe.id, recommended);
-          if (updated) {
-            updates.push({ id: pe.id, name: ex.name, mode: recommended });
-          }
+          await storage.setAthleteProgressionMode(clientId, pe.id, recommended, { setByUserId: coachId });
+          updates.push({ id: pe.id, name: ex.name, mode: recommended });
         }
       }
 

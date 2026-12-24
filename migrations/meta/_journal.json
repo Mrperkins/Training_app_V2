@@ -134,6 +134,13 @@
       "when": 1797989095493,
       "tag": "0018_program_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798075521195,
+      "tag": "0019_athlete_progression_modes",
+      "breakpoints": true
     }
   ]
 }
