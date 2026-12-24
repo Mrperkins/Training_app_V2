@@ -4417,7 +4417,7 @@ function HypertrophyAutoregCard({ clientId }: { clientId: string }) {
         title: data.updated > 0 ? `Tagged ${data.updated} main lift${data.updated === 1 ? "" : "s"}` : "Nothing to tag",
         description:
           data.updated > 0
-            ? `APRE-10 enabled on ${data.updated} exercise${data.updated === 1 ? "" : "s"} in ${data.programName}. ${data.skipped} skipped (already on APRE/VBT).`
+            ? `APRE-10 enabled on ${data.updated} exercise${data.updated === 1 ? "" : "s"} in ${data.programName}, for this client only. ${data.skipped} skipped (already on APRE/VBT).`
             : `${data.programName}: every detected main lift is already on an autoregulated mode.`,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/coach/clients", clientId, "hypertrophy-summary"] });

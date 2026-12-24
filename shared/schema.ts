@@ -2083,6 +2083,27 @@ export const insertClientProgramTargetSchema = createInsertSchema(clientProgramT
 export type ClientProgramTarget = typeof clientProgramTargets.$inferSelect;
 export type InsertClientProgramTarget = z.infer<typeof insertClientProgramTargetSchema>;
 
+// 2026-12-24 — A coach's progression mode (APRE / VBT / RPE) for ONE athlete
+// on one program slot. `program_exercises.progression_mode` belongs to the
+// program, and library templates are shared by every athlete on them, so a
+// coach tagging her Back Squat APRE-10 must not tag it for everyone else (or
+// for the next athlete who starts the template). A row here wins over the
+// slot's own mode for this athlete only; `mode` null = she is on RPE even if
+// the slot says otherwise. See shared/progression-mode.ts.
+export const athleteProgressionModes = pgTable("athlete_progression_modes", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  programExerciseId: integer("program_exercise_id").notNull(),
+  mode: text("mode"),
+  vbtMvtMps: real("vbt_mvt_mps"),
+  vbtTargetVelocityMps: real("vbt_target_velocity_mps"),
+  setByUserId: text("set_by_user_id"),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => [
+  unique("athlete_progression_mode_unique").on(t.userId, t.programExerciseId),
+]);
+export type AthleteProgressionMode = typeof athleteProgressionModes.$inferSelect;
+
 // ── Task #267 — Velocity-Based Training data ────────────────────────────────
 // Per-rep manually-entered mean concentric velocity samples, used to fit
 // the per-user-per-exercise Load-Velocity Profile and to detect acute
