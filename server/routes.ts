@@ -8974,6 +8974,8 @@ export async function registerRoutes(
       const goalBlock = aiProgramGoalBlock({
         goal: limits.goal, tolerance: limits.tolerance, secondary: secondaryGoal,
         daysPerWeek: quiz.daysPerWeek, athleteGoalLine: goalForAI(profileForAi),
+        // Calories follow her calorie goal, not the program's goals (2026-12-25).
+        calorieGoal: profileForAi?.goalType ? profileForAi.goalType.replace(/_/g, " ") : null,
       });
       const liftUnit = quiz.liftUnit ?? "lb";
 
