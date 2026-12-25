@@ -368,6 +368,12 @@ export interface GoalPlanInput {
   secondary?: TrainingGoalKey | null;
   /** Training days the athlete can actually give. */
   daysAvailable: number;
+  /**
+   * Her calorie goal as she sees it ("Lose fat"), when known. Nutrition sets
+   * calories from it, never from her training goals, so an energy trade-off
+   * names it (Session A, 2026-12-25).
+   */
+  calorieGoal?: string | null;
 }
 
 export interface GoalPlan {
@@ -386,6 +392,12 @@ export interface GoalPlan {
 }
 
 const ENERGY_CONFLICT = new Set(["surplus|deficit", "deficit|surplus"]);
+
+function calorieTradeoff(primaryLabel: string, secondaryLabel: string, calorieGoal?: string | null): string {
+  const cg = calorieGoal?.trim();
+  return `Eating for ${primaryLabel.toLowerCase()} and ${secondaryLabel.toLowerCase()} pull in opposite directions. `
+    + `Your calories follow your calorie goal${cg ? ` (${cg.toLowerCase()})` : ""}, not your training goals.`;
+}
 const INTERFERENCE: Partial<Record<TrainingGoalKey, TrainingGoalKey[]>> = {
   maximal_strength: ["endurance"],
   power: ["endurance"],
@@ -399,7 +411,7 @@ const INTERFERENCE: Partial<Record<TrainingGoalKey, TrainingGoalKey[]>> = {
  * (energy direction, concurrent-training interference, too few days) are
  * resolved toward the primary and surfaced as plain-language trade-offs.
  */
-export function planForGoals({ primary, secondary, daysAvailable }: GoalPlanInput): GoalPlan {
+export function planForGoals({ primary, secondary, daysAvailable, calorieGoal }: GoalPlanInput): GoalPlan {
   const P = GOAL_PROFILES[primary];
   const S = secondary && secondary !== primary ? GOAL_PROFILES[secondary] : null;
   const days = Math.max(1, Math.min(7, Math.round(daysAvailable)));
@@ -429,7 +441,11 @@ export function planForGoals({ primary, secondary, daysAvailable }: GoalPlanInpu
     conditioningShare = conditioningShare * (1 - w) + sMid * w;
     if (secondaryDose === "concurrent") weeklySets = Math.max(P.training.weeklySetsPerMuscle[0], weeklySets - 2);
     if (ENERGY_CONFLICT.has(`${P.nutrition.energy}|${S.nutrition.energy}`)) {
-      tradeoffs.push(`Eating for ${P.label.toLowerCase()} and ${S.label.toLowerCase()} pull in opposite directions; calories follow ${P.label.toLowerCase()} this phase.`);
+      // Calories come from her calorie goal (`goalType` → recommendedCalories),
+      // which no training goal changes. This said "calories follow
+      // hypertrophy this phase", which was false for an athlete whose calorie
+      // goal is fat loss, and the AI builder told her so (2026-12-25).
+      tradeoffs.push(calorieTradeoff(P.label, S.label, calorieGoal));
     }
   }
   return {
@@ -547,6 +563,18 @@ export function secondaryGoalWrite(
   }
   const stored = existing?.secondaryGoal ?? null;
   return stored && primary && stored === primary ? null : undefined;
+}
+
+/**
+ * The calorie trade-off of adding this secondary goal, or null when eating
+ * for both goals points the same way. Taken from `planForGoals`, so Profile
+ * and the AI builder say the same thing (Session A, 2026-12-25).
+ */
+export function secondaryGoalCalorieNote(primary: TrainingGoalKey, secondary: TrainingGoalKey, calorieGoal?: string | null): string | null {
+  if (primary === secondary) return null;
+  const P = GOAL_PROFILES[primary].nutrition.energy;
+  const S = GOAL_PROFILES[secondary].nutrition.energy;
+  return ENERGY_CONFLICT.has(`${P}|${S}`) ? calorieTradeoff(GOAL_PROFILES[primary].label, GOAL_PROFILES[secondary].label, calorieGoal) : null;
 }
 
 /** One plain sentence on how her plan treats the secondary goal (for Profile). */

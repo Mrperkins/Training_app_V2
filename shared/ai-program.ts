@@ -325,6 +325,8 @@ export function aiProgramGoalBlock(opts: {
   daysPerWeek: number;
   /** goalForAI(profile): her own goal as the athlete-facing line. */
   athleteGoalLine: string;
+  /** Her calorie goal ("lose fat"): Nutrition sets calories from it, so a trade-off names it. */
+  calorieGoal?: string | null;
 }): string {
   const P = GOAL_PROFILES[opts.goal];
   const t = P.training;
@@ -341,7 +343,7 @@ export function aiProgramGoalBlock(opts: {
     `- Progression: ${t.progression.replace(/_/g, " ")}; ${t.periodization.replace(/_/g, " ")} periodization; a lighter week every ${t.deloadEveryWeeks[0]}–${t.deloadEveryWeeks[1]} weeks.`,
   ];
   if (opts.secondary && opts.secondary !== opts.goal && !tolerance) {
-    const plan = planForGoals({ primary: opts.goal, secondary: opts.secondary, daysAvailable: opts.daysPerWeek });
+    const plan = planForGoals({ primary: opts.goal, secondary: opts.secondary, daysAvailable: opts.daysPerWeek, calorieGoal: opts.calorieGoal });
     const S = GOAL_PROFILES[opts.secondary];
     lines.push(`- Secondary goal: ${S.label.toLowerCase()} at a ${plan.secondaryDose} dose; ${plan.weeklySetsPerMuscle} hard sets per muscle per week; about ${Math.round(plan.conditioningShare * 100)}% of the week on conditioning.`);
     for (const tr of plan.tradeoffs) lines.push(`- Trade-off to state in the description: ${tr}`);

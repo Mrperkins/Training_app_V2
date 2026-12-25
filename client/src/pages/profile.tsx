@@ -7,7 +7,7 @@
  */
 
 import { brandName } from "@/lib/tenant";
-import { GOAL_PROFILES, PICKABLE_TRAINING_GOALS, goalOfProfile, isClinicalPathway, secondaryGoalOf, secondaryGoalOptions, secondaryGoalSummary, type TrainingGoalKey } from "@shared/training-goals";
+import { GOAL_PROFILES, PICKABLE_TRAINING_GOALS, goalOfProfile, isClinicalPathway, secondaryGoalOf, secondaryGoalOptions, secondaryGoalSummary, secondaryGoalCalorieNote, type TrainingGoalKey } from "@shared/training-goals";
 import { EquipmentScanner } from "@/components/equipment-scanner";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS } from "@shared/equipment";
 import { useState, useMemo, useEffect, type ReactNode } from "react";
@@ -2226,6 +2226,10 @@ function SecondaryGoalSheet({ open, onOpenChange, profile }: { open: boolean; on
   const [picked, setPicked] = useState<TrainingGoalKey | "none">(current ?? "none");
   useEffect(() => { if (open) setPicked(current ?? "none"); }, [open, current]);
   const days = profile.daysPerWeek ?? 3;
+  // Calories come from her calorie goal, which this sheet doesn't change. A
+  // secondary goal that eats the other way says so (Session A, 2026-12-25;
+  // the sheet showed only the training trade-off).
+  const calorieGoal = profile.goalType ? GOAL_SUB_TYPE_META[goalSubTypeOf(profile)].label : null;
   const unchanged = picked === (current ?? "none");
   const save = useMutation({
     // Only the secondary goal: echoing the cached profile could put back a
@@ -2235,7 +2239,7 @@ function SecondaryGoalSheet({ open, onOpenChange, profile }: { open: boolean; on
       queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
       onOpenChange(false);
       toast(secondaryGoal
-        ? { title: "Secondary goal set", description: `${GOAL_PROFILES[secondaryGoal].label}. ${secondaryGoalSummary(primary, secondaryGoal, days)}` }
+        ? { title: "Secondary goal set", description: [`${GOAL_PROFILES[secondaryGoal].label}.`, secondaryGoalSummary(primary, secondaryGoal, days), secondaryGoalCalorieNote(primary, secondaryGoal, calorieGoal)].filter(Boolean).join(" ") }
         : { title: "Secondary goal removed", description: `Everything follows ${GOAL_PROFILES[primary].label.toLowerCase()}.` });
     },
     onError: (err: Error) => toast({ title: "Could not change your secondary goal", description: err.message, variant: "destructive" }),
@@ -2267,6 +2271,7 @@ function SecondaryGoalSheet({ open, onOpenChange, profile }: { open: boolean; on
             const isPicked = picked === key;
             const label = key === "none" ? "None" : GOAL_PROFILES[key].label;
             const note = key === "none" ? `Everything follows ${GOAL_PROFILES[primary].label.toLowerCase()}.` : secondaryGoalSummary(primary, key, days);
+            const calorieNote = key === "none" ? null : secondaryGoalCalorieNote(primary, key, calorieGoal);
             return (
               <button
                 key={key}
@@ -2290,6 +2295,9 @@ function SecondaryGoalSheet({ open, onOpenChange, profile }: { open: boolean; on
                   )}
                 </div>
                 <div style={{ color: C.t3, fontSize: 11, marginTop: 2 }}>{note}</div>
+                {calorieNote && (
+                  <div data-testid={`text-secondary-goal-calories-${key}`} style={{ color: C.t2, fontSize: 11, marginTop: 4, lineHeight: 1.45 }}>{calorieNote}</div>
+                )}
               </button>
             );
           })}
@@ -2639,6 +2647,10 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                   ? secondaryGoalSummary(trainingGoal, secondaryGoal, profile.daysPerWeek ?? 3)
                   : "Optional. Something to keep alive alongside your main goal."}
               </div>
+              {secondaryGoal && (() => {
+                const note = secondaryGoalCalorieNote(trainingGoal, secondaryGoal, profile.goalType ? GOAL_SUB_TYPE_META[goalSubTypeOf(profile)].label : null);
+                return note ? <div data-testid="text-secondary-goal-calories" style={{ color: C.t2, fontSize: 11, marginTop: 4, lineHeight: 1.4, fontFamily: "var(--font-sans)" }}>{note}</div> : null;
+              })()}
             </div>
             <button
               type="button"
