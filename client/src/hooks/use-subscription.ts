@@ -20,6 +20,8 @@ export interface SubscriptionData {
   canUseFormCheck: boolean;
   /** Her coach's paid plan covers her, whatever her own tier says. */
   coveredByCoach?: boolean;
+  /** Switched off by the coach whose branded app she is in. */
+  offByCoach?: PlanFeature[];
   /** Paid features she can use right now (shared/plan-access.ts). */
   planFeatures?: PlanFeature[];
   features: {

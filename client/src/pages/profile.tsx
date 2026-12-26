@@ -1125,7 +1125,7 @@ function SubscriptionCard() {
 
   const tierBlurb =
     subscription.coveredByCoach
-      ? "Your coach's plan covers nutrition, records, analytics and AI programs."
+      ? "Your access is included by your coach, who chooses what this app offers."
       : tier === "free"
       ? "Logging, rest timers, 1RM tracking and 10 video form checks a day. Upgrade for nutrition, records, analytics and AI programs."
       : tier === "starter"

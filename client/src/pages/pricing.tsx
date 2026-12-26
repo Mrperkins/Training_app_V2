@@ -403,7 +403,7 @@ export default function Pricing() {
             { q: "Can I switch plans any time?", a: "Yes. Upgrades apply right away. Downgrades keep your current plan until the period ends. You can also pause for one, two or three months instead of cancelling." },
             { q: "Do video form checks need Elite?", a: "No. Every plan includes video form checks; the plans differ in how many you get per day. Elite has the highest allowance, and extra checks beyond it are $0.30 each." },
             { q: "What does Lifetime include?", a: "All Pro features, for good. Elite's higher daily form-check allowance needs a monthly or annual plan, because each check has a running cost." },
-            { q: "I train with a coach. Who pays?", a: "Your coach decides. Many coaches include the app in their fee; some sell their own plans inside their branded app." },
+            { q: "I train with a coach. Who pays?", a: "It depends how you joined. In your coach's own branded app, your coach sets what's included and any price. If you use Aithos and join a coach here, you pay for your Aithos plan and your coach's fee separately." },
           ].map((f, i, arr) => (
             <div key={f.q} style={{ borderTop: `1px solid ${C.line}`, borderBottom: i === arr.length - 1 ? `1px solid ${C.line}` : "none", padding: "22px 0" }}>
               <div style={{ fontSize: 18, fontWeight: 600, color: C.t1, letterSpacing: "-0.01em" }}>{f.q}</div>

@@ -75,7 +75,8 @@ async function appByHost(host: string): Promise<CoachApp | null> {
   return row ?? null;
 }
 
-async function appForMember(userId: string): Promise<CoachApp | null> {
+/** The published branded app this account is in, or null for an ordinary Aithos user. */
+export async function appForMember(userId: string): Promise<CoachApp | null> {
   const hit = memberCache.get(userId);
   if (hit && Date.now() - hit.at < TTL) {
     if (!hit.coachUserId) return null;
@@ -83,7 +84,8 @@ async function appForMember(userId: string): Promise<CoachApp | null> {
     return app?.published ? app : null;
   }
   const rel = await storage.getClientCoach(userId).catch(() => undefined);
-  const app = rel ? await appForCoach(rel.coachUserId) : null;
+  // An Aithos user who found this coach herself isn't in the coach's app.
+  const app = rel && rel.joinedVia !== "found_coach" ? await appForCoach(rel.coachUserId) : null;
   const published = app?.published ? app : null;
   memberCache.set(userId, { coachUserId: published?.coachUserId ?? null, at: Date.now() });
   return published;
@@ -308,7 +310,13 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       if (!a) return res.json({ joined: false });
       if (a.coachUserId === userId) return res.json({ joined: false });
       const rel = await storage.getClientCoach(userId);
-      if (rel?.coachUserId === a.coachUserId) return res.json({ joined: true, already: true });
+      if (rel?.coachUserId === a.coachUserId) {
+        if (rel.joinedVia === "found_coach") {
+          await storage.moveClientIntoCoachApp(a.coachUserId, userId);
+          memberCache.delete(userId);
+        }
+        return res.json({ joined: true, already: true });
+      }
       if (rel) return res.json({ joined: false, otherCoach: true });
       const r = await deps.addToRoster(a.coachUserId, userId);
       memberCache.delete(userId);

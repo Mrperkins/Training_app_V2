@@ -63,7 +63,11 @@ test("with a coach: only the coach can clear her, and is told", async ({ page, b
   const alert = (await json<Alert[]>(coach.request, "/api/coach/alerts")).find((a) => a.type === "medical_clearance");
   expect(alert, "the coach has an alert").toBeTruthy();
 
-  const ack = await coach.request.post(`/api/coach/clients/${alert!.clientUserId}/assessments/parq_plus/acknowledge`, { data: { note: "Cardiology cleared her 12/20" } });
+  // The coach has to go over it with her first.
+  const url = `/api/coach/clients/${alert!.clientUserId}/assessments/parq_plus/acknowledge`;
+  expect((await coach.request.post(url, { data: { note: "ok" } })).status()).toBe(400);
+  expect((await start(page)).status()).toBe(423);
+  const ack = await coach.request.post(`/api/coach/clients/${alert!.clientUserId}/assessments/parq_plus/acknowledge`, { data: { note: "Cardiology cleared her 12/20", reviewedWithAthlete: true } });
   expect(ack.ok(), await ack.text()).toBeTruthy();
   expect((await start(page)).ok()).toBeTruthy();
   await ctx.close();
