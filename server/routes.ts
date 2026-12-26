@@ -18888,7 +18888,14 @@ Return ONLY valid JSON with this exact structure:
       const checkin = await storage.getCoachCheckin(checkinId);
       if (!checkin) return res.status(404).json({ message: "Check-in not found" });
       if (checkin.athleteUserId !== userId) return res.status(403).json({ message: "Not your check-in" });
+      const withdrawn = { message: "You're no longer coached by this coach, so this check-in was withdrawn." };
+      if (checkin.status === "dismissed") return res.status(410).json(withdrawn);
       if (checkin.status !== "pending") return res.status(409).json({ message: "Already responded" });
+      // Only to a coach she has now: leaving a coach stops her data reaching him.
+      if (!(await storage.getCoachClient(checkin.coachUserId, userId))) {
+        await storage.updateCoachCheckin(checkinId, { status: "dismissed" });
+        return res.status(410).json(withdrawn);
+      }
 
       const { adherenceScore, bodyWeightLb, energyScore, notes, photoUrl } = req.body;
       if (adherenceScore != null && (typeof adherenceScore !== "number" || adherenceScore < 1 || adherenceScore > 5 || !Number.isInteger(adherenceScore))) {

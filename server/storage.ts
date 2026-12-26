@@ -893,6 +893,8 @@ export interface IStorage {
   getCoachCheckin(id: number): Promise<CoachCheckin | undefined>;
   listCoachCheckinsForAthlete(coachUserId: string, athleteUserId: string): Promise<CoachCheckin[]>;
   getPendingCheckinsForAthlete(athleteUserId: string): Promise<CoachCheckin[]>;
+  /** Ending coaching: her unanswered check-ins from that coach are withdrawn. */
+  dismissPendingCheckins(coachUserId: string, athleteUserId: string): Promise<void>;
   updateCoachCheckin(id: number, data: Partial<CoachCheckin>): Promise<CoachCheckin>;
   createCoachCheckinResponse(data: InsertCoachCheckinResponse): Promise<CoachCheckinResponse>;
   getCheckinResponse(checkinId: number): Promise<CoachCheckinResponse | undefined>;
@@ -5430,11 +5432,25 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getPendingCheckinsForAthlete(athleteUserId: string): Promise<CoachCheckin[]> {
+    // Only from a coach she has now: a coach she left (or who removed her)
+    // doesn't get answers, so she isn't asked for them.
     return db
       .select()
       .from(coachCheckins)
-      .where(and(eq(coachCheckins.athleteUserId, athleteUserId), eq(coachCheckins.status, "pending")))
+      .where(and(
+        eq(coachCheckins.athleteUserId, athleteUserId),
+        eq(coachCheckins.status, "pending"),
+        sql`EXISTS (SELECT 1 FROM coach_clients cc WHERE cc.coach_user_id = ${coachCheckins.coachUserId} AND cc.client_user_id = ${athleteUserId})`,
+      ))
       .orderBy(desc(coachCheckins.sentAt));
+  }
+
+  async dismissPendingCheckins(coachUserId: string, athleteUserId: string): Promise<void> {
+    await db.update(coachCheckins).set({ status: "dismissed" }).where(and(
+      eq(coachCheckins.coachUserId, coachUserId),
+      eq(coachCheckins.athleteUserId, athleteUserId),
+      eq(coachCheckins.status, "pending"),
+    ));
   }
 
   async updateCoachCheckin(id: number, data: Partial<CoachCheckin>): Promise<CoachCheckin> {
