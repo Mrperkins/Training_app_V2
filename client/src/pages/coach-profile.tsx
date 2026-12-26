@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { WEARABLES_ENABLED } from "@shared/features";
 import { useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -556,7 +557,7 @@ export default function CoachProfilePage() {
             { kind: "link" as const, href: "/coach/settings", icon: Palette, label: "Branding & White-Label", desc: "Business name, logo, colors", color: C.orchid },
             { kind: "link" as const, href: "/coach/migration", icon: Upload, label: "Bulk Import", desc: "Migrate athletes from another platform", color: C.sapphire },
             { kind: "portal" as const, icon: CreditCard, label: "Stripe Billing Portal", desc: "Update card, view invoices, cancel", color: C.emerald },
-            { kind: "link" as const, href: "/connections", icon: Heart, label: "Wearable Connections", desc: "Connect your own Garmin / WHOOP", color: C.crimson },
+            ...(WEARABLES_ENABLED ? [{ kind: "link" as const, href: "/connections", icon: Heart, label: "Wearable Connections", desc: "Connect your own Garmin / WHOOP", color: C.crimson }] : []),
           ].map(item => (
             <div
               key={item.label}

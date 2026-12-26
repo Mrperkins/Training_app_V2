@@ -489,10 +489,12 @@ export interface IStorage {
   getCoachClient(coachUserId: string, clientUserId: string): Promise<CoachClient | undefined>;
   updateCoachClient(coachUserId: string, clientUserId: string, data: Partial<{ notes: string | null; checkinTemplateNote: string | null }>): Promise<CoachClient | undefined>;
   addCoachClient(data: InsertCoachClient): Promise<CoachClient>;
+  moveClientIntoCoachApp(coachUserId: string, clientUserId: string): Promise<void>;
   tryAddCoachClientAtomic(
     coachUserId: string,
     clientUserId: string,
     limit: number,
+    joinedVia?: "app" | "found_coach",
   ): Promise<
     | { ok: true; rel: CoachClient; count: number; alreadyJoined: boolean }
     | { ok: false; count: number; limit: number }
@@ -2786,6 +2788,7 @@ export class DatabaseStorage implements IStorage {
     coachUserId: string,
     clientUserId: string,
     limit: number,
+    joinedVia: "app" | "found_coach" = "app",
   ): Promise<
     | { ok: true; rel: CoachClient; count: number; alreadyJoined: boolean }
     | { ok: false; count: number; limit: number }
@@ -2818,10 +2821,16 @@ export class DatabaseStorage implements IStorage {
       }
       const [created] = await tx
         .insert(coachClients)
-        .values({ coachUserId, clientUserId })
+        .values({ coachUserId, clientUserId, joinedVia })
         .returning();
       return { ok: true as const, rel: created, count: count + 1, alreadyJoined: false };
     });
+  }
+
+  /** She signed in at the coach's own app address, so she is in that app from now on. */
+  async moveClientIntoCoachApp(coachUserId: string, clientUserId: string): Promise<void> {
+    await db.update(coachClients).set({ joinedVia: "app" })
+      .where(and(eq(coachClients.coachUserId, coachUserId), eq(coachClients.clientUserId, clientUserId)));
   }
 
   async removeCoachClient(coachUserId: string, clientUserId: string): Promise<void> {

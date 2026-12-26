@@ -40,6 +40,7 @@ export const tint = (color: string, pct: number) =>
   `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
 export const PATHS: Record<string, string> = {
+  lock: "M5 11h14a2 2 0 012 2v7a2 2 0 01-2 2H5a2 2 0 01-2-2v-7a2 2 0 012-2zM7 11V7a5 5 0 0110 0v4",
   bolt: "M13 2L4.5 13H11L9 22L19.5 9H13Z",
   fire: "M12 2C12 2 7 7.5 7 12a5 5 0 0010 0C17 7.5 12 2 12 2zM9.5 15.5c-.3-1.5.5-3 1.5-4 .7 1.2 1.4 2.5 1 4a2 2 0 01-2.5 0z",
   trophy: "M6 9H4.5a2.5 2.5 0 010-5H6M18 9h1.5a2.5 2.5 0 000-5H18M4 22h16M12 17v5M6 4h12v9a6 6 0 01-12 0z",

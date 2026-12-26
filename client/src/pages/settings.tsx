@@ -3,6 +3,7 @@
 // existing Stripe portal endpoint. The UI deliberately uses the standard
 // shadcn primitives (Card / Button / Input / Switch) so it inherits the
 // Aithōs dark-only theme tokens without any per-page color work.
+import { WEARABLES_ENABLED } from "@shared/features";
 import { SKINS, resolveSkinId } from "@/lib/skins";
 import { AiUsagePanel } from "@/components/ai-usage";
 import { useTenant, PoweredBy } from "@/lib/tenant";
@@ -570,7 +571,7 @@ export default function SettingsPage() {
             <AiUsagePanel />
           </SectionCard>
           <NotificationsSection prefs={prefs} />
-          <ConnectionsSection />
+          {WEARABLES_ENABLED && <ConnectionsSection />}
           <AccountSection />
           <DataSection />
           {tenant ? (

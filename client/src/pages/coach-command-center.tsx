@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { WEARABLES_ENABLED } from "@shared/features";
 import { useMemo, useState, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -401,7 +402,7 @@ function buildAlertGroups(
     { key: "biomarker", label: "Biomarker Triage", color: C.crimson, rows: biomarker },
     { key: "lowEa", label: "Low Energy Availability", color: C.crimson, rows: lowEa },
     { key: "stateTransitions", label: "State Transitions", color: C.crimson, rows: stateTransitions },
-    { key: "wearableSync", label: "Wearable Sync Failing", color: C.amber, rows: wearableSync },
+    ...(WEARABLES_ENABLED ? [{ key: "wearableSync" as const, label: "Wearable Sync Failing", color: C.amber, rows: wearableSync }] : []),
   ];
 }
 
@@ -516,6 +517,7 @@ export default function CoachCommandCenter() {
   const churnRiskQuery = useQuery<ChurnRiskSnapshot[]>({ queryKey: ["/api/coach/churn-risk"] });
   const wearableSyncQuery = useQuery<{ failing: WearableSyncFailingRow[] }>({
     queryKey: ["/api/coach/wearable-sync-status"],
+    enabled: WEARABLES_ENABLED,
   });
   const suggestionsQuery = useQuery<ProgressionSuggestion[]>({
     queryKey: ["/api/coach/progression/suggestions", "pending", "limit", 5],

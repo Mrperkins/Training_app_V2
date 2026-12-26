@@ -1,4 +1,5 @@
 import { useCapabilities, AI_ONLY_PATHS } from "@/lib/capabilities";
+import { WEARABLES_ENABLED } from "@shared/features";
 import { useTenant, PoweredBy } from "@/lib/tenant";
 import { useEffect, useMemo, useRef } from "react";
 import { Link, useLocation } from "wouter";
@@ -85,7 +86,7 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
     title: "Account",
     items: [
       { label: "Profile", href: "/profile", icon: "person" },
-      { label: "Connections", href: "/connections", icon: "refresh" },
+      ...(WEARABLES_ENABLED ? [{ label: "Connections", href: "/connections", icon: "refresh" }] : []),
       { label: "Creator studio", href: "/studio", icon: "bolt" },
       { label: "Settings", href: "/settings", icon: "pencil" },
       { label: "Plans", href: "/pricing", icon: "bolt" },

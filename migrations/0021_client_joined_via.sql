@@ -1,0 +1,1 @@
+ALTER TABLE "coach_clients" ADD COLUMN "joined_via" text;

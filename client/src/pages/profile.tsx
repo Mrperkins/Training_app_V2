@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { WEARABLES_ENABLED } from "@shared/features";
 import { brandName } from "@/lib/tenant";
 import { GOAL_PROFILES, PICKABLE_TRAINING_GOALS, goalOfProfile, isClinicalPathway, secondaryGoalOf, secondaryGoalOptions, secondaryGoalSummary, secondaryGoalCalorieNote, type TrainingGoalKey } from "@shared/training-goals";
 import { EquipmentScanner } from "@/components/equipment-scanner";
@@ -1123,14 +1124,16 @@ function SubscriptionCard() {
     : null;
 
   const tierBlurb =
-    tier === "free"
-      ? "Upgrade to unlock nutrition tracking, analytics, AI program generation, and more."
+    subscription.coveredByCoach
+      ? "Your access is included by your coach, who chooses what this app offers."
+      : tier === "free"
+      ? "Logging, rest timers, 1RM tracking and 10 video form checks a day. Upgrade for nutrition, records, analytics and AI programs."
       : tier === "starter"
-      ? "Nutrition tracking and 15 AI form checks per day. Upgrade for AI programs and analytics."
+      ? "Nutrition tracking, personal records and 15 video form checks a day. Upgrade for AI programs and analytics."
       : tier === "pro"
-      ? "Nutrition, analytics, AI programs, and body recomp. Upgrade to Elite for AI video coaching."
+      ? "Nutrition, analytics, AI programs, body recomp and 30 video form checks a day. Elite raises that to 150."
       : tier === "elite"
-      ? "Full access including AI Video Coach (150 checks/day) and AI Spotter Mode."
+      ? "Everything in Pro, with 150 video form checks a day."
       : `Lifetime Pro access. Thanks for backing ${brandName()}.`;
 
   const isPaid = tier !== "free";
@@ -3576,7 +3579,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
         const wellnessTools = [
           { href: "/creatine", icIc: "drop", label: "Creatine Tracker", desc: "Track saturation levels", color: C.volt },
           { href: "/workout-music", icIc: "activity", label: "Workout Music", desc: "Playlists for training", color: "#d946ef" },
-          { href: "/connections", icIc: "heart", label: "Wearable Connections", desc: "Sync Garmin, WHOOP, HealthKit", color: "#ec4899" },
+          ...(WEARABLES_ENABLED ? [{ href: "/connections", icIc: "heart", label: "Wearable Connections", desc: "Sync Garmin, WHOOP, HealthKit", color: "#ec4899" }] : []),
           { href: "/settings", icIc: "person", label: "Settings", desc: "Units, notifications, account, data, subscription", color: C.t2 },
         ];
 

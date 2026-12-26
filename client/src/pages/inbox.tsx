@@ -379,7 +379,7 @@ function EmptyState() {
         You're all caught up
       </div>
       <div style={{ fontSize: 12, color: C.t4, lineHeight: 1.5 }}>
-        New AI insights will appear here as you train, log meals, and sync wearables.
+        New AI insights will appear here as you train, log meals and check in.
       </div>
     </div>
   );

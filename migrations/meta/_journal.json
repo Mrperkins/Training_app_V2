@@ -148,6 +148,13 @@
       "when": 1798256910175,
       "tag": "0020_exercise_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798261022150,
+      "tag": "0021_client_joined_via",
+      "breakpoints": true
     }
   ]
 }

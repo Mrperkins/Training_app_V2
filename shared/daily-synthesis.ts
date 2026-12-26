@@ -344,7 +344,7 @@ function buildHeadline(directive: TrainingDirective, s: DailySynthesisSignals, k
   if (drivers.length === 1 && drivers[0] === "readiness:unknown" && kcalDelta === 0) {
     // A logged workout alone does not change readiness, so do not tell the
     // athlete it will — only recovery inputs move this.
-    return "Not enough recovery data yet — log sleep or a daily check-in (or connect a wearable) for a personalised read.";
+    return "Not enough recovery data yet — log sleep or a daily check-in for a personalised read.";
   }
   if (kcalDelta >= 400) return "Green to train — but eat more, your energy is running low.";
   if (s.cyclePhase === "follicular" || s.cyclePhase === "ovulatory") return "Green across the board — great day to push for PRs.";

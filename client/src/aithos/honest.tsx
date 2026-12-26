@@ -6,7 +6,9 @@
 // this module supplies the five screens once, so all skins show identical,
 // truthful content: real data or an honest empty state — never prototype
 // values — and native logging sheets instead of detours to legacy pages.
+import { WEARABLES_ENABLED } from "@shared/features";
 import { useClearancePending } from "@/components/medical-gate";
+import { PlanLockCard, usePlanLocked } from "@/components/plan-lock";
 import { useTenant } from "@/lib/tenant";
 import { brandAccents } from "@shared/white-label";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -569,7 +571,7 @@ function TodayPlan({ wk, go }) {
           <div style={{ flex: "1 1 160px", minWidth: 0 }}>
             <div style={{ color: T.t1, fontSize: 14, fontWeight: 500 }}>How are you today?</div>
             <Body size={12}>
-              {D.objectiveReadiness
+              {WEARABLES_ENABLED && D.objectiveReadiness
                 ? "Your wearable covers the numbers — 30 seconds on how you feel completes the picture."
                 : "30 seconds on sleep, stress and soreness sets today's load."}
             </Body>
@@ -601,6 +603,7 @@ function FuelSummary({ onLog }) {
   const D = useAithosData();
   const { T } = useKit();
   const pct = D.kcalTarget ? (D.kcalConsumed / D.kcalTarget) * 100 : 0;
+  if (usePlanLocked("nutrition")) return <PlanLockCard feature="nutrition" />;
   return (
     <Panel>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -650,8 +653,8 @@ export function HomeScreen() {
         </Panel>
       ) : wk && D.checkedInToday != null ? null : (
         <Empty testId="empty-recovery" title="Recovery isn't tracked yet"
-          body="Log last night's sleep or connect a wearable and your readiness shows up here — until then, train as programmed."
-          actions={[{ label: "Daily check-in", to: "/recovery", onClick: () => go("/recovery") }, { label: "Log sleep", to: "/sleep", onClick: () => go("/sleep") }, { label: "Connect a wearable", to: "/connections", onClick: () => go("/connections") }]} />
+          body={`Log last night's sleep${WEARABLES_ENABLED ? " or connect a wearable" : " or check in"} and your readiness shows up here. Until then, train as programmed.`}
+          actions={[{ label: "Daily check-in", to: "/recovery", onClick: () => go("/recovery") }, { label: "Log sleep", to: "/sleep", onClick: () => go("/sleep") }, ...(WEARABLES_ENABLED ? [{ label: "Connect a wearable", to: "/connections", onClick: () => go("/connections") }] : [])]} />
       )}
 
 
@@ -718,8 +721,8 @@ export function RecoveryScreen() {
       sub={D.live.recovery ? undefined : "Nothing logged yet."}>
       {!D.live.recovery ? (
         <Empty testId="empty-recovery" title="No recovery data yet"
-          body="Readiness, HRV and sleep trends build from what you log. Enter last night's sleep, or connect a wearable to sync automatically."
-          actions={[{ label: "Daily check-in", to: "/recovery", onClick: () => go("/recovery") }, { label: "Log sleep", to: "/sleep", onClick: () => go("/sleep") }, { label: "Connect a wearable", to: "/connections", onClick: () => go("/connections") }]} />
+          body={WEARABLES_ENABLED ? "Readiness, HRV and sleep trends build from what you log. Enter last night's sleep, or connect a wearable to sync automatically." : "Readiness and sleep trends build from what you log. Start with a daily check-in or last night's sleep."}
+          actions={[{ label: "Daily check-in", to: "/recovery", onClick: () => go("/recovery") }, { label: "Log sleep", to: "/sleep", onClick: () => go("/sleep") }, ...(WEARABLES_ENABLED ? [{ label: "Connect a wearable", to: "/connections", onClick: () => go("/connections") }] : [])]} />
       ) : (
         <>
           <Panel pad={22}>
@@ -756,7 +759,7 @@ export function RecoveryScreen() {
           <Btn onClick={() => go("/recovery/tools")} testId="button-recovery-routines">Routines &amp; tools</Btn>
           <Btn onClick={() => go("/pain-report")}>Report pain</Btn>
           <Btn onClick={() => go("/recovery-coach")}>Rehab paths</Btn>
-          <Btn onClick={() => go("/connections")}>Wearables</Btn>
+          {WEARABLES_ENABLED && <Btn onClick={() => go("/connections")}>Wearables</Btn>}
         </div>
       </Panel>
     </Frame>
@@ -870,6 +873,8 @@ export function ProgressScreen() {
   const { T, K } = useKit();
   const [, go] = useLocation();
   const L = D.live;
+  const recordsLocked = usePlanLocked("records");
+  const trendsLocked = usePlanLocked("analytics");
   const nothing = !L.history && !L.strength && !L.bodyComp && !L.prs;
   const sign = (n) => (n > 0 ? `+${n}` : `${n}`);
   return (
@@ -909,7 +914,7 @@ export function ProgressScreen() {
               <div key={l.key} style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 0",
                 borderBottom: i < arr.length - 1 ? `1px solid ${T.line2}` : "none" }}>
                 <div style={{ flex: 1, color: T.t1, fontSize: 13 }}>{l.name}</div>
-                <div style={{ width: 80 }}><Line data={l.data} h={28} w={80} /></div>
+                {l.data.length >= 2 && <div style={{ width: 80 }}><Line data={l.data} h={28} w={80} /></div>}
                 <div style={{ width: 70, textAlign: "right" }}>
                   <Num size={15}>{l.value}</Num>
                   {l.delta && <div style={{ fontFamily: K.font.mono, fontSize: 10, color: T.pos }}>{l.delta}</div>}
@@ -919,6 +924,8 @@ export function ProgressScreen() {
           </div>
         </Panel>
       )}
+      {recordsLocked && L.history && <PlanLockCard feature="records" />}
+      {trendsLocked && L.history && <PlanLockCard feature="analytics" />}
       {L.prs && (
         <Panel>
           <Label>Personal records</Label>
@@ -988,10 +995,12 @@ export function NutritionScreen() {
   const [supp, setSupp] = useState(false);
   const h = D.hydration;
   const last = h.entries[h.entries.length - 1];
+  const locked = usePlanLocked("nutrition");
   const liters = (ml) => (ml / 1000).toFixed(2).replace(/\.?0+$/, "") || "0";
   return (
     <Frame active="nutrition" kicker={D.kickerShort} title="Nutrition"
-      sub={D.kcalTarget ? `${kcal(Math.max(D.kcalTarget - D.kcalConsumed, 0))} kcal left today` : undefined}>
+      sub={D.kcalTarget && !locked ? `${kcal(Math.max(D.kcalTarget - D.kcalConsumed, 0))} kcal left today` : undefined}>
+      {locked ? <PlanLockCard feature="nutrition" /> : <>
       <Panel pad={20}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <Label>Calories</Label>
@@ -1064,6 +1073,7 @@ export function NutritionScreen() {
         )}
         <Btn style={{ width: "100%", marginTop: 12 }} onClick={() => setMeal(true)}>Log a meal</Btn>
       </Panel>
+      </>}
 
       <Panel>
         <Label>Hydration</Label>
@@ -1105,7 +1115,7 @@ export function NutritionScreen() {
         )}
       </Panel>
 
-      <Panel>
+      {!locked && <Panel>
         <Label>Micronutrients</Label>
         {D.micro.length === 0 ? (
           <Body style={{ marginTop: 10 }}>Vitamins and minerals add up from logged foods that carry nutrient data. Search-added foods usually do.</Body>
@@ -1122,7 +1132,7 @@ export function NutritionScreen() {
             ))}
           </div>
         )}
-      </Panel>
+      </Panel>}
       <LogMealSheet open={meal} onClose={() => setMeal(false)} />
       <AddSupplementSheet open={supp} onClose={() => setSupp(false)} />
     </Frame>

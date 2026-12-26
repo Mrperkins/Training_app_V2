@@ -1,4 +1,5 @@
 import { Switch, Route, useLocation, useParams, Link, Redirect } from "wouter";
+import { WEARABLES_ENABLED } from "@shared/features";
 import { queryClient } from "./lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { ABOVE_CHAT_PILL_BOTTOM_CSS } from "@/lib/workout-chat-geometry";
@@ -117,6 +118,7 @@ import PowerProfilePage from "@/pages/power-profile";
 import CleanSportPage from "@/pages/clean-sport";
 import { BrandingProvider } from "@/lib/branding";
 import { MedicalGate } from "@/components/medical-gate";
+import { PlanGate } from "@/components/plan-lock";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu, CoachDesktopSidebar } from "@/components/coach-slide-menu";
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
@@ -218,13 +220,13 @@ function Router() {
       <Route path="/exercises">
         <Redirect to="/programs?tab=exercises" />
       </Route>
-      <Route path="/activity" component={ActivityPage} />
+      <Route path="/activity">{() => <PlanGate feature="records"><ActivityPage /></PlanGate>}</Route>
       <Route path="/recovery" component={Recovery} />
       <Route path="/volume"><Redirect to="/progress" /></Route>
       <Route path="/cardio" component={Cardio} />
       <Route path="/creatine" component={CreatinePage} />
-      <Route path="/recomp" component={RecompQuest} />
-      <Route path="/ai-program" component={AIProgramBuilder} />
+      <Route path="/recomp">{() => <PlanGate feature="recomp"><RecompQuest /></PlanGate>}</Route>
+      <Route path="/ai-program">{() => <PlanGate feature="ai_programs"><AIProgramBuilder /></PlanGate>}</Route>
       <Route path="/analytics"><Redirect to="/progress" /></Route>
       <Route path="/train">{() => <AithosScreen screen="workout" />}</Route>
       <Route path="/progress">{() => <AithosScreen screen="progress" />}</Route>
@@ -243,7 +245,7 @@ function Router() {
           new contracts in production unless ENABLE_COMMITMENT_CONTRACTS=1). */}
       <Route path="/commitment-contract">{import.meta.env.DEV ? <CommitmentContractPage /> : <Redirect to="/goals" />}</Route>
       <Route path="/nutrition">{() => <AithosScreen screen="nutrition" />}</Route>
-      <Route path="/report-card" component={ReportCardPage} />
+      <Route path="/report-card">{() => <PlanGate feature="analytics"><ReportCardPage /></PlanGate>}</Route>
       <Route path="/proposed-updates" component={ProposedUpdatesPage} />
       <Route path="/share/nsv/:id" component={ShareCard} />
       <Route path="/share/:id" component={ShareCard} />
@@ -291,7 +293,7 @@ function Router() {
       <Route path="/coach/billing" component={CoachBillingPage} />
       <Route path="/coach/white-label" component={CoachWhiteLabel} />
       <Route path="/coach/ai-usage" component={CoachAiUsage} />
-      <Route path="/connections" component={ConnectionsPage} />
+      <Route path="/connections">{WEARABLES_ENABLED ? <ConnectionsPage /> : <Redirect to="/" />}</Route>
       <Route path="/settings" component={SettingsPage} />
       <Route path="/coach/client/:clientId" component={CoachClientDetail} />
       <Route path="/coach/client/:clientId/cues" component={CoachCueLibraryPage} />
