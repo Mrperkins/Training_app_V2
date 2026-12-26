@@ -20248,8 +20248,11 @@ async function registerImportRoutes(app: Express): Promise<void> {
       if (ext === "csv" || file.mimetype.includes("csv")) {
         parsed = parseCsv(file.buffer);
         source = "csv";
-      } else if (ext === "xlsx" || ext === "xls" || file.mimetype.includes("sheet")) {
-        parsed = parseXlsx(file.buffer);
+      } else if (ext === "xls") {
+        return res.status(400).json({ message: "This is an older Excel file. Save it as .xlsx or .csv and upload it again." });
+      } else if (ext === "xlsx" || file.mimetype.includes("sheet")) {
+        try { parsed = await parseXlsx(file.buffer); }
+        catch { return res.status(400).json({ message: "That spreadsheet couldn't be opened. Save it again as .xlsx or .csv and retry." }); }
         source = "xlsx";
       } else {
         return res.status(400).json({ message: "Only CSV or XLSX files are supported" });

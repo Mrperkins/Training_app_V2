@@ -392,14 +392,14 @@ function SourceStep({ detail, onNext }: { detail: ImportDetail; onNext: () => vo
           <GhostBtn onClick={() => { fileRef.current && (fileRef.current.accept = ".csv"); fileRef.current?.click(); }} testid="button-source-csv">
             <FileJson className="h-4 w-4" /> CSV
           </GhostBtn>
-          <GhostBtn onClick={() => { fileRef.current && (fileRef.current.accept = ".xlsx,.xls"); fileRef.current?.click(); }} testid="button-source-xlsx">
+          <GhostBtn onClick={() => { fileRef.current && (fileRef.current.accept = ".xlsx"); fileRef.current?.click(); }} testid="button-source-xlsx">
             <FileSpreadsheet className="h-4 w-4" /> XLSX
           </GhostBtn>
         </div>
         <input
           ref={fileRef}
           type="file"
-          accept=".csv,.xlsx,.xls"
+          accept=".csv,.xlsx"
           className="sr-only"
           onChange={(e) => {
             const f = e.target.files?.[0];

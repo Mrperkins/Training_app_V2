@@ -4,7 +4,7 @@
  * Coach onboarding: imports historical client programs from CSV/PDF, normalizes them, and stages translated rows for review.
  */
 
-import * as XLSX from "xlsx";
+import { readSheet } from "read-excel-file/node";
 import Papa from "papaparse";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
@@ -41,12 +41,9 @@ export function parseCsv(buf: Buffer): ParsedSheet {
   });
   return { headers, rows };
 }
-export function parseXlsx(buf: Buffer): ParsedSheet {
-  const wb = XLSX.read(buf, { type: "buffer" });
-  const sheetName = wb.SheetNames[0];
-  if (!sheetName) return { headers: [], rows: [] };
-  const sheet = wb.Sheets[sheetName];
-  const aoa: unknown[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+export async function parseXlsx(buf: Buffer): Promise<ParsedSheet> {
+  const cell = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v ?? "");
+  const aoa: unknown[][] = (await readSheet(buf)).map((row) => row.map(cell));
   if (aoa.length === 0) return { headers: [], rows: [] };
   const headers = (aoa[0] as unknown[]).map((h) => String(h ?? "").trim());
   const rows: Record<string, string>[] = [];
