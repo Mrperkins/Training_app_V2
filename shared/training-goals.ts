@@ -586,3 +586,30 @@ export function secondaryGoalSummary(primary: TrainingGoalKey, secondary: Traini
     ? `Trained alongside ${P}, which gets a little less volume.`
     : `Kept at a maintenance dose; ${P} leads${plan.tradeoffs.some(t => t.includes("interference")) ? ` (${S} work can blunt it)` : ""}.`;
 }
+
+/**
+ * Onboarding's secondary-goal step (P3, Session A 2026-12-26). The main goal
+ * she picked in onboarding, as a canonical key, when it can take a secondary
+ * goal; null when it can't: a clinical pathway (rehab, postpartum, prenatal)
+ * is return to activity, which is tolerance-led, and an unknown or unpicked
+ * goal has no main goal yet. The same rule `secondaryGoalOf` applies.
+ */
+export function onboardingSecondaryPrimary(onboardingGoal: string | null | undefined, pathway: string | null | undefined): TrainingGoalKey | null {
+  if (!onboardingGoal || isClinicalPathway(pathway)) return null;
+  const primary = ONBOARDING_GOAL_TO_TRAINING_GOAL[onboardingGoal];
+  if (!primary || primary === "return_to_activity") return null;
+  return primary;
+}
+
+/**
+ * What onboarding posts as `secondaryGoal`: `undefined` = leave it out (the
+ * step wasn't offered, so a stored value is left alone, as Profile does on a
+ * clinical pathway), `null` = she chose none, else her pick. A pick that is
+ * no longer an option (she went back and made it her main goal, say) is none.
+ */
+export function onboardingSecondaryGoalWrite(onboardingGoal: string | null | undefined, pathway: string | null | undefined, picked: string | null | undefined): TrainingGoalKey | null | undefined {
+  const primary = onboardingSecondaryPrimary(onboardingGoal, pathway);
+  if (!primary) return undefined;
+  if (!picked || !isGoalKey(picked)) return null;
+  return secondaryGoalOptions(primary).includes(picked) ? picked : null;
+}
