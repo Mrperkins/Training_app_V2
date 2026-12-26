@@ -8,7 +8,7 @@
  * but her coach still saw "Return to activity + endurance" (constitution #6:
  * coach and athlete never diverge).
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { evidence, json, register, uniqueEmail } from "./support";
 
 const BASE = {
@@ -75,6 +75,10 @@ test("her coach sees the same secondary goal she does, and none on a clinical pa
 // description; and every "trained alongside" choice named her main goal twice
 // ("Trained alongside maximal strength, with a little less volume for
 // maximal strength.").
+// A sheet starts listening for Escape a few ms after it appears. Pressed sooner
+// than a person could, the key was lost in about 1 of 20 runs.
+const opened = (sheet: Locator) => sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined));
+
 test("keyboard: the goal sheets give focus back, say what they do, and read cleanly @320", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await register(page, { email: uniqueEmail("sgkbd"), firstName: "Rae", intent: "athlete" });
@@ -92,6 +96,7 @@ test("keyboard: the goal sheets give focus back, say what they do, and read clea
   const hypertrophy = sheet.getByTestId("button-secondary-goal-hypertrophy");
   await expect(hypertrophy).toContainText("Trained alongside maximal strength, which gets a little less volume.");
   expect((await hypertrophy.innerText()).match(/maximal strength/gi)?.length).toBe(1);
+  await opened(sheet);
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(add).toBeFocused();
@@ -100,6 +105,7 @@ test("keyboard: the goal sheets give focus back, say what they do, and read clea
   await change.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("sheet-training-goal")).toBeVisible();
+  await opened(page.getByTestId("sheet-training-goal"));
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("sheet-training-goal")).toBeHidden();
   await expect(change).toBeFocused();
