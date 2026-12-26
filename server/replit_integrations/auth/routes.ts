@@ -9,10 +9,12 @@ import passport from "passport";
 import { authStorage, toPublicUser } from "./storage";
 import { isAuthenticated } from "./replitAuth";
 import { z } from "zod";
+import { passwordProblem } from "@shared/password";
+import { confirmEmail, emailConfigured, resetPassword, sendPasswordReset, sendVerification } from "../../account-email";
 
 const registerSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(8),
+  password: z.string(),
   firstName: z.string().min(1).optional(),
   lastName: z.string().min(1).optional(),
   intent: z.enum(["athlete", "coach"]).optional().default("athlete"),
@@ -65,6 +67,8 @@ export function registerAuthRoutes(app: Express): void {
 
     const { email, password, firstName, lastName, intent } = parsed.data;
     const normalizedEmail = email.toLowerCase().trim();
+    const weak = passwordProblem(password, normalizedEmail);
+    if (weak) return res.status(400).json({ message: weak });
 
     try {
       const bcrypt = await import("bcryptjs");
@@ -103,6 +107,7 @@ export function registerAuthRoutes(app: Express): void {
             return res.status(500).json({ message: "Registration succeeded but login failed" });
           }
           res.json(toPublicUser(user));
+          void sendVerification(req, user.id).catch((e) => console.error("Verification email failed:", e));
         });
       });
     } catch (error) {
@@ -148,6 +153,56 @@ export function registerAuthRoutes(app: Express): void {
     })(req, res, next);
   });
 
+  // The answer never says whether the account exists. The work happens after
+  // it, so how long it takes says nothing either.
+  app.post("/api/auth/forgot-password", (req, res) => {
+    const parsed = z.object({ email: z.string().email() }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Enter the email you signed up with." });
+    if (!emailConfigured()) {
+      return res.status(503).json({ message: "We can't send reset emails right now. Write to support@aithos.fit and we'll help." });
+    }
+    res.json({ ok: true });
+    void sendPasswordReset(req, parsed.data.email.toLowerCase().trim()).catch((e) => console.error("Reset email failed:", e));
+  });
+
+  app.post("/api/auth/reset-password", async (req, res) => {
+    const parsed = z.object({ token: z.string().min(20).max(200), password: z.string() }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "This link isn't complete. Open it again from the email." });
+    const weak = passwordProblem(parsed.data.password);
+    if (weak) return res.status(400).json({ message: weak });
+    try {
+      if (!(await resetPassword(parsed.data.token, parsed.data.password))) {
+        return res.status(410).json({ code: "LINK_USED", message: "This link has expired or was already used. Ask for a new one." });
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      console.error("Password reset failed:", e);
+      res.status(500).json({ message: "Couldn't change your password. Try again." });
+    }
+  });
+
+  app.post("/api/auth/confirm-email", async (req, res) => {
+    const token = typeof req.body?.token === "string" ? req.body.token : "";
+    try {
+      if (!(await confirmEmail(token))) return res.status(410).json({ message: "This link has expired or was already used." });
+      res.json({ ok: true });
+    } catch (e) {
+      console.error("Email confirmation failed:", e);
+      res.status(500).json({ message: "Couldn't confirm your email. Try the link again." });
+    }
+  });
+
+  app.post("/api/auth/send-confirmation", isAuthenticated, async (req: any, res) => {
+    try {
+      const r = await sendVerification(req, req.user.claims.sub);
+      const message = { sent: "Sent. Check your inbox.", already: "Your email is already confirmed.", wait: "We've sent a few already. Check your spam folder, or try again in an hour.", unavailable: "We can't send email right now. Try again later." }[r];
+      res.status(r === "sent" || r === "already" ? 200 : r === "wait" ? 429 : 503).json({ message });
+    } catch (e) {
+      console.error("Confirmation email failed:", e);
+      res.status(500).json({ message: "Couldn't send the email. Try again." });
+    }
+  });
+
   // Undo a deletion inside its 30 days, straight after signing in.
   app.post("/api/auth/restore", async (req: any, res) => {
     const user = (req.session as any)?.restoreUser;
@@ -179,6 +234,7 @@ export function registerAuthRoutes(app: Express): void {
   app.get("/api/auth/providers", (_req, res) => {
     res.json({
       email: true,
+      emailDelivery: emailConfigured(),
       google: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     });
   });

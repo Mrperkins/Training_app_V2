@@ -292,6 +292,24 @@ function ConnectionsSection() {
   );
 }
 
+function ConfirmEmailNote({ email, confirmed }: { email: string | null; confirmed: boolean }) {
+  const { data } = useQuery<{ emailDelivery?: boolean }>({ queryKey: ["/api/auth/providers"] });
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!email || confirmed || !data?.emailDelivery) return null;
+  const send = async () => {
+    setBusy(true);
+    const r = await fetch("/api/auth/send-confirmation", { method: "POST", credentials: "include" }).catch(() => null);
+    setNote((await r?.json().catch(() => null))?.message ?? "Couldn't send the email. Try again.");
+    setBusy(false);
+  };
+  return (
+    <p className="text-sm text-muted-foreground mt-2" data-testid="text-email-unconfirmed">
+      {note ?? <>Not confirmed yet. <button type="button" onClick={send} disabled={busy} className="underline" data-testid="button-send-confirmation">Send the link again</button></>}
+    </p>
+  );
+}
+
 function AccountSection() {
   const { user, logout } = useAuth();
   const { toast } = useToast();
@@ -355,6 +373,7 @@ function AccountSection() {
         <div className="sm:col-span-2">
           <Label>Email</Label>
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} data-testid="input-email" />
+          <ConfirmEmailNote email={user?.email ?? null} confirmed={!!(user as any)?.emailVerifiedAt} />
         </div>
       </div>
       <Button

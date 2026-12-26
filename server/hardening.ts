@@ -65,6 +65,7 @@ export function applyHardening(app: Express) {
     [
       "/api/auth/login", "/api/auth/register", "/api/auth/magic-link",
       "/api/auth/forgot-password", "/api/auth/reset-password",
+      "/api/auth/confirm-email", "/api/auth/send-confirmation", "/api/auth/restore",
       "/api/auth/google", "/api/login", "/api/callback",
     ],
     authLimiter,

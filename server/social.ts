@@ -614,6 +614,17 @@ export function registerSocialRoutes(
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
 
+  // Who sent an invite, for the page a signed-out person sees. A first name is
+  // all it gives, and only to someone holding the link.
+  app.get("/api/invites/:token", async (req, res) => {
+    try {
+      const [inv] = await db.select().from(friendInvites).where(eq(friendInvites.token, String(req.params.token))).limit(1);
+      if (!inv || new Date(inv.expiresAt) < new Date()) return res.json({ valid: false, inviter: null });
+      const [u] = await db.select({ firstName: users.firstName }).from(users).where(eq(users.id, inv.inviterUserId)).limit(1);
+      res.json({ valid: !!u, inviter: u?.firstName ?? null });
+    } catch (e: any) { res.status(500).json({ message: e.message }); }
+  });
+
   app.post("/api/social/invites/:token/accept", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);

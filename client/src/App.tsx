@@ -119,6 +119,8 @@ import CleanSportPage from "@/pages/clean-sport";
 import { BrandingProvider } from "@/lib/branding";
 import { MedicalGate } from "@/components/medical-gate";
 import { PlanGate } from "@/components/plan-lock";
+import { InviteSignedOut } from "@/components/invite-link";
+import { ConfirmEmail, ForgotPassword, ResetPassword } from "@/pages/account-links";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu, CoachDesktopSidebar } from "@/components/coach-slide-menu";
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
@@ -860,15 +862,6 @@ function AppLayout() {
       if (ref) localStorage.setItem("volt_ref", ref);
     } catch {}
   }, []);
-  // Back to where a signed-out visitor was heading ("Sign up to join").
-  useEffect(() => {
-    if (!user) return;
-    let next: string | null = null;
-    try { next = localStorage.getItem(NEXT_KEY); } catch { /* optional */ }
-    if (!next || !next.startsWith("/")) return;
-    try { localStorage.removeItem(NEXT_KEY); } catch { /* optional */ }
-    setTimeout(() => navigate(next!), 0);
-  }, [user]);
   useEffect(() => {
     if (!user) return;
     const ref = localStorage.getItem("volt_ref");
@@ -959,6 +952,23 @@ function AppLayout() {
     staleTime: 60 * 1000,
   });
 
+  // Back to where a signed-out visitor was heading ("Sign up to join"). A new
+  // athlete finishes setup first: every other page sends her to /profile until
+  // then, which used to swallow the link.
+  const setupDone = !!user && !roleLoading && (roleData?.role !== "athlete" || athleteProfile?.onboardingCompleted === true);
+  useEffect(() => {
+    if (!setupDone) return;
+    let next: string | null = null;
+    try { next = localStorage.getItem(NEXT_KEY); } catch { /* optional */ }
+    if (!next || !next.startsWith("/") || next.startsWith("//")) return;
+    // Setup ends by going somewhere itself; go after it.
+    const t = setTimeout(() => {
+      try { localStorage.removeItem(NEXT_KEY); } catch { /* optional */ }
+      navigate(next!);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [setupDone]);
+
   // Read the affiliate launch feature flag once at the layout level. When
   // the flag is OFF, every public-facing affiliate surface (marketing
   // page, dashboard route) is hidden behind a 404. The /affiliate/admin
@@ -1002,9 +1012,20 @@ function AppLayout() {
     return <AffiliateProgramPage />;
   }
 
+  // Links from account emails work whether or not this browser is signed in.
+  if (location === "/reset-password") return <ResetPassword />;
+  if (location === "/confirm-email") return <ConfirmEmail />;
+  // A shared progress link shows the same page to everyone who opens it.
+  if (location.startsWith("/share/progress/")) return <ProgressSharePublicView />;
+
   if (isLoading) return <LoadingScreen />;
 
   if (!user) {
+    if (location === "/forgot-password") return <ForgotPassword />;
+    if (location.startsWith("/buddies/join/")) return <Route path="/buddies/join/:token">{() => <InviteSignedOut kind="buddy" />}</Route>;
+    if (location.startsWith("/friends/invite/")) return <Route path="/friends/invite/:token">{() => <InviteSignedOut kind="friend" />}</Route>;
+    // A coach's text-message link signs the athlete in by itself.
+    if (location.startsWith("/m/")) return <Route path="/m/:token" component={MigrateLanding} />;
     if (location === "/privacy") return <Privacy />;
     if (location === "/terms") return <Terms />;
     if (location === "/pricing") return onCoachHost ? <TenantLanding /> : <Pricing />;
@@ -1037,6 +1058,10 @@ function AppLayout() {
   if (!isCoach && !isAffiliateOnly) {
     if (athleteProfileLoading) return <LoadingScreen />;
     if (!athleteProfile?.onboardingCompleted && location !== "/profile" && !location.startsWith("/join/")) {
+      // Signed in but not set up yet: keep the invite for afterwards.
+      if (/^\/(buddies\/join|friends\/invite)\//.test(location)) {
+        try { localStorage.setItem(NEXT_KEY, location); } catch { /* optional */ }
+      }
       return <Redirect to="/profile" />;
     }
   }
