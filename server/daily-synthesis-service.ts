@@ -11,6 +11,7 @@ import { storage } from "./storage";
 import { db } from "./db";
 import { buildUserContext } from "./user-context";
 import { labelForLocation } from "./pain-triage";
+import { clearancePending } from "./training-clearance";
 import { isCheckInForDate, mergeReadiness, subjectiveWellness } from "@shared/subjective-wellness";
 import {
   synthesize,
@@ -142,7 +143,12 @@ export async function computeDailySynthesisForUser(
     console.error("[synthesis] hydration failed for", userId, err);
   }
 
+  // ── Flagged health screen nobody has cleared ──────────────────────────
+  // Not best-effort: if this can't be read, the plan must not say "train".
+  const medicalClearancePending = await clearancePending(userId);
+
   const signals: DailySynthesisSignals = {
+    medicalClearancePending,
     readinessVerdict,
     readinessReasons,
     acwr,

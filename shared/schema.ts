@@ -21,6 +21,9 @@ export const exercises = pgTable("exercises", {
   notes: text("notes"),
   alternatives: text("alternatives").array(),
   gifUrl: text("gif_url"),
+  // Set on a move an athlete or coach brought in with an imported or AI-built
+  // program: only that account sees it in the library. Null = shared library.
+  ownerUserId: text("owner_user_id"),
   // Curated, clinician-reviewed pathway flags (PathwayKey[] from
   // shared/pathways.ts). Treated as a sentinel three-state column:
   //   • null               → not yet reviewed; UI falls back to the

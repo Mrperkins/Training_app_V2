@@ -1,6 +1,6 @@
-// Task #226 — coach-only admin surface for clinician-reviewed pathway
-// flags on the shared exercise library. Lists every exercise, lets the
-// coach add/remove pathway keys to `exercises.contraindicatedFor`, and
+// Task #226 — pathway flags on the shared exercise library. Coaches read
+// them; accounts on the admin allowlist can edit. Lists every exercise, lets an
+// admin add/remove pathway keys to `exercises.contraindicatedFor`, and
 // shows whether each row is currently "Reviewed" (curated tag wins) or
 // "Heuristic" (column is null → keyword scan). Edits hit
 // `PATCH /api/coach/exercises/:id/pathway-tags` and invalidate the
@@ -38,6 +38,11 @@ export default function CoachExerciseTagsPage() {
   const { data: exercises, isLoading } = useQuery<Exercise[]>({
     queryKey: ["/api/exercises"],
   });
+
+  // The flags are shared by every athlete on Aithos, so only the platform's
+  // own reviewers change them. Coaches read them.
+  const { data: access } = useQuery<{ admin: boolean }>({ queryKey: ["/api/me/admin"] });
+  const canEdit = access?.admin === true;
 
   const saveMutation = useMutation({
     mutationFn: async ({ id, tags }: { id: number; tags: PathwayKey[] | null }) => {
@@ -160,7 +165,7 @@ export default function CoachExerciseTagsPage() {
               EXERCISE PATHWAY FLAGS
             </h1>
             <div style={{ color: C.t4, fontSize: 11, fontWeight: 600, letterSpacing: 1, textTransform: "uppercase", marginTop: 4 }}>
-              Clinician-reviewed contraindications
+              {canEdit ? "Shared with every athlete" : "Which moves are flagged for whom"}
             </div>
           </div>
         </div>
@@ -327,6 +332,8 @@ export default function CoachExerciseTagsPage() {
                           key={key}
                           data-testid={`toggle-${key}-${ex.id}`}
                           onClick={() => toggleTag(ex, key)}
+                          disabled={!canEdit}
+                          aria-pressed={on}
                           style={{
                             background: on ? tint(def.color, 18) : C.ink3,
                             border: `1px solid ${on ? tint(def.color, 50) : C.seam}`,
@@ -336,7 +343,7 @@ export default function CoachExerciseTagsPage() {
                             fontSize: 11,
                             fontWeight: 600,
                             fontFamily: "var(--font-sans)",
-                            cursor: "pointer",
+                            cursor: canEdit ? "pointer" : "default",
                             display: "flex",
                             alignItems: "center",
                             gap: 5,
@@ -407,7 +414,7 @@ export default function CoachExerciseTagsPage() {
                       )}
                     </div>
                   ) : (
-                    isReviewed && (
+                    canEdit && isReviewed && (
                       <button
                         data-testid={`button-mark-unreviewed-${ex.id}`}
                         onClick={() => markUnreviewed(ex)}

@@ -188,7 +188,12 @@ export interface IStorage {
   getExercise(id: number): Promise<Exercise | undefined>;
   createExercise(exercise: InsertExercise): Promise<Exercise>;
   updateExercise(id: number, data: Partial<Exercise>): Promise<Exercise>;
+  /** The shared library plus the moves this account brought in itself (nobody else's). */
+  getExercisesFor(userId: string | null): Promise<Exercise[]>;
+  /** A move of the shared library by its exact name. */
   getExerciseByName(name: string): Promise<Exercise | undefined>;
+  /** The library's move of that name (any case), or this account's own. */
+  findExerciseFor(userId: string, name: string): Promise<Exercise | undefined>;
   updateExerciseGifUrl(id: number, gifUrl: string | null): Promise<void>;
   // Task #437 — wger catalog linkage. `patch` lets the matcher fill
   // description / instructions / secondaryMovers in the same write
@@ -755,7 +760,7 @@ export interface IStorage {
   getClinicalAssessment(userId: string, assessmentType: string): Promise<ClinicalAssessment | undefined>;
   upsertClinicalAssessment(data: InsertClinicalAssessment): Promise<ClinicalAssessment>;
   setAssessmentStatus(userId: string, assessmentType: string, status: string): Promise<ClinicalAssessment | undefined>;
-  acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string, note?: string | null): Promise<ClinicalAssessment | undefined>;
+  acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, clearedByUserId: string, note?: string | null, capturedVia?: string): Promise<ClinicalAssessment | undefined>;
   getClinicalAssessmentHistory(userId: string, assessmentType: string): Promise<ClinicalAssessmentHistory[]>;
   getClearanceHistory(userId: string, assessmentType: string): Promise<ClinicalAssessmentHistory[]>;
 
@@ -1165,8 +1170,22 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getExerciseByName(name: string): Promise<Exercise | undefined> {
-    const [exercise] = await db.select().from(exercises).where(eq(exercises.name, name));
+    const [exercise] = await db.select().from(exercises).where(and(eq(exercises.name, name), isNull(exercises.ownerUserId)));
     return exercise;
+  }
+
+  async getExercisesFor(userId: string | null): Promise<Exercise[]> {
+    return db.select().from(exercises).where(
+      userId ? or(isNull(exercises.ownerUserId), eq(exercises.ownerUserId, userId)) : isNull(exercises.ownerUserId),
+    );
+  }
+
+  async findExerciseFor(userId: string, name: string): Promise<Exercise | undefined> {
+    const matches = await db.select().from(exercises).where(and(
+      sql`lower(${exercises.name}) = lower(${name.trim()})`,
+      or(isNull(exercises.ownerUserId), eq(exercises.ownerUserId, userId)),
+    )).orderBy(asc(exercises.id));
+    return matches.find(e => !e.ownerUserId) ?? matches[0];
   }
 
   async updateExerciseGifUrl(id: number, gifUrl: string | null): Promise<void> {
@@ -4305,7 +4324,7 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string, note?: string | null): Promise<ClinicalAssessment | undefined> {
+  async acknowledgeAssessmentDisqualifier(userId: string, assessmentType: string, coachUserId: string, note?: string | null, capturedVia: string = "coach_acknowledgement"): Promise<ClinicalAssessment | undefined> {
     // Acknowledgement is a single audited event: flip the live row + write a
     // versioned history snapshot stamped capturedVia="coach_acknowledgement"
     // so audits can later trace exactly which coach cleared which submission.
@@ -4365,7 +4384,7 @@ export class DatabaseStorage implements IStorage {
         contraindications: updated.contraindications ?? [],
         hasDisqualifier: updated.hasDisqualifier,
         status: updated.status,
-        capturedVia: "coach_acknowledgement",
+        capturedVia,
         acceptedDisclaimerAt: updated.acceptedDisclaimerAt,
         acknowledgedByUserId: coachUserId,
         clearanceNote: noteToStore,
@@ -4382,7 +4401,7 @@ export class DatabaseStorage implements IStorage {
       .where(and(
         eq(clinicalAssessmentHistory.userId, userId),
         eq(clinicalAssessmentHistory.assessmentType, assessmentType),
-        eq(clinicalAssessmentHistory.capturedVia, "coach_acknowledgement"),
+        inArray(clinicalAssessmentHistory.capturedVia, ["coach_acknowledgement", "athlete_confirmation"]),
       ))
       .orderBy(desc(clinicalAssessmentHistory.recordedAt));
   }

@@ -37,6 +37,8 @@ import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { signedInUserId } from "./replit_integrations/auth/replitAuth";
 import { canAssignProgram, canStartProgram, ownProgramFields } from "@shared/program-access";
+import { setValueProblem } from "@shared/set-entry";
+import { assertMedicallyCleared } from "./training-clearance";
 import { PROGRESSION_MODES, effectiveSlot, effectiveSlots, storedMode } from "@shared/progression-mode";
 import { authStorage } from "./replit_integrations/auth/storage";
 import { db } from "./db";
@@ -2556,8 +2558,8 @@ export async function registerRoutes(
     });
   });
 
-  app.get("/api/exercises", async (_req, res) => {
-    const data = await storage.getExercises();
+  app.get("/api/exercises", async (req, res) => {
+    const data = await storage.getExercisesFor(signedInUserId(req));
     res.json(data);
   });
 
@@ -3200,6 +3202,8 @@ export async function registerRoutes(
     // attempted it. Closes the gap where `forced_rest_until` was set but
     // never consulted by the workout-execution path.
     if (!(await assertNotInForcedRest(ownerId, res))) return;
+    // Same for a flagged health screen nobody has cleared yet.
+    if (!(await assertMedicallyCleared(ownerId, res))) return;
     // Task #357 — single-open-workout invariant. Refuse to create a second
     // unfinished log when one already exists for this owner. Returns 409
     // with the existing log so the client can prompt the user to either
@@ -5368,24 +5372,17 @@ export async function registerRoutes(
     }
   });
 
-  // Soft-delete: stamp accountDeletedAt and end the session. The athlete's
-  // historical data is left in place for coach reporting / billing reconciliation
-  // and to honour the GDPR-style follow-up request the Data tab also surfaces.
+  // Delete my account: billing stops and every session ends now; the data is
+  // erased after 30 days (server/account-deletion.ts).
   app.delete("/api/me", isAuthenticated, async (req: any, res) => {
     try {
       const userId = getUserId(req);
-      const Schema = z.object({ confirm: z.literal("DELETE") });
-      const parsed = Schema.safeParse(req.body);
+      const parsed = z.object({ confirm: z.literal("DELETE") }).safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: 'Type DELETE to confirm' });
-      const existing = await storage.getUserProfile(userId);
-      await storage.upsertUserProfile({
-        userId,
-        role: existing?.role || "athlete",
-        accountDeletedAt: new Date(),
-      });
-      req.logout(() => {
-        res.json({ ok: true });
-      });
+      const { requestAccountDeletion } = await import("./account-deletion");
+      const result = await requestAccountDeletion(userId);
+      if (!result.ok) return res.status(result.status).json({ message: result.message });
+      req.logout(() => res.json({ ok: true, purgeAt: result.purgeAt }));
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -5516,7 +5513,9 @@ export async function registerRoutes(
       req.body.programExerciseId = peId;
     }
     const parsed = insertSetLogSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: "That set couldn't be read. Check the numbers and try again." });
+    const setProblem = setValueProblem(parsed.data);
+    if (setProblem) return res.status(400).json({ message: setProblem, code: "set_out_of_range" });
     const userId = getUserId(req);
     const workoutLogId = Number(parsed.data.workoutLogId);
     if (!Number.isFinite(workoutLogId)) return res.status(400).json({ message: "Invalid workout log id" });
@@ -5577,7 +5576,9 @@ export async function registerRoutes(
 
   app.patch("/api/set-logs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateSetLogSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: "That set couldn't be read. Check the numbers and try again." });
+    const setProblem = setValueProblem(parsed.data);
+    if (setProblem) return res.status(400).json({ message: setProblem, code: "set_out_of_range" });
 
     const id = Number(String(req.params.id));
     if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
@@ -9194,7 +9195,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         for (let i = 0; i < workout.exercises.length; i++) {
           const ex = workout.exercises[i];
 
-          let exercise = await storage.getExerciseByName(ex.name);
+          let exercise = await storage.findExerciseFor(userId, ex.name);
           if (!exercise) {
             exercise = await storage.createExercise({
               name: ex.name,
@@ -9205,6 +9206,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
               videoUrl: null,
               notes: null,
               alternatives: null,
+              // Hers only: an import never adds to everyone's library.
+              ownerUserId: userId,
             });
           }
 
@@ -9269,7 +9272,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         for (let i = 0; i < workout.exercises.length; i++) {
           const ex = workout.exercises[i];
 
-          let exercise = await storage.getExerciseByName(ex.name);
+          let exercise = await storage.findExerciseFor(userId, ex.name);
           if (!exercise) {
             exercise = await storage.createExercise({
               name: ex.name,
@@ -9280,6 +9283,8 @@ Use evidence-based exercise selection. Include compound movements first, then is
               videoUrl: null,
               notes: null,
               alternatives: null,
+              // Hers only: an import never adds to everyone's library.
+              ownerUserId: userId,
             });
           }
 
@@ -11485,6 +11490,11 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         capturedVia: body.capturedVia ?? "manual",
         acceptedDisclaimerAt,
       });
+      // Her coach hears about a flagged screen now, not at the next scan.
+      if (type === "parq_plus" && hasDisqualifier) {
+        const { emitMedicalClearanceAlert } = await import("./coach-alert-engine");
+        await emitMedicalClearanceAlert(userId).catch(err => console.error("[parq] coach alert failed:", err));
+      }
       res.json(saved);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid data", errors: e.errors });
@@ -11633,6 +11643,30 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     }
   });
 
+  // An athlete without a coach confirms that a doctor has cleared her. With a
+  // coach, the coach does it (below). Recorded in the same audited history.
+  app.post("/api/assessments/parq_plus/self-clearance", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      if (req.body?.doctorCleared !== true) {
+        return res.status(400).json({ message: "Confirm that a doctor has cleared you to exercise." });
+      }
+      if (await storage.getClientCoach(userId)) {
+        return res.status(403).json({ message: "Your coach needs to clear you. Send them a message once you've seen a doctor.", code: "coach_must_clear" });
+      }
+      const existing = await storage.getClinicalAssessment(userId, "parq_plus");
+      if (!existing?.hasDisqualifier) return res.status(409).json({ message: "Your health screen has nothing to clear." });
+      if (existing.acknowledgedByCoach) return res.json(existing);
+      const updated = await storage.acknowledgeAssessmentDisqualifier(
+        userId, "parq_plus", userId, "Athlete confirmed that a doctor cleared them to exercise.", "athlete_confirmation",
+      );
+      res.json(updated);
+    } catch (e: any) {
+      console.error("[parq] self-clearance failed:", e);
+      res.status(500).json({ message: "Couldn't save that. Please try again." });
+    }
+  });
+
   // Coach: acknowledge a PAR-Q+ disqualifier so client can proceed with plan generation.
   // Body accepts an optional free-form `note` (max 2000 chars) that is stored
   // on the live row + the history snapshot. The note is liability-relevant
@@ -11674,6 +11708,8 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         body.note ?? null,
       );
       if (!updated) return res.status(404).json({ message: "Assessment not found" });
+      const clearanceAlert = await storage.findOpenAlertByTypeClient(coachId, String(req.params.clientId), "medical_clearance");
+      if (clearanceAlert) await storage.resolveCoachAlert(clearanceAlert.id, coachId, "Cleared to train");
       // Fan out an in-app notification for the athlete. We compute the coach's
       // display name with the same fallback chain used on the marketplace
       // listings (businessName → "First Last" → "your coach") so the message
@@ -14733,7 +14769,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         ? ensemble1RM(recent.weight!, recent.reps!)?.estimated1RM ?? null
         : null;
 
-      const all = await storage.getExercises();
+      const all = await storage.getExercisesFor(userId);
       const candidates: EquipmentSwapCandidate[] = all.map(e => ({
         exerciseId: e.id,
         name: e.name,
@@ -15629,14 +15665,13 @@ Be technical and specific. Base issues on the measurements above; don't invent p
   });
 
   // -- Exercise pathway tags (Task #226) ------------------------------------
-  // Lets a coach attach clinician-reviewed pathway flags to any exercise
-  // in the shared library. Body shape:
+  // Attaches pathway flags to an exercise in the shared library. Admins only:
+  // every athlete's safety filtering reads these, and any coach account (free
+  // to open) could clear them for everyone. Body shape:
   //   { contraindicatedFor: PathwayKey[] | null }
   //     null  → mark unreviewed (UI re-enables keyword fallback)
   //     []    → reviewed safe (clears any false-positive keyword flag)
   //     [...] → flagged for those pathways only
-  // The library is global today (no per-coach copies) so any coach can
-  // edit. Auth gate keeps random athletes out.
   // Only clinical pathways (rehab, postpartum) carry contraindications today —
   // restrict accepted tags to those keys so a coach can't accidentally tag an
   // exercise against a non-clinical pathway like "fatLoss" where the warning
@@ -15647,9 +15682,15 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       z.array(z.enum(CLINICAL_PATHWAY_KEYS as [PathwayKey, ...PathwayKey[]])).max(CLINICAL_PATHWAY_KEYS.length),
     ]),
   });
+  // Whether this account is on the platform's admin allowlist.
+  app.get("/api/me/admin", isAuthenticated, async (req, res) => {
+    const { isAffiliateAdmin } = await import("./affiliate-service");
+    res.json({ admin: isAffiliateAdmin(getUserId(req)) });
+  });
+
   app.patch("/api/coach/exercises/:id/pathway-tags", isAuthenticated, async (req, res) => {
     try {
-      const userId = await requireCoach(req, res); if (!userId) return;
+      if (!(await requireAdmin(req, res))) return;
       const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid id" });
       const parsed = exercisePathwayTagsSchema.safeParse(req.body);
@@ -19643,6 +19684,7 @@ Rules:
       const session = await storage.getMicroSession(id, userId);
       if (!session) return res.status(404).json({ message: "Not found" });
       if (session.workoutLogId) return res.json({ session, idempotent: true });
+      if (!(await assertMedicallyCleared(userId, res))) return;
 
       // Persist as a workout log so micros always count toward streak/adherence.
       // Attach to the user's active program when present; otherwise the log carries

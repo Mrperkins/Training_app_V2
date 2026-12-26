@@ -31,6 +31,17 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+/**
+ * A deleted account may be restored for 30 days by whoever can still sign in
+ * to it. The sign-in proves that; the session then remembers whose account
+ * /api/auth/restore may bring back.
+ */
+async function pendingDeletion(userId: string): Promise<Date | null> {
+  const { deletedAtFor, purgeDate } = await import("../../account-deletion");
+  const at = await deletedAtFor(userId);
+  return at ? purgeDate(at) : null;
+}
+
 // Register auth-specific routes
 export function registerAuthRoutes(app: Express): void {
   app.get("/api/auth/user", isAuthenticated, async (req: any, res) => {
@@ -115,16 +126,45 @@ export function registerAuthRoutes(app: Express): void {
     // Normalise email before passport sees it
     req.body.email = parsed.data.email.toLowerCase().trim();
 
-    passport.authenticate("local", (err: any, user: any, info: any) => {
+    passport.authenticate("local", async (err: any, user: any, info: any) => {
       if (err) return next(err);
       if (!user) {
         return res.status(401).json({ message: info?.message ?? "Invalid email or password" });
+      }
+      const purgeAt = await pendingDeletion(user.claims.sub).catch(() => undefined);
+      if (purgeAt === undefined) return res.status(500).json({ message: "Couldn't sign you in. Try again." });
+      if (purgeAt) {
+        (req.session as any).restoreUser = user;
+        return req.session.save(() => res.status(403).json({
+          code: "ACCOUNT_DELETED",
+          purgeAt,
+          message: "This account was deleted.",
+        }));
       }
       req.login(user, (loginErr: any) => {
         if (loginErr) return next(loginErr);
         res.json({ ok: true });
       });
     })(req, res, next);
+  });
+
+  // Undo a deletion inside its 30 days, straight after signing in.
+  app.post("/api/auth/restore", async (req: any, res) => {
+    const user = (req.session as any)?.restoreUser;
+    if (!user?.claims?.sub) return res.status(401).json({ message: "Sign in again to restore your account." });
+    try {
+      const { restoreAccount } = await import("../../account-deletion");
+      if (!(await authStorage.getUser(user.claims.sub))) return res.status(410).json({ message: "This account has already been erased." });
+      await restoreAccount(user.claims.sub);
+      req.login(user, (err: any) => {
+        if (err) return res.status(500).json({ message: "Your account is restored. Sign in to open it." });
+        delete (req.session as any).restoreUser;
+        req.session.save(() => res.json({ ok: true }));
+      });
+    } catch (e) {
+      console.error("Restore error:", e);
+      res.status(500).json({ message: "Couldn't restore your account. Try again." });
+    }
   });
 
   // Universal logout — works for both local and OIDC sessions
@@ -160,8 +200,17 @@ export function registerAuthRoutes(app: Express): void {
     app.get(
       "/api/auth/google/callback",
       passport.authenticate("google", { failureRedirect: "/login-choice" }),
-      (_req, res) => {
-        res.redirect("/api/post-login");
+      async (req: any, res, next) => {
+        try {
+          const user = req.user;
+          const purgeAt = await pendingDeletion(user.claims.sub);
+          if (!purgeAt) return res.redirect("/api/post-login");
+          req.logout((err: any) => {
+            if (err) return next(err);
+            (req.session as any).restoreUser = user;
+            req.session.save(() => res.redirect(`/login-choice?deleted=${encodeURIComponent(purgeAt.toISOString())}`));
+          });
+        } catch (e) { next(e); }
       }
     );
   } else {

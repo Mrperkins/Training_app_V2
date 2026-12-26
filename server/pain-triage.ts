@@ -28,7 +28,7 @@ export async function applyPainModificationsToActiveSession(args: {
   const programWorkouts = allProgramWorkouts.filter(
     w => w.weekNumber >= startWeek && w.weekNumber <= endWeek,
   );
-  const allExercises = await storage.getExercises();
+  const allExercises = await storage.getExercisesFor(userProgram.userId ?? null);
   const exById = new Map(allExercises.map(e => [e.id, e]));
   const avoid = new Set(plan.avoidMuscleGroups.map(m => m.toLowerCase()));
   const reduce = new Set(plan.reduceLoadMuscleGroups.map(m => m.toLowerCase()));

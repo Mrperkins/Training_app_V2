@@ -116,6 +116,7 @@ import CoachGroupsPage from "@/pages/coach-groups";
 import PowerProfilePage from "@/pages/power-profile";
 import CleanSportPage from "@/pages/clean-sport";
 import { BrandingProvider } from "@/lib/branding";
+import { MedicalGate } from "@/components/medical-gate";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu, CoachDesktopSidebar } from "@/components/coach-slide-menu";
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
@@ -211,7 +212,7 @@ function Router() {
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/programs/:id" component={ProgramDetail} />
-      <Route path="/workout" component={Workout} />
+      <Route path="/workout">{() => <MedicalGate><Workout /></MedicalGate>}</Route>
       <Route path="/body" component={BodyCompositionPage} />
       <Route path="/lab-uploads" component={LabUploadsPage} />
       <Route path="/exercises">
@@ -246,10 +247,10 @@ function Router() {
       <Route path="/proposed-updates" component={ProposedUpdatesPage} />
       <Route path="/share/nsv/:id" component={ShareCard} />
       <Route path="/share/:id" component={ShareCard} />
-      <Route path="/quick-workout" component={MicroSession} />
-      <Route path="/micro" component={MicroSession} />
-      <Route path="/micro-session" component={MicroSession} />
-      <Route path="/video-coach" component={VideoCoach} />
+      <Route path="/quick-workout">{() => <MedicalGate><MicroSession /></MedicalGate>}</Route>
+      <Route path="/micro"><Redirect to="/quick-workout" /></Route>
+      <Route path="/micro-session"><Redirect to="/quick-workout" /></Route>
+      <Route path="/video-coach">{() => <MedicalGate><VideoCoach /></MedicalGate>}</Route>
       <Route path="/program-builder" component={ProgramBuilder} />
       <Route path="/recovery-score"><Redirect to="/recovery" /></Route>
       <Route path="/recovery-hub">{() => <AithosScreen screen="recovery" />}</Route>

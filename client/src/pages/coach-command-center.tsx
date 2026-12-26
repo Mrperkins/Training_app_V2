@@ -170,7 +170,9 @@ type AlertGroup = {
   // landed in an alertable Free T:C tier (orange/red/hard_stop).
   // Task #276 added "lowEa" — surfaces clients whose 7-day rolling Energy
   // Availability dropped into the clinical Low band (<30 kcal/kg FFM/day).
-  key: "missed" | "never" | "lowReadiness" | "wearableSync" | "biomarker" | "lowEa" | "stateTransitions";
+  // "medicalClearance": the health screen (PAR-Q+) is flagged and nobody has
+  // cleared it, so the athlete's workouts are paused.
+  key: "medicalClearance" | "missed" | "never" | "lowReadiness" | "wearableSync" | "biomarker" | "lowEa" | "stateTransitions";
   label: string;
   color: string;
   rows: AlertRow[];
@@ -380,7 +382,19 @@ function buildAlertGroups(
     });
   }
 
+  const medicalClearance: AlertRow[] = openAlerts
+    .filter((a) => a.type === "medical_clearance")
+    .map((a) => ({
+      rowKey: `clearance:${a.id}`,
+      clientUserId: a.clientUserId,
+      clientName: clients.find((c) => c.clientUserId === a.clientUserId)?.displayName || `Client #${a.clientUserId.slice(0, 6)}`,
+      alertId: a.id,
+      riskChip: { label: "Workouts paused", color: C.crimson },
+      subline: a.message || "Their health screen needs a doctor's clearance",
+    }));
+
   return [
+    { key: "medicalClearance", label: "Medical Clearance Needed", color: C.crimson, rows: medicalClearance },
     { key: "missed", label: "Missed Sessions", color: C.crimson, rows: missed },
     { key: "never", label: "Never Started", color: C.amber, rows: never },
     { key: "lowReadiness", label: "Low Readiness", color: C.orchid, rows: lowReadiness },
