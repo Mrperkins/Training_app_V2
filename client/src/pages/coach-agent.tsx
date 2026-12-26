@@ -296,7 +296,7 @@ export default function CoachAgentPage() {
           <Sparkles size={22} color={D.volt} />
           <div>
             <div style={{ fontSize: 22, fontWeight: 500, fontFamily: D.sans, letterSpacing: "-0.02em" }}>Your Coaching Team</div>
-            <div style={{ fontSize: 12, color: D.t4 }}>Head Coach, Nutritionist, Recovery Coach and PT. One conversation, one plan.</div>
+            <div style={{ fontSize: 12, color: D.t4 }}>Head Coach, Nutritionist, Recovery Coach and Rehab Coach. One conversation, one plan.</div>
             <button aria-label="AI usage" onClick={openCredits} data-testid="button-ai-usage" style={{ background: "none", border: "none", padding: 0, marginTop: 4, cursor: "pointer" }}>
               <AiUsageInline />
             </button>
