@@ -410,6 +410,8 @@ function Inbox({
   });
 
   const canSend = !!composer.trim() && !sendMutation.isPending;
+  const coachQ = useQuery<unknown | null>({ queryKey: ["/api/me/coach"], staleTime: 60_000 });
+  const noCoach = coachQ.isSuccess && !coachQ.data;
 
   return (
     <div style={PAGE_STYLE} data-testid="page-messages">
@@ -429,11 +431,16 @@ function Inbox({
             Messages
           </h1>
           <p style={{ fontSize: 11, color: C.t4, marginTop: 4 }}>
-            Talk to your coach. {brandName()} AI replies instantly to common questions.
+            {noCoach ? "Messages with your coach live here once you have one." : `Talk to your coach. ${brandName()} AI replies instantly to common questions.`}
           </p>
         </div>
 
-        <div style={{ padding: "16px 20px 0", display: "flex", flexDirection: "column", gap: 8 }}>
+        {noCoach ? (
+          <div style={{ padding: "16px 20px 0" }}>
+            <CoachEmptyState testId="card-messages-no-coach" icon="person" iconColor={C.t4} title="You don't have a coach yet" description="Your AI team answers training, food and recovery questions any time. If you work with a coach, open the invite link they sent you." compact />
+            <button style={{ ...PRIMARY_CTA, marginTop: 10 }} onClick={() => setLocation("/aithos-coach")} data-testid="button-messages-ask-team">Ask your team</button>
+          </div>
+        ) : <div style={{ padding: "16px 20px 0", display: "flex", flexDirection: "column", gap: 8 }}>
           <Textarea
             value={composer}
             onChange={(e) => setComposer(e.target.value)}
@@ -458,7 +465,7 @@ function Inbox({
               </>
             )}
           </button>
-        </div>
+        </div>}
 
         <div style={{ padding: "20px 20px 0", display: "flex", flexDirection: "column", gap: 8 }}>
           <Label style={{ marginBottom: 4 }}>Conversations</Label>
@@ -470,7 +477,7 @@ function Inbox({
               icon="menu"
               iconColor={C.t4}
               title="No conversations yet"
-              description="Send your coach a message above to start a thread."
+              description={noCoach ? "Nothing here yet." : "Send your coach a message above to start a thread."}
               compact
             />
           ) : (

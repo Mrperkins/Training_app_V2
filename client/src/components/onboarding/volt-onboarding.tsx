@@ -3,6 +3,7 @@
 // Replaces the legacy 6-step OnboardingFlow inside profile.tsx. Built on top
 // of the Aithōs design tokens (see ../../lib/volt.tsx); inline styles are used
 // for the more bespoke pieces (display headers, neon buttons, generating arc).
+import { MIN_AGE } from "@shared/signup";
 import { todayKey } from "@/lib/dates";
 import { GOAL_PROFILES, ONBOARDING_GOAL_TO_TRAINING_GOAL, onboardingSecondaryGoalWrite, onboardingSecondaryPrimary, secondaryGoalCalorieNote, secondaryGoalOf, secondaryGoalOptions, secondaryGoalSummary, type TrainingGoalKey } from "@shared/training-goals";
 import { GOAL_SUB_TYPE_META, goalSubTypeOf } from "@/lib/goal-projection";
@@ -446,6 +447,9 @@ function Stepper({
   step = 1,
   unit,
   testId,
+  label,
+  display,
+  parseTyped,
 }: {
   value: number;
   onChange: (n: number) => void;
@@ -454,7 +458,13 @@ function Stepper({
   step?: number;
   unit?: string;
   testId?: string;
+  /** Name read out for the number she can type. */
+  label?: string;
+  display?: (n: number) => string;
+  parseTyped?: (s: string) => number;
 }) {
+  // What she is typing, so "1" on the way to "165" isn't corrected mid-word.
+  const [typing, setTyping] = useState<string | null>(null);
   const dec = () => onChange(Math.max(min, +(value - step).toFixed(2)));
   const inc = () => onChange(Math.min(max, +(value + step).toFixed(2)));
   return (
@@ -468,21 +478,28 @@ function Stepper({
       >
         <Minus size={16} color={D.white} />
       </button>
-      <div
-        style={{
-          flex: 1,
-          textAlign: "center",
-          fontFamily: D.disp,
-          fontSize: 44,
-          color: D.volt,
-          letterSpacing: 1,
-          lineHeight: 1,
-        }}
-        data-testid={testId}
-      >
-        {value}
-        {unit && <span style={{ color: D.soft, fontSize: 14, marginLeft: 6, fontFamily: D.sans }}>{unit}</span>}
-      </div>
+      <label style={{ flex: 1, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 6, minWidth: 0 }}>
+        <input
+          type="text"
+          inputMode={step % 1 ? "decimal" : "numeric"}
+          aria-label={label}
+          value={typing ?? (display ? display(value) : String(value))}
+          onFocus={e => { setTyping(String(value)); const el = e.currentTarget; requestAnimationFrame(() => el.select()); }}
+          onChange={e => {
+            setTyping(e.target.value);
+            const n = parseTyped ? parseTyped(e.target.value) : parseFloat(e.target.value.replace(",", "."));
+            if (Number.isFinite(n) && n >= min && n <= max) onChange(+n.toFixed(2));
+          }}
+          onBlur={() => setTyping(null)}
+          data-testid={testId}
+          style={{
+            width: "100%", maxWidth: 170, minWidth: 0, textAlign: unit ? "right" : "center", background: "transparent", border: "none",
+            borderBottom: `1px dashed ${D.border2}`, outline: "none", padding: "0 0 4px",
+            fontFamily: D.disp, fontSize: 40, color: D.volt, letterSpacing: 1, lineHeight: 1,
+          }}
+        />
+        {unit && <span style={{ color: D.soft, fontSize: 14, fontFamily: D.sans }}>{unit}</span>}
+      </label>
       <button
         type="button"
         onClick={inc}
@@ -595,6 +612,14 @@ function lbToKg(lb: number) { return +(lb * 0.453592).toFixed(1); }
 function kgToLb(kg: number) { return Math.round(kg / 0.453592); }
 function inToCm(inches: number) { return Math.round(inches * 2.54); }
 function cmToIn(cm: number) { return Math.round(cm / 2.54); }
+/** 5'8", 5 8, 5ft 8in or plain inches. */
+function typedInches(text: string): number {
+  const nums = (text.match(/\d+(?:[.,]\d+)?/g) ?? []).map(n => parseFloat(n.replace(",", ".")));
+  if (nums.length >= 2) return nums[0] * 12 + nums[1];
+  if (!nums.length) return NaN;
+  // "5" alone is still being typed; "6'" means six feet.
+  return /['’f]/.test(text) && nums[0] < 8 ? nums[0] * 12 : nums[0];
+}
 function inchesToFtIn(inches: number) {
   const ft = Math.floor(inches / 12);
   const rem = Math.round(inches - ft * 12);
@@ -940,7 +965,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
     switch (key) {
       case "name": return form.name.trim().length > 0;
       case "sex": return form.sex === "male" || form.sex === "female";
-      case "body": return form.age >= 13 && form.heightInches > 0 && form.weightLb > 0;
+      case "body": return form.age >= MIN_AGE && form.heightInches > 0 && form.weightLb > 0;
       case "goal": return form.goal.length > 0;
       case "pathway-detail": {
         const p = GOAL_TO_PATHWAY[form.goal];
@@ -996,7 +1021,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       try {
         const macroRes = await apiRequest("POST", "/api/profile/calculate-macros", {
           sex: form.sex,
-          age: Math.max(13, Math.min(100, Math.round(form.age))),
+          age: Math.max(MIN_AGE, Math.min(100, Math.round(form.age))),
           heightInches: form.heightInches,
           currentWeightLb: form.weightLb,
           bodyFatPercent: path === "deep" && form.bodyFatPercent > 0 ? form.bodyFatPercent : undefined,
@@ -1087,7 +1112,12 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       const res = await apiRequest("POST", "/api/profile", payload);
       const result = await res.json();
       // Persist skin choice to preferences so SkinProvider picks it up on next load.
-      await apiRequest("PATCH", "/api/me/preferences", { skinPreference: form.skinPreference });
+      await apiRequest("PATCH", "/api/me/preferences", {
+        skinPreference: form.skinPreference,
+        // The unit switch on the body step is her choice for the whole app.
+        unitWeight: form.units === "metric" ? "kg" : "lb",
+        unitDistance: form.units === "metric" ? "km" : "mi",
+      });
       return result;
     },
     onSuccess: () => {
@@ -2026,7 +2056,8 @@ function BodyStep({ form, update, accent }: { form: FormState; update: (p: Parti
             <Stepper
               value={form.age}
               onChange={n => update({ age: n })}
-              min={13} max={100}
+              min={MIN_AGE} max={100}
+              label="Age"
               testId="stepper-onboarding-age"
             />
           </div>
@@ -2040,6 +2071,7 @@ function BodyStep({ form, update, accent }: { form: FormState; update: (p: Parti
                 onChange={n => update({ heightInches: cmToIn(n) })}
                 min={120} max={230}
                 unit="cm"
+                label="Height in centimeters"
                 testId="stepper-onboarding-height"
               />
             ) : (
@@ -2047,12 +2079,14 @@ function BodyStep({ form, update, accent }: { form: FormState; update: (p: Parti
                 value={form.heightInches}
                 onChange={n => update({ heightInches: n })}
                 min={48} max={90}
-                unit="in"
+                label="Height, feet and inches"
+                display={inchesToFtIn}
+                parseTyped={typedInches}
                 testId="stepper-onboarding-height"
               />
             )}
             <p style={{ textAlign: "center", color: D.muted, fontSize: 11, marginTop: 6 }}>
-              {isMetric ? `${inchesToFtIn(form.heightInches)}` : `${inToCm(form.heightInches)} cm`}
+              {isMetric ? `${inchesToFtIn(form.heightInches)}` : `${inToCm(form.heightInches)} cm · type it as 5'8" or 68`}
             </p>
           </div>
         </div>
@@ -2064,6 +2098,7 @@ function BodyStep({ form, update, accent }: { form: FormState; update: (p: Parti
                 value={lbToKg(form.weightLb)}
                 onChange={n => update({ weightLb: kgToLb(n) })}
                 min={35} max={230} step={0.5}
+                label="Weight in kilograms"
                 unit="kg"
                 testId="stepper-onboarding-weight"
               />
@@ -2072,6 +2107,7 @@ function BodyStep({ form, update, accent }: { form: FormState; update: (p: Parti
                 value={form.weightLb}
                 onChange={n => update({ weightLb: n })}
                 min={80} max={500} step={1}
+                label="Weight in pounds"
                 unit="lb"
                 testId="stepper-onboarding-weight"
               />

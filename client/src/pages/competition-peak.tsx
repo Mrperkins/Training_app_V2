@@ -43,6 +43,8 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import { asDate } from "@/lib/dates";
+import { kgToLb, lbToKg } from "@/lib/units";
+import { useUnits } from "@/hooks/use-units";
 
 // ─── Types ────────────────────────────────────────────────────────────
 
@@ -65,8 +67,8 @@ interface PeriodizationPhase {
   endDate: string;
   weeksOut: number;
   focusDescription: string;
-  intensityMin: number;
-  intensityMax: number;
+  intensityMin: number | null;
+  intensityMax: number | null;
   keyExercises: string[];
   weeklyPrescription: string;
   nutritionNotes: string;
@@ -77,6 +79,26 @@ interface PeriodizationPlan {
   totalWeeks: number;
   competitionDate: string;
 }
+
+/** The server's phase, as this page draws it. */
+interface ServerPhase {
+  name: string; startDate: string; endDate: string; weeksOut: number; focus: string;
+  intensityRange: string; keyExercises: string[]; weeklyPrescription: string; nutritionNotes: string;
+}
+function toPhase(p: ServerPhase): PeriodizationPhase {
+  const n = p.name.toLowerCase();
+  const phaseType: PeriodizationPhase["phaseType"] =
+    /peak week|taper|final prep|competition week/.test(n) ? "Peak Week"
+    : /peaking|pre-contest|competition (prep|conditioning)|immediate/.test(n) ? "Peaking"
+    : /strength|intensification|contest prep/.test(n) ? "Strength" : "Hypertrophy";
+  const [lo, hi] = (p.intensityRange.match(/\d+/g) ?? []).map(Number);
+  return {
+    phaseName: p.name, phaseType, startDate: p.startDate, endDate: p.endDate, weeksOut: p.weeksOut,
+    focusDescription: p.focus, intensityMin: lo ?? null, intensityMax: hi ?? lo ?? null,
+    keyExercises: p.keyExercises, weeklyPrescription: p.weeklyPrescription, nutritionNotes: p.nutritionNotes,
+  };
+}
+const weeksText = (n: number) => `${n} week${n === 1 ? "" : "s"}`;
 
 // ─── Design tokens ────────────────────────────────────────────────────
 
@@ -186,7 +208,7 @@ function PhaseCard({ phase, index, total }: { phase: PeriodizationPhase; index: 
                 {phase.phaseType}
               </span>
               <span style={{ color: D.muted, fontSize: 11, fontFamily: D.sans }}>
-                {phase.weeksOut} weeks out
+                {weeksText(phase.weeksOut)} out
               </span>
             </div>
             <button
@@ -217,7 +239,7 @@ function PhaseCard({ phase, index, total }: { phase: PeriodizationPhase; index: 
           </div>
 
           {/* Intensity bar */}
-          <div style={{ marginBottom: 8 }}>
+          {phase.intensityMin != null && phase.intensityMax != null && <div style={{ marginBottom: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
               <Label color={D.muted}>Intensity</Label>
               <span style={{ fontSize: 11, color, fontFamily: D.sans, fontWeight: 700 }}>
@@ -228,13 +250,13 @@ function PhaseCard({ phase, index, total }: { phase: PeriodizationPhase; index: 
               <div style={{
                 height: "100%",
                 marginLeft: `${phase.intensityMin}%`,
-                width: `${phase.intensityMax - phase.intensityMin}%`,
+                width: `${Math.max(1, phase.intensityMax - phase.intensityMin)}%`,
                 background: color,
                 borderRadius: 2,
                 boxShadow: `0 0 8px ${tint(color, 40)}`,
               }} />
             </div>
-          </div>
+          </div>}
 
           {/* Focus */}
           <p style={{ fontSize: 12, color: D.soft, fontFamily: D.sans, margin: "0 0 6px 0", lineHeight: 1.5 }}>
@@ -411,6 +433,9 @@ interface CreateFormData {
 
 function CreateGoalForm({ onSuccess }: { onSuccess: () => void }) {
   const { toast } = useToast();
+  const { weightUnit } = useUnits();
+  // Targets are typed in her unit and stored in kilograms.
+  const typedKg = (v: string) => Math.round((weightUnit === "lb" ? lbToKg(parseFloat(v)) : parseFloat(v)) * 100) / 100;
   const [form, setForm] = useState<CreateFormData>({
     name: "",
     competitionDate: "",
@@ -427,8 +452,8 @@ function CreateGoalForm({ onSuccess }: { onSuccess: () => void }) {
         competitionDate: data.competitionDate,
         sport: data.sport,
       };
-      if (data.targetBodyweightKg) body.targetBodyweightKg = parseFloat(data.targetBodyweightKg);
-      if (data.targetTotalKg) body.targetTotalKg = parseFloat(data.targetTotalKg);
+      if (data.targetBodyweightKg) body.targetBodyweightKg = typedKg(data.targetBodyweightKg);
+      if (data.targetTotalKg) body.targetTotalKg = typedKg(data.targetTotalKg);
       const res = await apiRequest("POST", "/api/competition-goals", body);
       return res.json();
     },
@@ -503,13 +528,13 @@ function CreateGoalForm({ onSuccess }: { onSuccess: () => void }) {
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div>
-          {fieldLabel("Target Bodyweight (kg)", true)}
+          {fieldLabel(`Target Bodyweight (${weightUnit})`, true)}
           <input
             data-testid="input-target-bodyweight"
             type="number"
             step="0.1"
             min="0"
-            placeholder="83.0"
+            placeholder={weightUnit === "lb" ? "183" : "83"}
             value={form.targetBodyweightKg}
             onChange={(e) => setForm(p => ({ ...p, targetBodyweightKg: e.target.value }))}
             onFocus={() => setFocused("bw")}
@@ -518,13 +543,13 @@ function CreateGoalForm({ onSuccess }: { onSuccess: () => void }) {
           />
         </div>
         <div>
-          {fieldLabel("Target Total (kg)", true)}
+          {fieldLabel(`Target Total (${weightUnit})`, true)}
           <input
             data-testid="input-target-total"
             type="number"
             step="0.5"
             min="0"
-            placeholder="600.0"
+            placeholder={weightUnit === "lb" ? "1320" : "600"}
             value={form.targetTotalKg}
             onChange={(e) => setForm(p => ({ ...p, targetTotalKg: e.target.value }))}
             onFocus={() => setFocused("total")}
@@ -569,7 +594,8 @@ function PlanView({ goalId, competitionDate }: { goalId: number; competitionDate
     queryFn: async () => {
       const res = await fetch(`/api/competition-goals/${goalId}/plan`, { credentials: "include" });
       if (!res.ok) throw new Error(await res.text());
-      return res.json();
+      const raw = await res.json();
+      return { ...raw, phases: (raw.phases ?? []).map(toPhase) };
     },
   });
 
@@ -665,6 +691,8 @@ function PlanView({ goalId, competitionDate }: { goalId: number; competitionDate
 // ─── Main Page ────────────────────────────────────────────────────────
 
 export default function CompetitionPeakPage() {
+  const { weightUnit } = useUnits();
+  const showKg = (kg: number) => `${Math.round((weightUnit === "lb" ? kgToLb(kg) : kg) * 10) / 10} ${weightUnit}`;
   const { toast } = useToast();
   const [selectedGoalId, setSelectedGoalId] = useState<number | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -859,8 +887,8 @@ export default function CompetitionPeakPage() {
                   </div>
                   <div style={{ fontSize: 11, color: D.muted, fontFamily: D.sans, marginTop: 2 }}>
                     {fmtDate(selectedGoal.competitionDate)} · {sportLabel(selectedGoal.sport)}
-                    {selectedGoal.targetTotalKg && ` · Target: ${selectedGoal.targetTotalKg}kg total`}
-                    {selectedGoal.targetBodyweightKg && ` · ${selectedGoal.targetBodyweightKg}kg BW`}
+                    {selectedGoal.targetTotalKg && ` · Target: ${showKg(selectedGoal.targetTotalKg)} total`}
+                    {selectedGoal.targetBodyweightKg && ` · ${showKg(selectedGoal.targetBodyweightKg)} bodyweight`}
                   </div>
                 </div>
               </div>

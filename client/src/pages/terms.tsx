@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { MIN_AGE } from "@shared/signup";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -56,7 +57,7 @@ export default function TermsPage() {
               <h2 className="text-xl font-bold" data-testid="heading-user-accounts">User Accounts</h2>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p>
-                  To use Aithos.Fit, you must create an account. You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to provide accurate, current, and complete information during registration and to update it as necessary.
+                  You must be at least {MIN_AGE} years old to use Aithos.Fit. To use it, you must create an account. You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to provide accurate, current, and complete information during registration and to update it as necessary.
                 </p>
                 <p>
                   You are solely responsible for any activity that occurs under your account. You agree not to share your account with others or allow others to use your account. If you suspect unauthorized access to your account, you must notify us immediately.

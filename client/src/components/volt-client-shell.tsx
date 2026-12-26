@@ -44,7 +44,9 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
       { label: "AI Program Builder", href: "/ai-program", icon: "cpu" },
       { label: "Video Form Check", href: "/video-coach", icon: "person" },
       { label: "Import Program", href: "/import-program", icon: "plus" },
+      { label: "Cardio", href: "/cardio", icon: "heart" },
       { label: "Exercise Library", href: "/exercises", icon: "person" },
+      { label: "Competition Peaking", href: "/competition-peak", icon: "trophy" },
     ],
   },
   {
@@ -70,6 +72,15 @@ export const ATHLETE_NAV_GROUPS: NavGroup[] = [
       { label: "Daily Check-in", href: "/recovery", icon: "heart" },
       { label: "Sleep", href: "/sleep", icon: "activity" },
       { label: "Talk to your team", href: "/aithos-coach", icon: "cpu" },
+    ],
+  },
+  {
+    title: "Health",
+    items: [
+      { label: "Labs", href: "/lab-uploads", icon: "activity" },
+      { label: "Mental Check-in", href: "/mental-performance", icon: "heart" },
+      { label: "Pelvic Floor", href: "/pelvic-floor", icon: "heart" },
+      { label: "Clean Sport", href: "/clean-sport", icon: "check" },
     ],
   },
   {
@@ -155,6 +166,9 @@ export function VoltSlideMenu({
     queryFn: async () => { const r = await fetch("/api/coaches", { credentials: "include" }); return r.ok ? r.json() : []; },
     enabled: open && isAthleteMenu && !tenant && coachFetched && !myCoach, staleTime: 5 * 60_000,
   });
+  const { data: market } = useQuery<{ creators: unknown[]; coaches: unknown[] }>({
+    queryKey: ["/api/discover"], enabled: open && isAthleteMenu && !tenant, staleTime: 60_000,
+  });
   const contextGroups = useMemo<NavGroup[]>(() => {
     if (!isAthleteMenu) return tenantGroups;
     const hasCoach = !!myCoach || !!tenant;
@@ -164,10 +178,11 @@ export function VoltSlideMenu({
         ...g,
         items: g.items.filter((i) =>
           (caps.ai || !AI_ONLY_PATHS.includes(i.href))
-          ),
+          // Nobody to discover yet: an empty marketplace isn't worth a menu entry.
+          && (i.href !== "/discover" || !market || market.creators.length + market.coaches.length > 0)),
       }))
       .filter((g) => g.items.length > 0);
-  }, [isAthleteMenu, tenantGroups, myCoach, tenant, caps.ai, directory]);
+  }, [isAthleteMenu, tenantGroups, myCoach, tenant, caps.ai, directory, market]);
 
   const renderedGroups = useMemo<NavGroup[]>(() => {
     const groups = contextGroups;

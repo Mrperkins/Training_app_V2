@@ -112,7 +112,7 @@ export default function TodayPage() {
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
               <AMetric label="HRV" value={ctx?.hrv != null ? Math.round(ctx.hrv) : "—"} unit="ms" testId="metric-hrv" />
               <AMetric label="Sleep" value={ctx?.sleep != null ? ctx.sleep.toFixed(1) : "—"} unit="h" testId="metric-sleep" />
-              <AMetric label="Streak" value={adherence?.currentStreak ?? "—"} unit="days" testId="metric-streak" />
+              <AMetric label="Streak" value={adherence?.currentStreak ?? "—"} unit="weeks" testId="metric-streak" />
             </div>
           </div>
         </APanel>

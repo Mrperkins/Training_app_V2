@@ -36,3 +36,17 @@ export function InviteSignedOut({ kind }: { kind: "buddy" | "friend" }) {
     </Page>
   );
 }
+
+/** A signed-out visitor on an app page, an old link or a mistyped address. All three used to show the landing page with no explanation. */
+export function SignInToOpen({ path }: { path: string }) {
+  return (
+    <Page testId="page-sign-in-to-open">
+      <Kicker>Aithōs</Kicker>
+      <Title sub="If a link brought you here, it may have expired or been copied without its last few characters. Ask for a new one.">Sign in to open this page</Title>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <Btn primary onClick={() => signUpThen(path)} testId="button-sign-in-to-open">Sign in</Btn>
+        <Btn onClick={() => { window.location.href = "/"; }} testId="button-open-home">See what Aithōs does</Btn>
+      </div>
+    </Page>
+  );
+}

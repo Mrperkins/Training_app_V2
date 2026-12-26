@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { scrollToForm } from "@/lib/scroll";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -382,7 +383,7 @@ export default function Recovery() {
       </div>
 
       {showForm && (
-        <div className="px-4 pb-4">
+        <div className="px-4 pb-4" ref={scrollToForm}>
           <Panel accent={C.volt} testid="card-checkin-form">
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <div>

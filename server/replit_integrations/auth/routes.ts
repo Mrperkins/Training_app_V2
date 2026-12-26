@@ -9,6 +9,10 @@ import passport from "passport";
 import { authStorage, toPublicUser } from "./storage";
 import { isAuthenticated } from "./replitAuth";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { db } from "../../db";
+import { users } from "@shared/models/auth";
+import { MIN_AGE, TERMS_VERSION } from "@shared/signup";
 import { passwordProblem } from "@shared/password";
 import { confirmEmail, emailConfigured, resetPassword, sendPasswordReset, sendVerification } from "../../account-email";
 
@@ -18,7 +22,13 @@ const registerSchema = z.object({
   firstName: z.string().min(1).optional(),
   lastName: z.string().min(1).optional(),
   intent: z.enum(["athlete", "coach"]).optional().default("athlete"),
+  acceptedTerms: z.literal(true, { errorMap: () => ({ message: `Confirm you're at least ${MIN_AGE} and agree to the terms to create an account.` }) }),
 });
+
+/** Records that this person agreed to the current terms and confirmed her age. */
+export async function acceptTerms(userId: string): Promise<void> {
+  await db.update(users).set({ termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION }).where(eq(users.id, userId));
+}
 
 /** Postgres unique violation on users.email (raw, or wrapped by the driver/ORM as `cause`). */
 export function isEmailTaken(error: unknown): boolean {
@@ -84,6 +94,8 @@ export function registerAuthRoutes(app: Express): void {
         firstName: firstName ?? null,
         lastName: lastName ?? null,
         passwordHash,
+        termsAcceptedAt: new Date(),
+        termsVersion: TERMS_VERSION,
       });
 
       // Log the new user in
@@ -249,6 +261,8 @@ export function registerAuthRoutes(app: Express): void {
       if (intent === "coach" || intent === "athlete") {
         (req.session as any).loginIntent = intent;
       }
+      // Only the sign-up form sends this, under the ticked terms box.
+      (req.session as any).agreedAtGoogle = req.query.terms === "1";
       passport.authenticate("google", { scope: ["profile", "email"], state: true } as any)(req, res, next);
     });
 
@@ -260,7 +274,10 @@ export function registerAuthRoutes(app: Express): void {
         try {
           const user = req.user;
           const purgeAt = await pendingDeletion(user.claims.sub);
-          if (!purgeAt) return res.redirect("/api/post-login");
+          if (!purgeAt) {
+            if ((req.session as any).agreedAtGoogle) await acceptTerms(user.claims.sub);
+            return res.redirect("/api/post-login");
+          }
           req.logout((err: any) => {
             if (err) return next(err);
             (req.session as any).restoreUser = user;

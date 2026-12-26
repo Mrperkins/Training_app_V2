@@ -46,7 +46,7 @@ const TEAM: TeamMember[] = [
     icon: HeartPulse, accent: "text-sky-500", testid: "card-coach-recovery",
   },
   {
-    name: "Physical Therapist", specialty: "Pain & rehab", focus: "pt",
+    name: "Rehab Coach", specialty: "Pain & rehab", focus: "pt",
     blurb: "Triages aches and builds rehab paths. Pain you report changes what the Head Coach programs.",
     tools: [{ label: "Report pain", href: "/pain-report" }, { label: "Rehab paths", href: "/recovery-coach" }],
     icon: Stethoscope, accent: "text-rose-500", testid: "card-coach-pt",

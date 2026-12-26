@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { friendlyError } from "@/lib/errors";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -1857,7 +1858,7 @@ function SupplementDetailModal({
               fontSize: 12,
             }}
           >
-            {error instanceof Error ? error.message : "Could not load history"}
+            {friendlyError(error)}
           </div>
         )}
         {data && history.length > 0 && (

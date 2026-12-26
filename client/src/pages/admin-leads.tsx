@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { friendlyError } from "@/lib/errors";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Mail } from "lucide-react";
@@ -80,7 +81,7 @@ export default function AdminLeadsPage() {
             }}
             data-testid="text-error"
           >
-            {(error as Error)?.message || "Failed to load leads"}
+            {friendlyError(error)}
           </div>
         )}
 

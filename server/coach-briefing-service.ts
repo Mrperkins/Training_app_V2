@@ -22,6 +22,8 @@ async function buildRosterSummary(coachUserId: string) {
     const profile = await storage.getUserProfile(c.clientUserId);
     const checks = await storage.getDailyCheckIns(c.clientUserId);
     const latest = checks[0];
+    // A pain report stays open until it is resolved, whatever the last check-in says.
+    const pain = (await storage.getActivePainReports(c.clientUserId).catch(() => []))[0];
     const logs = await storage.getAllWorkoutLogs(c.clientUserId);
     const lastLog = logs[0];
     const lastTs = lastLog?.completedAt ? new Date(lastLog.completedAt).getTime() : 0;
@@ -38,7 +40,7 @@ async function buildRosterSummary(coachUserId: string) {
       latestSleep: latest?.sleepHours || null,
       latestStress: latest?.stressLevel || null,
       latestSoreness: latest?.sorenessLevel || null,
-      painLocation: latest?.painLocation || null,
+      painLocation: pain ? `${pain.location} ${pain.severity}/10` : latest?.painLocation || null,
     };
   }));
   return summary;
@@ -56,7 +58,7 @@ async function generateBriefingText(roster: any[]): Promise<{ text: string; ok: 
     return { ok: true, text: "No clients on roster yet. Once you add clients, Aithōs will write a daily briefing covering priority client, today's actions, and a strategic insight." };
   }
   const summary = roster.map(c =>
-    `${c.name} — ${c.goal}, adherence ${c.adherencePct}%, last workout ${c.daysSinceLastWorkout ?? "never"}d ago, sleep ${c.latestSleep ?? "—"}h, stress ${c.latestStress ?? "—"}/10${c.painLocation ? `, PAIN: ${c.painLocation}` : ""}`
+    `${c.name} — ${c.goal}, adherence ${c.adherencePct}%, last workout ${c.daysSinceLastWorkout ?? "never"}d ago, sleep ${c.latestSleep ?? "—"}h, stress ${c.latestStress ?? "—"}/5${c.painLocation ? `, PAIN: ${c.painLocation}` : ""}`
   ).join("\n");
   const dayName = new Date().toLocaleDateString("en-US", { weekday: "long" });
   const fallback = `Briefing temporarily unavailable. Roster snapshot: ${roster.length} active client${roster.length === 1 ? "" : "s"}, ${roster.filter(c => c.painLocation).length} flagged with pain reports.`;
