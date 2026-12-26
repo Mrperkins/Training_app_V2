@@ -146,6 +146,7 @@ function ToggleRow({ label, description, checked, disabled, testId, onChange }: 
       <button
         role="switch"
         aria-checked={checked}
+        aria-label={label}
         data-testid={testId}
         disabled={disabled}
         onClick={() => onChange(!checked)}

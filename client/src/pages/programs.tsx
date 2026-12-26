@@ -375,7 +375,7 @@ function CoachAssignments() {
                     style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}
                   >
                     {!a.seenByClient && (
-                      <button
+                      <button aria-label="Mark seen"
                         onClick={(e) => {
                           e.stopPropagation();
                           seenMutation.mutate(a.id);

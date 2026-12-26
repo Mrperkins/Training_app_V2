@@ -22,6 +22,7 @@ export async function register(page: Page, opts: { email: string; firstName: str
   await page.getByTestId("input-first-name").fill(opts.firstName);
   await page.getByTestId("input-email").fill(opts.email);
   await page.locator("input[type=password]").fill(PASSWORD);
+  await page.getByTestId("checkbox-terms").check();
   await page.getByTestId("button-submit-auth").click();
   await page.waitForURL(url => !url.pathname.startsWith("/login-choice") && !url.pathname.startsWith("/api/"), { timeout: 30_000 });
 }

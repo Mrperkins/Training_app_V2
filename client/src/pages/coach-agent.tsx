@@ -52,7 +52,7 @@ const SOURCE_LABEL: Record<string, string> = { dietitian: "Meal plan chat", reco
 // Who on the team led an assistant reply (server: team-brain TEAM_ROLES).
 const ROLE_TITLE: Record<string, string> = {
   head: "Head Coach", trainer: "Head Coach", nutrition: "Nutritionist", recovery: "Recovery Coach",
-  pt: "Physical Therapist", longevity: "Longevity Coach", form: "Form Coach",
+  pt: "Rehab Coach", longevity: "Longevity Coach", form: "Form Coach",
 };
 
 const SUGGESTIONS = [
@@ -70,7 +70,7 @@ const SPECIALISTS: { key: CoachFocus; label: string }[] = [
   { key: "trainer", label: "Head Coach" },
   { key: "nutrition", label: "Nutritionist" },
   { key: "recovery", label: "Recovery Coach" },
-  { key: "pt", label: "Physical Therapist" },
+  { key: "pt", label: "Rehab Coach" },
   { key: "form", label: "Form Coach" },
   { key: "longevity", label: "Longevity Coach" },
 ];
@@ -295,13 +295,13 @@ export default function CoachAgentPage() {
           <div>
             <div style={{ fontSize: 22, fontWeight: 500, fontFamily: D.sans, letterSpacing: "-0.02em" }}>Your Coaching Team</div>
             <div style={{ fontSize: 12, color: D.t4 }}>Head Coach, Nutritionist, Recovery Coach and PT. One conversation, one plan.</div>
-            <button onClick={openCredits} data-testid="button-ai-usage" style={{ background: "none", border: "none", padding: 0, marginTop: 4, cursor: "pointer" }}>
+            <button aria-label="AI usage" onClick={openCredits} data-testid="button-ai-usage" style={{ background: "none", border: "none", padding: 0, marginTop: 4, cursor: "pointer" }}>
               <AiUsageInline />
             </button>
           </div>
         </div>
         {msgs.length > 0 && (
-          <button onClick={() => clearMut.mutate()} data-testid="button-clear-chat" style={{ background: "transparent", border: `1px solid ${D.border}`, borderRadius: 8, color: D.t3, padding: 7, cursor: "pointer" }}>
+          <button aria-label="Clear chat" onClick={() => clearMut.mutate()} data-testid="button-clear-chat" style={{ background: "transparent", border: `1px solid ${D.border}`, borderRadius: 8, color: D.t3, padding: 7, cursor: "pointer" }}>
             <Trash2 size={15} />
           </button>
         )}
@@ -390,7 +390,7 @@ export default function CoachAgentPage() {
         {attach && (
           <div data-testid="attach-thumb" style={{ position: "relative", display: "inline-block", marginBottom: 8 }}>
             <img src={attach.preview} alt="attachment" style={{ height: 64, borderRadius: 8, display: "block", border: `1px solid ${D.border}` }} />
-            <button
+            <button aria-label="Remove attachment"
               onClick={() => setAttach(null)}
               data-testid="button-remove-attach"
               style={{ position: "absolute", top: -8, right: -8, width: 22, height: 22, borderRadius: 11, background: C.ink, border: `1px solid ${D.border}`, color: D.t2, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}

@@ -5,7 +5,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "wouter";
-import { signUpThen } from "@/pages/discover";
+import { signUpThen } from "@/lib/return-to";
 import { Page, Kicker, Title, Btn } from "@/components/community-ui";
 
 export function InviteSignedOut({ kind }: { kind: "buddy" | "friend" }) {
@@ -33,6 +33,20 @@ export function InviteSignedOut({ kind }: { kind: "buddy" | "friend" }) {
         {who} invited you to train together
       </Title>
       <div><Btn primary onClick={() => signUpThen(window.location.pathname)} testId="button-invite-continue">Sign up or sign in to accept</Btn></div>
+    </Page>
+  );
+}
+
+/** A signed-out visitor on an app page, an old link or a mistyped address. All three used to show the landing page with no explanation. */
+export function SignInToOpen({ path }: { path: string }) {
+  return (
+    <Page testId="page-sign-in-to-open">
+      <Kicker>Aithōs</Kicker>
+      <Title sub="If a link brought you here, it may have expired or been copied without its last few characters. Ask for a new one.">Sign in to open this page</Title>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <Btn primary onClick={() => signUpThen(path)} testId="button-sign-in-to-open">Sign in</Btn>
+        <Btn onClick={() => { window.location.href = "/"; }} testId="button-open-home">See what Aithōs does</Btn>
+      </div>
     </Page>
   );
 }

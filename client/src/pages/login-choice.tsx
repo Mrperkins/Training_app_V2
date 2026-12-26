@@ -29,6 +29,10 @@ function useGoogleEnabled(): boolean {
 }
 import { Dumbbell, Briefcase, Eye, EyeOff, Loader2 } from "lucide-react";
 
+import { MIN_AGE } from "@shared/signup";
+
+const NEEDS_AGREE = `Tick the box to confirm you're at least ${MIN_AGE} and agree to the terms.`;
+
 type Mode = "choose" | "login" | "register";
 type Intent = "athlete" | "coach";
 
@@ -43,8 +47,8 @@ export const C = {
   hair:  "rgba(255,255,255,0.15)",
   t1:    "#F4F5F7",
   t2:    "#9A9EA7",
-  t3:    "#62656E",
-  t4:    "#42454D",
+  t3:    "#8C8F95",
+  t4:    "#86888D",
   green: "#82C79A",
   red:   "#D06F66",
 };
@@ -247,19 +251,22 @@ function AuthForm({
   const [lastName, setLastName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [agreed, setAgreed] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (isRegister && !agreed) { setError(NEEDS_AGREE); return; }
     setLoading(true);
 
     try {
       const endpoint = isRegister ? "/api/auth/register" : "/api/auth/login";
-      const body: Record<string, string> = { email, password };
+      const body: Record<string, string | boolean> = { email, password };
       if (isRegister) {
         if (firstName) body.firstName = firstName;
         if (lastName) body.lastName = lastName;
         body.intent = tenant ? "athlete" : intent;
+        body.acceptedTerms = true;
       }
 
       const res = await fetch(endpoint, {
@@ -391,8 +398,21 @@ function AuthForm({
         )}
       </div>
 
+      {isRegister && (
+        <label style={{ display: "flex", gap: 12, alignItems: "flex-start", cursor: "pointer", minHeight: 44, fontFamily: FF.sans, fontSize: 14, lineHeight: 1.5, color: C.t2 }}>
+          <input type="checkbox" checked={agreed} onChange={(e) => { setAgreed(e.target.checked); setError(null); }} data-testid="checkbox-terms"
+            style={{ width: 20, height: 20, marginTop: 1, flexShrink: 0, accentColor: C.t1 }} />
+          <span>
+            I&apos;m at least {MIN_AGE} and agree to the{" "}
+            <a href="/terms" target="_blank" rel="noopener" style={{ color: C.t1 }}>Terms</a> and{" "}
+            <a href="/privacy" target="_blank" rel="noopener" style={{ color: C.t1 }}>Privacy Policy</a>.
+          </span>
+        </label>
+      )}
+
       {error && (
         <div
+          role="alert"
           data-testid="text-auth-error"
           style={{
             background: "rgba(208,111,102,0.10)",
@@ -448,7 +468,8 @@ function AuthForm({
 
       {googleEnabled && (
       <a
-        href={`/api/auth/google${isRegister ? `?intent=${intent}` : ""}`}
+        href={`/api/auth/google${isRegister ? `?intent=${intent}&terms=1` : ""}`}
+        onClick={(e) => { if (isRegister && !agreed) { e.preventDefault(); setError(NEEDS_AGREE); } }}
         data-testid="link-google-auth"
         style={{
           display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
@@ -501,6 +522,11 @@ export default function LoginChoice() {
             </h1>
             <p style={{ color: C.t2, fontSize: 15, fontFamily: FF.sans, margin: 0 }}>
               Choose your role to get the right experience.
+            </p>
+            <p style={{ color: C.t2, fontSize: 13, lineHeight: 1.5, fontFamily: FF.sans, margin: "14px 0 0" }}>
+              By choosing, you confirm you&apos;re at least {MIN_AGE} and agree to the{" "}
+              <a href="/terms" target="_blank" rel="noopener" style={{ color: C.t1 }}>Terms</a> and{" "}
+              <a href="/privacy" target="_blank" rel="noopener" style={{ color: C.t1 }}>Privacy Policy</a>.
             </p>
           </div>
 

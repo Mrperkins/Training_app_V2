@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { MIN_AGE } from "@shared/signup";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,8 +20,8 @@ export default function TermsPage() {
       <div className="max-w-2xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center gap-3 mb-8">
-          <Link href="/">
-            <Button variant="ghost" size="icon" data-testid="button-back-terms">
+          <Link href="/" aria-label="Home">
+            <Button aria-label="Back" variant="ghost" size="icon" data-testid="button-back-terms">
               <ArrowLeft className="h-5 w-5" />
             </Button>
           </Link>
@@ -56,7 +57,7 @@ export default function TermsPage() {
               <h2 className="text-xl font-bold" data-testid="heading-user-accounts">User Accounts</h2>
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p>
-                  To use Aithos.Fit, you must create an account. You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to provide accurate, current, and complete information during registration and to update it as necessary.
+                  You must be at least {MIN_AGE} years old to use Aithos.Fit. To use it, you must create an account. You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to provide accurate, current, and complete information during registration and to update it as necessary.
                 </p>
                 <p>
                   You are solely responsible for any activity that occurs under your account. You agree not to share your account with others or allow others to use your account. If you suspect unauthorized access to your account, you must notify us immediately.

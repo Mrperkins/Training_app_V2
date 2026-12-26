@@ -615,7 +615,7 @@ export default function RecoveryHub() {
         }} />
         <div style={{ position: "relative", padding: "20px 20px 22px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 18 }}>
-            <button
+            <button aria-label="Back"
               onClick={() => navigate("/")}
               data-testid="button-back-home"
               style={{ background: "none", border: "none", padding: 4, cursor: "pointer" }}
@@ -1406,7 +1406,7 @@ export default function RecoveryHub() {
                 }}
               />
             </div>
-            <button
+            <button aria-label="Send"
               onClick={() => {
                 const v = chatInput.trim();
                 if (v && !sendChatMutation.isPending) sendChatMutation.mutate(v);

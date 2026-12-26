@@ -14,15 +14,15 @@ const sigTokens = (mode) => {
   if (mode === 'light') return {
     bg: '#F3F1EC', surface: '#FBFAF7', surface2: '#ECE9E2',
     line: 'rgba(7,7,10,0.09)', line2: 'rgba(7,7,10,0.05)',
-    t1: '#07070A', t2: '#55525B', t3: '#85818B',
-    accent: '#8C6F38', accent2: '#B0915A',
-    pos: '#3D8A5C', warn: '#A87A2E', alert: '#B5493D',
+    t1: '#07070A', t2: '#4E4B54', t3: '#646168',
+    accent: '#7E6432', accent2: '#B0915A',
+    pos: '#33744D', warn: '#856024', alert: '#AE463B',
     chip: 'rgba(7,7,10,0.05)',
   };
   return {
     bg: '#07070A', surface: '#0E0E12', surface2: '#16161B',
     line: 'rgba(243,241,236,0.085)', line2: 'rgba(243,241,236,0.05)',
-    t1: '#F3F1EC', t2: '#A6A3AB', t3: '#6E6B74',
+    t1: '#F3F1EC', t2: '#A6A3AB', t3: '#88868D',
     accent: '#CDB27C', accent2: '#E2CDA0',
     pos: '#8BD3A4', warn: '#D8AE66', alert: '#DB7A6E',
     chip: 'rgba(243,241,236,0.06)',

@@ -120,8 +120,8 @@ export default function CleanSportPage() {
           <div style={{ background: tint(C.ink, 0.06), border: `1px solid ${tint(C.ink, 0.12)}`, borderRadius: 14 }}
             className="p-6 text-center">
             <Ic n="search" sz={28} col={C.ink3} />
-            <p className="text-sm text-foreground/50 mt-2">No supplements checked yet.</p>
-            <p className="text-xs text-foreground/30 mt-1">Search above to assess your first supplement.</p>
+            <p className="text-sm text-muted-foreground mt-2">No supplements checked yet.</p>
+            <p className="text-xs text-muted-foreground mt-1">Search above to assess your first supplement.</p>
           </div>
         ) : (
           <div style={{ background: tint(C.ink, 0.08), border: `1px solid ${tint(C.ink, 0.15)}`, borderRadius: 14 }} className="p-4">
@@ -143,8 +143,8 @@ export default function CleanSportPage() {
                       </span>
                     </div>
                     <p className="text-xs mt-1" style={{ color: cfg.color }}>{cfg.message}</p>
-                    {c.notes && <p className="text-xs mt-1 text-foreground/60">{c.notes}</p>}
-                    <p className="text-xs mt-1 text-foreground/30">
+                    {c.notes && <p className="text-xs mt-1 text-muted-foreground">{c.notes}</p>}
+                    <p className="text-xs mt-1 text-muted-foreground">
                       Checked {new Date(c.checkedAt).toLocaleDateString()}
                     </p>
                   </div>
@@ -179,11 +179,11 @@ export default function CleanSportPage() {
         <div style={{ background: tint(C.ink, 0.08), border: `1px solid ${tint(C.ink, 0.15)}`, borderRadius: 14 }} className="p-4">
           <p className="text-xs font-semibold mb-3" style={{ color: C.t3 }}>TRUSTED RESOURCES</p>
           <div className="space-y-2 text-sm">
-            <p className="text-foreground/60">• Informed Sport: <span className="text-foreground/40">informed.sport</span></p>
-            <p className="text-foreground/60">• NSF Certified for Sport: <span className="text-foreground/40">nsfsport.com</span></p>
-            <p className="text-foreground/60">• Cologne List: <span className="text-foreground/40">koelnerliste.com</span></p>
-            <p className="text-foreground/60">• WADA Prohibited List: <span className="text-foreground/40">wada-ama.org/prohibited-list</span></p>
-            <p className="text-foreground/60">• USADA Supplement 411: <span className="text-foreground/40">supplement411.org</span></p>
+            <p className="text-muted-foreground">• Informed Sport: <span className="text-muted-foreground">informed.sport</span></p>
+            <p className="text-muted-foreground">• NSF Certified for Sport: <span className="text-muted-foreground">nsfsport.com</span></p>
+            <p className="text-muted-foreground">• Cologne List: <span className="text-muted-foreground">koelnerliste.com</span></p>
+            <p className="text-muted-foreground">• WADA Prohibited List: <span className="text-muted-foreground">wada-ama.org/prohibited-list</span></p>
+            <p className="text-muted-foreground">• USADA Supplement 411: <span className="text-muted-foreground">supplement411.org</span></p>
           </div>
         </div>
       </div>

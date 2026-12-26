@@ -369,7 +369,7 @@ function ManualEntryForm({ presetKey, onClose }: { presetKey: string; onClose: (
         <div style={{ fontSize: 12, fontWeight: 700, color: C.t1 }}>
           Add {presetKey} reading
         </div>
-        <button onClick={onClose} data-testid={`button-close-manual-${presetKey}`} style={{ background: "none", border: "none", color: C.t3, cursor: "pointer" }}>
+        <button aria-label="Close manual" onClick={onClose} data-testid={`button-close-manual-${presetKey}`} style={{ background: "none", border: "none", color: C.t3, cursor: "pointer" }}>
           <X size={16} />
         </button>
       </div>
@@ -418,7 +418,7 @@ export default function HealthspanPage() {
         background: C.ink, borderBottom: `1px solid ${C.seam}`,
         padding: "14px 16px", display: "flex", alignItems: "center", gap: 10,
       }}>
-        <button data-testid="button-back" onClick={() => navigate("/recovery-hub")} style={{ background: "none", border: "none", color: C.t1, cursor: "pointer" }}>
+        <button aria-label="Back" data-testid="button-back" onClick={() => navigate("/recovery-hub")} style={{ background: "none", border: "none", color: C.t1, cursor: "pointer" }}>
           <ArrowLeft size={20} />
         </button>
         <HeartPulse size={20} color={TEAL} />

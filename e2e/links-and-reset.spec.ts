@@ -110,7 +110,7 @@ test("forgot password says the same thing whether or not the account exists", as
 });
 
 test("sign-up refuses a password everyone guesses; an emailed link confirms the address", async ({ page }) => {
-  const weak = await page.request.post("/api/auth/register", { data: { email: uniqueEmail("weak"), password: "password", firstName: "W" } });
+  const weak = await page.request.post("/api/auth/register", { data: { email: uniqueEmail("weak"), password: "password", firstName: "W", acceptedTerms: true } });
   expect(weak.status()).toBe(400);
   const email = uniqueEmail("confirm");
   await register(page, { email, firstName: "Con", intent: "athlete" });
@@ -135,6 +135,7 @@ test("a buddy invite survives sign-up and setup", async ({ page, browser }) => {
   await friend.getByTestId("input-first-name").fill("Fin");
   await friend.getByTestId("input-email").fill(uniqueEmail("fin"));
   await friend.locator("input[type=password]").fill(PASSWORD);
+  await friend.getByTestId("checkbox-terms").check();
   await friend.getByTestId("button-submit-auth").click();
   await friend.waitForURL(/\/profile$/, { timeout: 30_000 }); // setup comes first
   await completeAthleteOnboarding(friend, { name: "Fin", goal: "strength", equipment: ["full-gym"] });

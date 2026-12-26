@@ -6,6 +6,7 @@
  * for newly earned achievements.
  */
 
+import { Title } from "@/components/community-ui";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import confetti from "canvas-confetti";
@@ -269,12 +270,12 @@ const D = {
 };
 
 const categoryColor: Record<AchievementCategory, string> = {
-  Milestones: C.sapphire,
-  Consistency: C.amber,
-  Performance: C.crimson,
-  Recovery: C.emerald,
-  Nutrition: C.orchid,
-  Community: C.voltMid,
+  Milestones: C.volt,
+  Consistency: C.volt,
+  Performance: C.volt,
+  Recovery: C.volt,
+  Nutrition: C.volt,
+  Community: C.volt,
 };
 
 // ─── API type ─────────────────────────────────────────────────────────
@@ -304,7 +305,7 @@ function AchievementBadge({
     <div
       data-testid={`badge-${def.key}`}
       style={{
-        background: earned ? tint(color, 10) : D.card,
+        background: earned ? tint(color, 10) : "transparent",
         border: `1px solid ${earned ? tint(color, 28) : D.border}`,
         borderRadius: 12,
         padding: "14px 10px",
@@ -315,7 +316,6 @@ function AchievementBadge({
         gap: 8,
         position: "relative",
         transition: "border-color 0.2s, background 0.2s",
-        opacity: earned ? 1 : 0.5,
         overflow: "hidden",
       }}
     >
@@ -338,36 +338,21 @@ function AchievementBadge({
         background: earned ? tint(color, 20) : D.card2,
         display: "flex", alignItems: "center", justifyContent: "center",
         fontSize: 24,
-        boxShadow: earned ? `0 0 12px ${tint(color, 35)}` : "none",
-        transition: "box-shadow 0.2s",
-        position: "relative",
+                position: "relative",
       }}>
-        {earned ? (
-          <span>{def.name.charAt(0)}</span>
-        ) : (
-          <>
-            <span style={{ opacity: 0.3 }}>{def.name.charAt(0)}</span>
-            <div style={{
-              position: "absolute", inset: 0, borderRadius: "50%",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              background: "rgba(0,0,0,0.45)",
-            }}>
-              <Lock size={14} color={D.muted} />
-            </div>
-          </>
-        )}
+        {earned ? <Trophy size={20} color={color} /> : <Lock size={16} color={D.muted} />}
       </div>
 
       {/* Name */}
       <div style={{
-        fontSize: 12, fontWeight: 700, color: earned ? D.white : D.muted,
+        fontSize: 12, fontWeight: 700, color: earned ? D.white : D.off,
         fontFamily: D.sans, lineHeight: 1.3,
       }}>
         {def.name}
       </div>
 
       {/* Earned date or requirement */}
-      <div style={{ fontSize: 10, color: earned ? tint(color, 80) : D.muted, fontFamily: D.sans, lineHeight: 1.4 }}>
+      <div style={{ fontSize: 11, color: earned ? D.off : D.muted, fontFamily: D.sans, lineHeight: 1.4 }}>
         {earned && earnedAt
           ? new Date(earnedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
           : def.requirement}
@@ -469,7 +454,7 @@ export default function AchievementsPage() {
         particleCount: 120,
         spread: 70,
         origin: { y: 0.5 },
-        colors: ["#C8FF00", "#FFFFFF", "#FFD700", "#FF6B35"],
+        colors: ["#CDB27C", "#E2CDA0", "#F3F1EC", "#8BD3A4"],
       });
     }
   }, [earnedList]);
@@ -487,64 +472,29 @@ export default function AchievementsPage() {
         padding: "0 0 80px",
       }}
     >
-      {/* Header */}
-      <div style={{
-        background: D.card,
-        borderBottom: `1px solid ${D.border}`,
-        padding: "16px 20px",
-        position: "sticky", top: 0, zIndex: 10,
-      }}>
-        <div style={{ maxWidth: 700, margin: "0 auto", display: "flex", alignItems: "center", gap: 12 }}>
-          <Link href="/">
-            <button
-              aria-label="Back"
-              style={{ background: "transparent", border: "none", color: D.muted, cursor: "pointer", display: "flex", alignItems: "center", padding: 4 }}
-            >
-              <ArrowLeft size={20} />
-            </button>
-          </Link>
-          <div style={{ flex: 1 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Trophy size={18} color={D.volt} />
-              <span style={{ fontSize: 17, fontWeight: 800, color: D.white, fontFamily: D.disp, letterSpacing: 0.5 }}>
-                Achievements
-              </span>
-            </div>
-            {!isLoading && (
-              <div style={{ fontSize: 11, color: D.muted, marginTop: 2 }}>
-                <span style={{ color: D.volt, fontWeight: 700 }}>{totalEarned}</span>
-                {" / 25 achievements earned"}
-              </div>
-            )}
-          </div>
-        </div>
+      <div style={{ maxWidth: 700, margin: "0 auto", padding: "16px 16px 0", display: "grid", gap: 10, justifyItems: "start" }}>
+        <Link href="/progress" aria-label="Back to Progress" style={{ color: D.muted, display: "flex", alignItems: "center", minHeight: 40, minWidth: 40 }}>
+          <ArrowLeft size={20} />
+        </Link>
+        <Title sub="Earned by training, one session at a time.">Achievements</Title>
       </div>
 
       <div style={{ maxWidth: 700, margin: "0 auto", padding: "20px 16px" }}>
         {/* Total progress */}
-        {!isLoading && (
+        {!isLoading && !isError && (
           <div style={{
             background: D.card,
             border: `1px solid ${D.border}`,
-            borderRadius: 12,
-            padding: "16px 18px",
+            borderRadius: 20,
+            padding: "18px",
             marginBottom: 24,
             display: "flex",
             alignItems: "center",
             gap: 16,
           }}>
-            <div style={{
-              width: 52, height: 52, borderRadius: "50%",
-              background: tint(D.volt, 12),
-              border: `2px solid ${tint(D.volt, 30)}`,
-              display: "flex", alignItems: "center", justifyContent: "center",
-              flexShrink: 0,
-            }}>
-              <Trophy size={24} color={D.volt} />
-            </div>
             <div style={{ flex: 1 }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 5 }}>
-                <span style={{ fontSize: 28, fontWeight: 900, color: D.volt, fontFamily: D.disp, lineHeight: 1 }}>
+                <span style={{ fontSize: 30, fontWeight: 600, color: D.white, fontFamily: D.disp, lineHeight: 1 }}>
                   {totalEarned}
                 </span>
                 <span style={{ fontSize: 15, color: D.muted, fontFamily: D.sans }}>/ 25 earned</span>

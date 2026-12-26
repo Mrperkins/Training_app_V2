@@ -182,7 +182,7 @@ export default function ProgramDetail() {
         <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-black/20" />
 
         <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
-          <Button
+          <Button aria-label="Back"
             variant="ghost"
             size="icon"
             className="bg-black/30 backdrop-blur-sm text-white"
@@ -279,7 +279,7 @@ export default function ProgramDetail() {
         {showWorkouts && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <Button
+              <Button aria-label="Previous week"
                 variant="outline"
                 size="icon"
                 onClick={() => setSelectedWeek(Math.max(1, selectedWeek - 1))}
@@ -291,7 +291,7 @@ export default function ProgramDetail() {
               <div className="text-center">
                 <p className="text-sm font-bold" data-testid="text-selected-week">Week {selectedWeek}</p>
               </div>
-              <Button
+              <Button aria-label="Next week"
                 variant="outline"
                 size="icon"
                 onClick={() => setSelectedWeek(Math.min(totalWeeks, selectedWeek + 1))}

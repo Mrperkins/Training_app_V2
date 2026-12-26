@@ -33,6 +33,8 @@ interface BillingStatus {
   configured: boolean;
   billingTier: string;
   billingStatus: string;
+  standing?: "paying" | "trial" | "ended";
+  trialEndsAt?: string;
   billingInterval: "month" | "year" | null;
   currentPeriodEnd: string | null;
   grandfathered: boolean;
@@ -127,8 +129,8 @@ export default function CoachBillingPage() {
     onSuccess: (r) => {
       if (r?.url) { window.location.href = r.url; return; }
       toast({
-        title: "Stripe not configured",
-        description: r?.message || "Add Stripe keys to enable upgrades.",
+        title: "Payments aren't switched on yet",
+        description: r?.message || "You haven't been charged. Try again soon.",
         variant: "destructive",
       });
     },
@@ -179,8 +181,8 @@ export default function CoachBillingPage() {
             Coach Billing
           </h1>
           <p style={{ color: C.t4, fontSize: 13 }}>
-            Per-active-client tiers with pooled AI Video Coach analyses. Inactive
-            invites never count against your cap.
+            Each plan covers a number of active clients, the ones who trained in the
+            last 14 days. Clients you already have are never cut off.
           </p>
         </header>
 
@@ -205,11 +207,11 @@ export default function CoachBillingPage() {
             <Ic n="bolt" col={C.amber} sz={16} sx={{ marginTop: 2 }} />
             <div style={{ fontSize: 12 }}>
               <div style={{ color: C.amber, fontWeight: 700, marginBottom: 4 }}>
-                Stripe is not configured
+                Payments aren't switched on yet
               </div>
               <p style={{ color: C.t4, lineHeight: 1.5 }}>
-                Tier upgrades won't be processed until Stripe secrets are added.
-                You can preview tiers and metrics, but checkout will be blocked.
+                You can look at the plans now. Checkout opens as soon as payments
+                are on, and nothing is charged until then.
               </p>
             </div>
           </div>
@@ -250,7 +252,7 @@ export default function CoachBillingPage() {
                 <div style={{ marginTop: 8 }}>
                   <Num size={28} color={C.t1}>
                     <span style={{ textTransform: "capitalize" }} data-testid="text-current-tier">
-                      {status.billingTier}
+                      {status.standing === "trial" ? "Free trial" : status.standing === "ended" ? "No plan" : status.billingTier}
                     </span>
                   </Num>
                 </div>
@@ -269,7 +271,7 @@ export default function CoachBillingPage() {
                     color: statusColor(status.billingStatus),
                   }}
                 >
-                  {status.billingStatus}{status.billingInterval ? ` · ${status.billingInterval === "year" ? "annual" : "monthly"}` : ""}
+                  {status.standing === "trial" && status.trialEndsAt ? `Ends ${new Date(status.trialEndsAt).toLocaleDateString()}` : status.standing === "ended" ? "Trial ended" : status.billingStatus}{status.billingInterval ? ` · ${status.billingInterval === "year" ? "annual" : "monthly"}` : ""}
                 </div>
               </div>
 

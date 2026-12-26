@@ -453,13 +453,13 @@ function CalendarTab({ prog, initialDate, isLogsLoading }: { prog: TrainingProgr
 function MonthNav({ viewDate, onPrev, onNext }: { viewDate: Date; onPrev: () => void; onNext: () => void }) {
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-      <button type="button" onClick={onPrev} data-testid="button-prev-month" style={navBtnStyle()}>
+      <button aria-label="Previous month" type="button" onClick={onPrev} data-testid="button-prev-month" style={navBtnStyle()}>
         <Ico d="M15 18l-6-6 6-6" size={14} color={V.soft} sw={2.5} />
       </button>
       <div data-testid="text-month" style={{ fontFamily: V.disp, fontSize: 22, letterSpacing: 0.5, color: V.white }}>
         {MONTH_NAMES[viewDate.getMonth()]} {viewDate.getFullYear()}
       </div>
-      <button type="button" onClick={onNext} data-testid="button-next-month" style={navBtnStyle()}>
+      <button aria-label="Next month" type="button" onClick={onNext} data-testid="button-next-month" style={navBtnStyle()}>
         <Ico d="M9 18l6-6-6-6" size={14} color={V.soft} sw={2.5} />
       </button>
     </div>

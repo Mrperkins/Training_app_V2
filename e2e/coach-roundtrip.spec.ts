@@ -34,6 +34,7 @@ test("coach assigns a program → athlete trains it → coach sees the result", 
   await register(athlete, { email: uniqueEmail("client"), firstName: "Dana", intent: "athlete" });
   await completeAthleteOnboarding(athlete, { name: "Dana", goal: "strength", equipment: ["full-gym"] });
   await athlete.goto(`/join/${token}`);
+  await athlete.getByTestId("button-accept-invite").click();
   await expect(athlete.getByText(/you're in|joined|welcome/i).first()).toBeVisible({ timeout: 20_000 });
 
   // Coach sees the athlete on the roster with the athlete's own state.

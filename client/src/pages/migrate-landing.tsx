@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { friendlyError } from "@/lib/errors";
 import { useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
@@ -90,7 +91,7 @@ export default function MigrateLanding() {
           <AlertCircle style={{ width: 48, height: 48, color: C.crimson, margin: "0 auto 16px", strokeWidth: 1.6 }} />
           <h2 style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 20, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Link not valid</h2>
           <p style={{ fontSize: 14, color: C.t3, marginBottom: 16 }} data-testid="text-magic-error">
-            {(error as Error)?.message || "This activation link is invalid, used, or expired."}
+            {(error ? friendlyError(error) : "") || "This activation link is invalid, used, or expired."}
           </p>
           <button style={voltCta} onClick={() => setLocation("/")} data-testid="button-magic-go-home">Go to App</button>
         </div>

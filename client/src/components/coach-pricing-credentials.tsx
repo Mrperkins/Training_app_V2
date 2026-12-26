@@ -284,7 +284,7 @@ function RatesSection() {
                     <button type="button" onClick={() => startEdit(r)} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-rate-edit-${r.id}`}>
                       Edit
                     </button>
-                    <button type="button" onClick={() => { if (confirm("Delete this rate?")) delMut.mutate(r.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-rate-delete-${r.id}`}>
+                    <button aria-label="Delete rate" type="button" onClick={() => { if (confirm("Delete this rate?")) delMut.mutate(r.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-rate-delete-${r.id}`}>
                       <Ic n="close" sz={12} col={C.t4} />
                     </button>
                   </div>
@@ -503,7 +503,7 @@ function PromoSection() {
                     <button type="button" onClick={() => startEdit(p)} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-promo-edit-${p.id}`}>
                       Edit
                     </button>
-                    <button type="button" onClick={() => { if (confirm("Delete this promo?")) delMut.mutate(p.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-promo-delete-${p.id}`}>
+                    <button aria-label="Delete promotion" type="button" onClick={() => { if (confirm("Delete this promo?")) delMut.mutate(p.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-promo-delete-${p.id}`}>
                       <Ic n="close" sz={12} col={C.t4} />
                     </button>
                   </div>
@@ -740,7 +740,7 @@ function DiscountCodesSection() {
                     <button type="button" onClick={() => startEdit(c)} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-code-edit-${c.id}`}>
                       Edit
                     </button>
-                    <button type="button" onClick={() => { if (confirm(`Delete code ${c.code}?`)) delMut.mutate(c.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-code-delete-${c.id}`}>
+                    <button aria-label="Delete discount code" type="button" onClick={() => { if (confirm(`Delete code ${c.code}?`)) delMut.mutate(c.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-code-delete-${c.id}`}>
                       <Ic n="close" sz={12} col={C.t4} />
                     </button>
                   </div>
@@ -1029,7 +1029,7 @@ function AccoladesSection() {
                   <button type="button" onClick={() => startEdit(a)} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-accolade-edit-${a.id}`}>
                     Edit
                   </button>
-                  <button type="button" onClick={() => { if (confirm("Delete this accolade?")) delMut.mutate(a.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-accolade-delete-${a.id}`}>
+                  <button aria-label="Delete accolade" type="button" onClick={() => { if (confirm("Delete this accolade?")) delMut.mutate(a.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-accolade-delete-${a.id}`}>
                     <Ic n="close" sz={12} col={C.t4} />
                   </button>
                 </div>
@@ -1287,7 +1287,7 @@ function CertificationsSection() {
                   <button type="button" onClick={() => startEdit(c)} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-cert-edit-${c.id}`}>
                     Edit
                   </button>
-                  <button type="button" onClick={() => { if (confirm("Delete this credential?")) delMut.mutate(c.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-cert-delete-${c.id}`}>
+                  <button aria-label="Delete certification" type="button" onClick={() => { if (confirm("Delete this credential?")) delMut.mutate(c.id); }} style={{ ...ghostBtn, padding: "6px 10px", fontSize: 11 }} data-testid={`button-cert-delete-${c.id}`}>
                     <Ic n="close" sz={12} col={C.t4} />
                   </button>
                 </div>

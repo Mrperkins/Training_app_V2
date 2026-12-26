@@ -2,6 +2,7 @@
 // Last-night score, 7/30/90-day HRV/score trend, Tonight's Plan card,
 // hygiene checklist + manual log fallback, and a "How sleep affected today"
 // readiness-delta panel. Linked from Recovery hub + Home dashboard widget.
+import { scrollToForm } from "@/lib/scroll";
 import { WEARABLES_ENABLED } from "@shared/features";
 import { todayKey } from "@/lib/dates";
 import { useEffect, useMemo, useState } from "react";
@@ -326,7 +327,7 @@ export default function Sleep() {
     <div style={{ paddingBottom: 96, maxWidth: 480, margin: "0 auto", color: C.t1 }}>
       {/* Header */}
       <div style={{ padding: "16px 16px 0", display: "flex", alignItems: "center", gap: 10 }}>
-        <button
+        <button aria-label="Back"
           data-testid="button-sleep-back"
           onClick={() => navigate("/recovery-hub")}
           style={{
@@ -648,7 +649,7 @@ export default function Sleep() {
         </Panel>
 
         {/* Manual log form */}
-        {showManual && (
+        {showManual && (<div ref={scrollToForm}>
           <Panel accent={C.amber} testid="card-manual-log-form">
             <VLabel color={C.t3}>Manual Sleep Log</VLabel>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
@@ -699,7 +700,7 @@ export default function Sleep() {
               data-testid="button-submit-manual-log"
             >{saveMut.isPending ? "Saving…" : "Save Sleep Log"}</Button>
           </Panel>
-        )}
+        </div>)}
       </div>
     </div>
   );

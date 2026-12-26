@@ -6,7 +6,10 @@
 
 import { logPlanChange, getPlanChanges } from "./plan-change-log";
 import { consecutiveLowEaDays, isSustainedLowEa } from "@shared/coach-safety";
-import { dayKeyFor, rememberTimeZone } from "./local-day";
+import { coachRosterBlock, coachStanding, coachTrialEnds } from "@shared/coach-plan";
+import { acceptTerms } from "./replit_integrations/auth/routes";
+import { exportOwnRecords } from "./account-export";
+import { dayKeyFor, rememberTimeZone, userDayKey } from "./local-day";
 import type { Express, Request, Response } from "express";
 import express from "express";
 import crypto from "crypto";
@@ -103,6 +106,7 @@ import {
   FAT_LOSS_DEFICIT_MIN_KCAL,
   FAT_LOSS_DEFICIT_MAX_KCAL,
   FAT_LOSS_RECALIBRATION_INTERVAL_DAYS,
+  muscleGainSurplusKcal,
 } from "./algorithms";
 import {
   monthsPostpartum,
@@ -3411,6 +3415,26 @@ export async function registerRoutes(
   });
 
   // ── Workout summary: per-exercise breakdown, volume by muscle, prev compare
+  /** Sets each slot asked for on a given day, after the Low-EA cap or that day's lighter session. */
+  async function setsAskedOn(userId: string, slots: Array<{ id: number; exerciseId: number; sets: number | null; orderIndex: number | null }>, day: Date): Promise<Map<number, number>> {
+    const out = new Map(slots.map(r => [r.id, r.sets ?? 0]));
+    if (!slots.length) return out;
+    try {
+      const dayKey = day.toLocaleDateString("en-CA");
+      const cap = dayKey === new Date().toLocaleDateString("en-CA") ? await getActiveLowEaCapForUser(userId) : null;
+      if (cap) return new Map(slots.map(r => [r.id, applyLowEaCapToSets(r.sets ?? 0, cap)]));
+      const directive = (await storage.getDailySynthesis(userId, dayKey))?.payload?.training?.directive as SessionDirective | undefined;
+      if (directive !== "reduce" && directive !== "deload") return out;
+      const ordered = [...slots].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+      const defs = await Promise.all(ordered.map(r => storage.getExercise(r.exerciseId)));
+      const roleById = new Map(ordered.map((r, i) => [r.id, roleForExercise(defs[i], i)]));
+      return new Map(adjustSession(slots.map(r => ({ ...r, role: roleById.get(r.id) })), directive).rows.map(r => [r.id, r.sets ?? 0]));
+    } catch (err) {
+      console.warn("[summary] day's session lookup failed:", (err as Error).message);
+      return out;
+    }
+  }
+
   app.get("/api/workout-logs/:id/summary", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -3452,7 +3476,10 @@ export async function registerRoutes(
       // (programExerciseId), never by the slot's original exercise: otherwise
       // three air squats in a back-squat slot read as an unplanned Air Squat
       // plus "Back Squat · 0/3 · Skipped" (Codex review of #58).
-      const plannedBySlot = new Map(plannedExercises.map(pe => [pe.id, pe.sets]));
+      // Judged against the sets she was asked for: a lighter day trims some, and
+      // the finish screen used to call those trimmed sets missed.
+      const askedSets = await setsAskedOn(athleteUserId, plannedExercises, new Date(log.startedAt ?? log.completedAt ?? Date.now()));
+      const plannedBySlot = new Map(plannedExercises.map(pe => [pe.id, askedSets.get(pe.id) ?? pe.sets]));
       const swapsForLog = log.userProgramId != null ? await storage.getExerciseSwaps(log.userProgramId, athleteUserId) : [];
       const replacementBySlot = new Map(swapsForLog.map(sw => [sw.programExerciseId, sw.replacementExerciseId]));
       // The planned slots each exercise's sets were logged in.
@@ -3527,7 +3554,7 @@ export async function registerRoutes(
           if (!ex) continue;
           byExercise.set(slotExerciseId, {
             exerciseId: slotExerciseId, exerciseName: ex.name, muscleGroup: ex.muscleGroup,
-            setsCompleted: 0, setsTotal: pe.sets, bestWeight: 0, bestReps: 0,
+            setsCompleted: 0, setsTotal: plannedBySlot.get(pe.id) ?? pe.sets, bestWeight: 0, bestReps: 0,
             isSessionPR: false, isFirstLog: false, volume: 0,
           });
         }
@@ -5488,6 +5515,7 @@ export async function registerRoutes(
         workoutLogs: recentWorkouts,
         workoutSets,
         personalRecords,
+        ...(await exportOwnRecords(userId)),
       };
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="aithos-export-${fmt(today)}.json"`);
@@ -6218,6 +6246,14 @@ export async function registerRoutes(
     if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
     const userId = getUserId(req);
     const created = await storage.createBodyComposition({ ...parsed.data, userId });
+    // A weigh-in is her current weight. Targets, goals and doses read it from
+    // the profile; an older entry added later doesn't overwrite a newer one.
+    if (created.weight) {
+      const [newest] = (await storage.getBodyCompositionEntries(userId)).filter((e) => e.weight);
+      if (newest?.id === created.id) {
+        await db.update(userProfiles).set({ currentWeightLb: created.weight, updatedAt: new Date() }).where(eq(userProfiles.userId, userId));
+      }
+    }
     try {
       const { scanBodyComposition } = await import("./nsv-engine");
       await scanBodyComposition(userId);
@@ -8030,7 +8066,7 @@ export async function registerRoutes(
 
   app.get("/api/creatine/saturation", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
-    const logs = await storage.getCreatineLogs(userId);
+    const logs = await storage.getCreatineDoses(userId);
     const dailyDoses = buildDailyDosesFromLogs(logs, 90);
     const simulation = simulateCreatineSaturation(dailyDoses);
     const tracking = creatineTrackingState(dailyDoses, logs.length > 0);
@@ -8057,7 +8093,7 @@ export async function registerRoutes(
   app.get("/api/creatine/phase", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const [logs, protocol] = await Promise.all([
-      storage.getCreatineLogs(userId),
+      storage.getCreatineDoses(userId),
       storage.getCreatineProtocol(userId),
     ]);
     const today = dayKeyFor(req);
@@ -8591,7 +8627,6 @@ export async function registerRoutes(
     // [-250, -1250] band has been retired here so 250/1250 selections
     // saved on older clients will be clamped into compliance the next time
     // they re-run macro calc.
-    const muscleGainOffsets = [100, 200, 300, 400, 500];
     const level = Math.max(1, Math.min(5, aggressiveness ?? 3)) - 1; // 0-indexed
     const fatLossDeficits = [
       FAT_LOSS_DEFICIT_MIN_KCAL,
@@ -8631,7 +8666,7 @@ export async function registerRoutes(
     } else {
       switch (goalType) {
         case "gain_muscle":
-          calories = tdee + muscleGainOffsets[level];
+          calories = tdee + muscleGainSurplusKcal(aggressiveness);
           break;
         case "recomp":
         case "maintain":
@@ -10646,10 +10681,11 @@ Use evidence-based exercise selection. Include compound movements first, then is
       }
 
       const [logs, protocol] = await Promise.all([
-        storage.getCreatineLogs(clientId),
+        storage.getCreatineDoses(clientId),
         storage.getCreatineProtocol(clientId),
       ]);
-      const today = dayKeyFor(req);
+      // The athlete's day, not the coach's: they can be in different time zones.
+      const today = await userDayKey(clientId);
       const creatinePhase = classifyCreatinePhase(
         logs.map((l) => ({ logDate: l.logDate, doseG: Number(l.doseG) || 0 })),
         today,
@@ -15625,6 +15661,12 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }).safeParse(bodyRest);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const profile = await storage.upsertCoachProfile({ ...parsed.data, coachUserId: userId });
+      if (parsed.data.sessionRateCents && parsed.data.sessionRateCents > 0) {
+        const single = (await storage.listCoachRates(userId)).find((r) => r.isActive && r.kind === "single" && r.cadence === "per_session");
+        if (single && single.priceCents !== parsed.data.sessionRateCents) {
+          await storage.updateCoachRate(single.id, userId, { priceCents: parsed.data.sessionRateCents });
+        }
+      }
       res.json(profile);
     } catch (e: any) {
       if (e.code === "23505" && e.constraint?.includes("slug")) {
@@ -15648,6 +15690,11 @@ Be technical and specific. Base issues on the measurements above; don't invent p
   }
 
   // -- Rates ----------------------------------------------------------------
+  // The settings page shows the profile's session price: keep it on the package's.
+  const syncSessionRate = async (coachUserId: string) => {
+    const single = (await storage.listCoachRates(coachUserId)).find((r) => r.isActive && r.kind === "single" && r.cadence === "per_session");
+    if (single && single.priceCents > 0) await storage.upsertCoachProfile({ coachUserId, sessionRateCents: single.priceCents });
+  };
   app.get("/api/coach/rates", isAuthenticated, async (req, res) => {
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
@@ -15666,6 +15713,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }).safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const row = await storage.createCoachRate({ ...parsed.data, coachUserId: userId });
+      await syncSessionRate(userId);
       res.json(row);
     } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
   });
@@ -15682,6 +15730,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const row = await storage.updateCoachRate(id, userId, parsed.data);
       if (!row) return res.status(404).json({ message: "Rate not found" });
+      await syncSessionRate(userId);
       res.json(row);
     } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
   });
@@ -16091,7 +16140,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         // Marketplace fields — always included; null when not set
         specialties: profile.specialties ?? [],
         coachingStyle: profile.coachingStyle ?? null,
-        sessionRateCents: profile.sessionRateCents ?? null,
+        sessionRateCents: (await storage.coachSessionPrices([profile])).get(profile.coachUserId) ?? null,
         // Legacy text[]; kept for backwards compatibility but UI prefers the
         // structured `certifications` array below.
         certificationsLegacy: profile.certifications ?? [],
@@ -16301,17 +16350,8 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       // Pull the rate from the coach profile (display-only) — also validates coachUserId is a real coach
       const coachProfile = await storage.getCoachProfile(coachUserId);
       if (!coachProfile) return res.status(400).json({ message: "Coach not found" });
-      // Task #195: fall back to the cheapest active coach_rates row when the
-      // legacy sessionRateCents is unset, so coaches who only use the new
-      // pricing UI (e.g. onboarding-path) still trigger paid checkout.
-      let rateCents: number | null = coachProfile?.sessionRateCents ?? null;
-      if (!rateCents || rateCents <= 0) {
-        try {
-          const rates = await storage.listCoachRates(coachUserId);
-          const activePrices = rates.filter((r) => r.isActive).map((r) => r.priceCents);
-          if (activePrices.length > 0) rateCents = Math.min(...activePrices);
-        } catch { /* non-blocking */ }
-      }
+      // The same price the marketplace and her page show.
+      const rateCents = (await storage.coachSessionPrices([coachProfile])).get(coachUserId) ?? null;
 
       // Validate scheduledAt against coach availability + Task #260 buffer
       // and minimum-lead-time. Reject (don't silently strip) when the
@@ -18058,6 +18098,36 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     }
   });
 
+  // Leaving a coach ends their access to her data at once: every coach route
+  // checks this row.
+  app.delete("/api/me/coach", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const rel = await storage.getClientCoach(userId);
+      if (!rel) return res.status(404).json({ message: "You don't have a coach right now." });
+      const { endCoaching } = await import("./end-coaching");
+      const result = await endCoaching(rel.coachUserId, userId, "athlete");
+      if (!result.ok) return res.status(409).json({ message: result.message });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/coach/clients/:clientId", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const clientId = String(req.params.clientId);
+      if (!(await storage.getCoachClient(coachUserId, clientId))) return res.status(404).json({ message: "This person isn't one of your clients." });
+      const { endCoaching } = await import("./end-coaching");
+      const result = await endCoaching(coachUserId, clientId, "coach");
+      if (!result.ok) return res.status(409).json({ message: result.message });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/me/daily-read", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -18296,9 +18366,11 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         const profile = await storage.getUserProfile(userId);
         return res.redirect(profile?.role === "coach" ? "/coach" : "/");
       }
+      // The page says choosing a role agrees to the terms and confirms her age.
+      const userId = getUserId(req);
+      await acceptTerms(userId);
       delete (req.session as any).pendingRolePick;
 
-      const userId = getUserId(req);
       const rawRole = req.query.role as string | undefined;
       const role = rawRole === "coach" ? "coach" : "athlete";
 
@@ -18736,6 +18808,12 @@ Return ONLY valid JSON with this exact structure:
         customNote: customNote || null,
         status: "pending",
       });
+      await storage.createClientNotification({
+        userId: String(req.params.clientId),
+        type: "coach_checkin",
+        message: "Your coach sent you a check-in. It takes about a minute.",
+        link: "/",
+      }).catch((e) => console.error("check-in notification failed:", e));
       res.json(checkin);
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -19736,6 +19814,7 @@ Rules:
         duration: Math.round(input.durationSeconds / 60),
         notes: [input.notes ?? `Quick workout: ${planName ?? session.intent}`, ...performedLines].join("\n").slice(0, 4000),
         sessionType: "micro",
+        isFinished: true, // recorded once she finishes it
       });
       const workoutLogId = log.id;
 
@@ -20121,7 +20200,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
     limits: { fileSize: 5 * 1024 * 1024 },
   });
   const {
-    parseCsv, parseXlsx, fetchGoogleSheet, aiMapColumns,
+    parseCsv, parseXlsx, fetchGoogleSheet, aiMapColumns, heuristicMap,
     issueMagicLink, verifyMagicLink, sendSms, renderSmsTemplate,
     DEFAULT_SMS_TEMPLATE, normalizePhone, translateHistoricalProgram,
   } = await import("./import-service");
@@ -20239,7 +20318,8 @@ async function registerImportRoutes(app: Express): Promise<void> {
         rawHeaders: parsed.headers,
         rawSampleRows: parsed.rows.slice(0, 5),
         totalRows: parsed.rows.length,
-        mapping: null,
+        // Obvious columns ("First Name", "Mobile") are matched for her; she checks them.
+        mapping: heuristicMap(parsed.headers),
         status: "uploaded",
       });
       await storage.bulkInsertImportRows(parsed.rows.map((r, idx) => ({
@@ -20270,7 +20350,8 @@ async function registerImportRoutes(app: Express): Promise<void> {
         rawHeaders: parsed.headers,
         rawSampleRows: parsed.rows.slice(0, 5),
         totalRows: parsed.rows.length,
-        mapping: null,
+        // Obvious columns ("First Name", "Mobile") are matched for her; she checks them.
+        mapping: heuristicMap(parsed.headers),
       });
       await storage.bulkInsertImportRows(parsed.rows.map((r, idx) => ({
         importId: id, rowIndex: idx, raw: r, status: "pending" as const,
@@ -21458,6 +21539,13 @@ async function registerWearableAndBillingRoutes(
         score,
         notes: body.notes ?? existing?.notes ?? null,
       });
+      // One number for last night: today's check-in follows the sleep log.
+      if (saved.durationHours != null && date === dayKeyFor(req)) {
+        const ci = await storage.getLatestCheckIn(userId);
+        if (ci?.recordedAt && dayKeyFor(req, new Date(ci.recordedAt)) === date && ci.sleepHours !== saved.durationHours) {
+          await db.execute(sql`UPDATE daily_check_ins SET sleep_hours = ${saved.durationHours} WHERE id = ${ci.id}`);
+        }
+      }
       await refreshDailySynthesis(userId, "sleep log");
       res.json(saved);
     } catch (e: any) {
@@ -22545,6 +22633,8 @@ async function registerWearableAndBillingRoutes(
         configured: stripeSvc.isStripeConfigured(),
         billingTier,
         billingStatus: coach?.billingStatus || "inactive",
+        standing: grandfathered ? "paying" : coachStanding(coach),
+        trialEndsAt: coachTrialEnds(coach),
         billingInterval: coach?.billingInterval || null,
         currentPeriodEnd: coach?.currentPeriodEnd || null,
         grandfathered,
@@ -23943,10 +24033,10 @@ async function registerWearableAndBillingRoutes(
         painLevel: z.number().int().min(0).max(3).default(0),
         kegelSetsCompleted: z.number().int().min(0).max(10).default(0),
         kegelRepsPerSet: z.number().int().min(0).max(30).default(0),
-        notes: z.string().max(500).optional(),
+        notes: z.string().max(500).nullish(),
       });
       const data = schema.parse(req.body);
-      const log = await storage.createPelvicFloorLog({ ...data, userId });
+      const log = await storage.createPelvicFloorLog({ ...data, notes: data.notes ?? null, userId });
       res.json(log);
     } catch (e: any) { res.status(400).json({ message: e.message }); }
   });
@@ -24591,12 +24681,8 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
 // Module-scope slot enforcement helper. Used by both registerRoutes and
 // registerImportRoutes to gate any path that adds a coach-client relationship.
 //
-// New pricing model: invites are unlimited and inactive clients no longer
-// count against the cap. We only hard-block coach-client adds for legacy
-// (grandfathered) coaches still on starter/professional/elite/enterprise —
-// they keep their original slot caps until they manually upgrade. New-tier
-// coaches always pass this check; the active-client cap surfaces in the
-// billing dashboard as informational pressure to upgrade.
+// Legacy (grandfathered) coaches keep a hard cap on their whole roster. Everyone
+// else follows shared/coach-plan.ts: trial, then the active clients their plan covers.
 async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: boolean; message?: string; count?: number; limit?: number }> {
   const { LEGACY_COACH_TIERS, COACH_TIERS, COACH_ACTIVE_CLIENT_WINDOW_DAYS } = await import("@shared/schema");
   const profile = await storage.getCoachProfile(coachUserId);
@@ -24611,22 +24697,19 @@ async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: bo
     }
     return { ok: true, count, limit };
   }
-  // New-tier coaches: invites are NEVER blocked. Two reasons:
-  //   1. A newly-added client is inactive by definition (no workouts yet),
-  //      so adding them cannot push activeCount over the cap.
-  //   2. Monetization for over-cap usage is handled by **metered AI
-  //      overage** (Stripe usage records billed at tier.overageCents per
-  //      analysis once the pooled monthly cap is exhausted), not by seat
-  //      blocking. A coach who exceeds the active cap simply pays for the
-  //      additional AI usage their extra clients generate, while the
-  //      dashboard surfaces upgrade pressure.
-  // We still return current counts so the caller can render an
-  // informational badge ("8/10 active in last 14d").
+  // Plans as sold (founder, 2026-12-25): a free trial, then a paid plan, each
+  // covering its active clients. Without payments set up there is no way to
+  // buy one, so nobody is stopped.
   const tierId = profile?.billingTier || "solo";
   const tier = COACH_TIERS.find(t => t.id === tierId) || COACH_TIERS[0];
   const extras = profile?.extraSeats ?? 0;
   const activeLimit = tier.activeClientCap + extras;
   const activeCount = await storage.getCoachActiveClientCount(coachUserId, COACH_ACTIVE_CLIENT_WINDOW_DAYS);
+  const { isStripeConfigured } = await import("./stripe-service");
+  if (isStripeConfigured()) {
+    const message = coachRosterBlock(profile, { total: await storage.getCoachClientCount(coachUserId), active: activeCount, activeCap: activeLimit, planName: tier.name });
+    if (message) return { ok: false, message, count: activeCount, limit: activeLimit };
+  }
   return { ok: true, count: activeCount, limit: activeLimit };
 }
 
@@ -24659,14 +24742,16 @@ async function enforceAndAddCoachClient(
   | { ok: true; alreadyJoined: boolean; count: number }
   | { ok: false; message: string; count: number; limit: number }
 > {
-  // Two-tier enforcement:
-  //   • Grandfathered (legacy) coaches keep the hard total-roster cap so
-  //     existing customers don't lose features mid-cycle. The atomic insert
-  //     enforces this via `limit` below and rejects when over.
-  //   • New-tier coaches: invites are unblocked. The active-client cap is
-  //     monetized via metered AI overage (see checkCoachSlotAvailability
-  //     comment for the rationale) — newly added clients are inactive by
-  //     definition and contribute zero seat pressure until they log work.
+  // Someone already on the roster is never turned away.
+  if (!(await storage.getCoachClient(coachUserId, clientUserId))) {
+    const slot = await checkCoachSlotAvailability(coachUserId);
+    if (!slot.ok) {
+      const { notifyCoachRosterFull } = await import("./coach-roster-full");
+      void notifyCoachRosterFull(coachUserId).catch((e) => console.error("[roster-full] notify failed:", e));
+      return { ok: false, count: slot.count ?? 0, limit: slot.limit ?? 0, message: "This coach can't take new athletes right now. We've let them know you tried to join." };
+    }
+  }
+  // Legacy coaches' cap is enforced again inside the atomic insert.
   const { LEGACY_COACH_TIERS } = await import("@shared/schema");
   const profile = await storage.getCoachProfile(coachUserId);
   const isGrandfathered = !!profile?.grandfatheredPricing

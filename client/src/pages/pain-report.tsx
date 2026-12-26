@@ -141,7 +141,7 @@ export default function PainReportPage() {
   return (
     <div style={wrap} data-testid="page-pain-report">
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
-        <button
+        <button aria-label="Back"
           onClick={() => (step === "outcome" ? setLocation("/") : window.history.back())}
           data-testid="button-back-pain"
           style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}

@@ -31,6 +31,8 @@ import type Stripe from "stripe";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+/** What a customer reads when a payment key or price is missing. The log says which. */
+const PAYMENTS_OFF = "Payments aren't switched on yet. You haven't been charged.";
 let stripeSingleton: Stripe | null = null;
 let stripeInitTried = false;
 
@@ -111,7 +113,7 @@ export async function createCheckoutSession(
   if (!stripe || !priceId) {
     return {
       configured: false,
-      message: `Stripe price id missing for ${tierId} (${interval}). Add STRIPE_SECRET_KEY and STRIPE_PRICE_COACH_${tierId.toUpperCase()}_${interval === "year" ? "YEARLY" : "MONTHLY"} to enable this tier.`,
+      message: PAYMENTS_OFF,
     };
   }
 
@@ -235,7 +237,7 @@ export async function recordCoachAiOverage(
 }
 export async function createBillingPortalSession(coachUserId: string, origin: string): Promise<CheckoutResult> {
   const stripe = await getStripe();
-  if (!stripe) return { configured: false, message: "Stripe not configured" };
+  if (!stripe) return { configured: false, message: PAYMENTS_OFF };
   const profile = await storage.getCoachProfile(coachUserId);
   if (!profile?.stripeCustomerId) return { configured: false, message: "No active subscription" };
   try {
@@ -267,7 +269,7 @@ export async function createSessionPaymentCheckout(opts: {
   discountCodeId?: number | null;
 }): Promise<CheckoutResult> {
   const stripe = await getStripe();
-  if (!stripe) return { configured: false, reason: "not_configured", message: "Stripe not configured" };
+  if (!stripe) return { configured: false, reason: "not_configured", message: PAYMENTS_OFF };
 
   const { athleteUserId, coachUserId, sessionId, rateCents, sessionLabel, origin, discountCodeId } = opts;
 
@@ -1065,7 +1067,7 @@ export async function createAthleteCheckoutSession(
   if (!stripe) {
     return {
       configured: false,
-      message: "Stripe is not yet configured. Add STRIPE_SECRET_KEY and STRIPE_PRICE_ATHLETE_* secrets to enable athlete billing.",
+      message: PAYMENTS_OFF,
     };
   }
 
@@ -1074,7 +1076,7 @@ export async function createAthleteCheckoutSession(
   if (!priceId) {
     return {
       configured: false,
-      message: `Stripe price id missing for ${tierId} (${interval}). Set the STRIPE_PRICE_ATHLETE_* env var to enable this tier.`,
+      message: PAYMENTS_OFF,
     };
   }
 
@@ -1174,7 +1176,7 @@ export async function createCommitmentContractCheckout(args: {
   if (!stripe) {
     return {
       configured: false,
-      message: "Stripe is not configured. Add STRIPE_SECRET_KEY to enable commitment-contract staking.",
+      message: PAYMENTS_OFF,
       reason: "not_configured",
     };
   }
@@ -1289,7 +1291,7 @@ export async function createAiCreditCheckout(args: {
 
 export async function refundCommitmentStake(contract: { id: number; stripePaymentIntentId: string | null; stakeCents: number }): Promise<{ refundId: string | null; message?: string }> {
   const stripe = await getStripe();
-  if (!stripe) return { refundId: null, message: "Stripe not configured" };
+  if (!stripe) return { refundId: null, message: PAYMENTS_OFF };
   if (!contract.stripePaymentIntentId) return { refundId: null, message: "No payment intent on contract" };
   const refund = await stripe.refunds.create({
     payment_intent: contract.stripePaymentIntentId,
@@ -1325,7 +1327,7 @@ export async function transferForfeitToCoach(args: {
   amountCents: number;
 }): Promise<{ transferId: string | null; message?: string }> {
   const stripe = await getStripe();
-  if (!stripe) return { transferId: null, message: "Stripe not configured" };
+  if (!stripe) return { transferId: null, message: PAYMENTS_OFF };
   const affiliate = await storage.getAffiliateByUserId(args.coachUserId);
   if (!affiliate?.stripeAccountId) {
     return { transferId: null, message: "Coach has no Stripe Connect account; manual disbursement required." };
@@ -1363,7 +1365,7 @@ export async function expireCommitmentCheckout(sessionId: string | null): Promis
 }
 export async function createAthleteBillingPortalSession(userId: string, origin: string): Promise<CheckoutResult> {
   const stripe = await getStripe();
-  if (!stripe) return { configured: false, message: "Stripe not configured" };
+  if (!stripe) return { configured: false, message: PAYMENTS_OFF };
   const profile = await storage.getUserProfile(userId);
   if (!profile?.stripeCustomerId) return { configured: false, message: "No active subscription" };
   try {

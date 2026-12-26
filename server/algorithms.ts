@@ -170,6 +170,10 @@ export function doubleProgressionDecision(
 // 4. LINEAR PERIODIZATION BLOCK BUILDER
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Daily surplus for a muscle-gain goal by aggressiveness 1–5 (3 when unset). */
+export function muscleGainSurplusKcal(aggressiveness?: number | null): number {
+  return [100, 200, 300, 400, 500][Math.max(1, Math.min(5, Math.round(aggressiveness ?? 3))) - 1];
+}
 export type MesocycleGoal = "lose_fat" | "gain_muscle" | "strength" | "recomp" | "maintain" | "endurance";
 export type BlockType = "Accumulation" | "Intensification" | "Realization" | "Transition";
 export interface LPBlock {

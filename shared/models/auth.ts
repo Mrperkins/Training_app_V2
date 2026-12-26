@@ -30,6 +30,9 @@ export const users = pgTable("users", {
   passwordHash: varchar("password_hash"),
   // When she opened the link we emailed her (or signed in with Google).
   emailVerifiedAt: timestamp("email_verified_at"),
+  // When she agreed to the terms and confirmed her age, and which wording (shared/signup.ts).
+  termsAcceptedAt: timestamp("terms_accepted_at"),
+  termsVersion: varchar("terms_version"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

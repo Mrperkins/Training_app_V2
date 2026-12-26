@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { COACH_TRIAL_CLIENTS, COACH_TRIAL_DAYS } from "@shared/coach-plan";
 import { useState, useEffect, useRef, type ReactNode, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -709,17 +710,12 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
   });
 
   function handleChooseTier(tierId: CoachTierId) {
-    if (tierId === "solo") {
-      // Solo is the free (default) tier — no checkout needed, just advance
-      onNext();
-    } else {
-      checkoutMutation.mutate({ tierId, interval });
-    }
+    checkoutMutation.mutate({ tierId, interval });
   }
 
   return (
     <div>
-      <StepHeader step={5} title="Choose Your Plan" sub="Start free with Solo (5 clients). Upgrade any time — or pick a plan now to unlock the full platform." />
+      <StepHeader step={5} title="Choose Your Plan" sub={`Your first ${COACH_TRIAL_DAYS} days are free with up to ${COACH_TRIAL_CLIENTS} clients, no card needed. Pick a plan now or when the trial ends.`} />
 
       <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
         {(["month", "year"] as const).map((i) => (
@@ -744,7 +740,6 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
       <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 8 }}>
         {COACH_TIERS.map((t) => {
           const isPopular = POPULAR_TIERS.has(t.id);
-          const isSolo = t.id === "solo";
           const cents = interval === "year" ? t.yearlyCents : t.monthlyCents;
           const dollars = Math.floor(cents / 100);
           const isSelected = selectedTier === t.id;
@@ -784,7 +779,7 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
                   <div style={{ color: C.t3, fontSize: 12, lineHeight: 1.5 }}>{t.blurb}</div>
                 </div>
                 <div style={{ textAlign: "right", flexShrink: 0 }}>
-                  <div style={{ fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700, color: isSolo ? C.t2 : C.volt }}>
+                  <div style={{ fontFamily: "var(--font-display)", fontSize: 18, fontWeight: 700, color: C.volt }}>
                     ${dollars}
                     <span style={{ fontSize: 11, fontWeight: 400, color: C.t4 }}>/{interval === "year" ? "yr" : "mo"}</span>
                   </div>
@@ -799,7 +794,7 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
       </div>
 
       <div style={{ paddingTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
-        {selectedTier && selectedTier !== "solo" ? (
+        {selectedTier ? (
           <button
             onClick={() => handleChooseTier(selectedTier)}
             disabled={checkoutMutation.isPending}
@@ -821,31 +816,10 @@ function Step4Plan({ onBack, onNext }: { onBack: () => void; onNext: () => void 
           >
             {checkoutMutation.isPending ? "Opening Checkout…" : `Subscribe to ${COACH_TIERS.find(t => t.id === selectedTier)?.name} →`}
           </button>
-        ) : selectedTier === "solo" ? (
-          <button
-            onClick={() => handleChooseTier("solo")}
-            data-testid="button-choose-solo"
-            style={{
-              width: "100%",
-              background: C.volt,
-              color: "#000",
-              border: "none",
-              borderRadius: 8,
-              padding: "13px",
-              fontSize: 14,
-              fontWeight: 700,
-              fontFamily: "var(--font-display)",
-              letterSpacing: 1.8,
-              textTransform: "uppercase",
-              cursor: "pointer",
-            }}
-          >
-            Continue with Solo (Free)
-          </button>
         ) : null}
         <NavRow
           onBack={onBack}
-          skipLabel="Skip — start free"
+          skipLabel="Start my free trial"
           onSkip={onNext}
         />
       </div>

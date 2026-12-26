@@ -182,6 +182,17 @@ export interface SetHistoryOpts { finishedOnly?: boolean }
  */
 export interface WorkoutLogReadOpts { includeDiscarded?: boolean }
 const notDiscarded = isNull(workoutLogs.discardedAt);
+/**
+ * A session that happened: finished, or with at least one completed set.
+ * Opening the workout screen creates a log, and that alone used to count as a
+ * session in totals, streaks, adherence and the coach's view.
+ */
+const trained = or(
+  eq(workoutLogs.isFinished, true),
+  // Quick workouts are saved when they're done; older rows never set isFinished.
+  eq(workoutLogs.sessionType, "micro"),
+  sql`EXISTS (SELECT 1 FROM ${setLogs} s WHERE s.workout_log_id = ${workoutLogs.id} AND s.completed)`,
+);
 
 export interface IStorage {
   getExercises(): Promise<Exercise[]>;
@@ -316,6 +327,7 @@ export interface IStorage {
   getCardioPlans(userId: string): Promise<CardioPlan[]>;
 
   getCreatineLogs(userId: string): Promise<CreatineLog[]>;
+  getCreatineDoses(userId: string): Promise<Array<{ logDate: string; doseG: number }>>;
   getCreatineLogByDate(logDate: string, userId: string): Promise<CreatineLog | undefined>;
   upsertCreatineLog(data: InsertCreatineLog): Promise<CreatineLog>;
   deleteCreatineLog(id: number, userId: string): Promise<boolean>;
@@ -1398,7 +1410,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getWorkoutLogs(userProgramId: number): Promise<WorkoutLog[]> {
-    return db.select().from(workoutLogs).where(and(eq(workoutLogs.userProgramId, userProgramId), notDiscarded)).orderBy(desc(workoutLogs.completedAt));
+    return db.select().from(workoutLogs).where(and(eq(workoutLogs.userProgramId, userProgramId), notDiscarded, trained)).orderBy(desc(workoutLogs.completedAt));
   }
 
   async getAllWorkoutLogs(userId: string, opts?: WorkoutLogReadOpts): Promise<WorkoutLog[]> {
@@ -1408,7 +1420,7 @@ export class DatabaseStorage implements IStorage {
     if (userProgramIds.length > 0) conditions.push(inArray(workoutLogs.userProgramId, userProgramIds));
     const owned = or(...conditions);
     return db.select().from(workoutLogs)
-      .where(opts?.includeDiscarded ? owned : and(owned, notDiscarded))
+      .where(opts?.includeDiscarded ? owned : and(owned, notDiscarded, trained))
       .orderBy(desc(workoutLogs.completedAt));
   }
 
@@ -1418,7 +1430,7 @@ export class DatabaseStorage implements IStorage {
     const ownershipConditions = [eq(workoutLogs.userId, userId)];
     if (userProgramIds.length > 0) ownershipConditions.push(inArray(workoutLogs.userProgramId, userProgramIds));
     return db.select().from(workoutLogs)
-      .where(and(or(...ownershipConditions), gte(workoutLogs.completedAt, sinceDate), notDiscarded))
+      .where(and(or(...ownershipConditions), gte(workoutLogs.completedAt, sinceDate), notDiscarded, trained))
       .orderBy(desc(workoutLogs.completedAt));
   }
 
@@ -1771,6 +1783,30 @@ export class DatabaseStorage implements IStorage {
 
   async getCreatineLogs(userId: string): Promise<CreatineLog[]> {
     return db.select().from(creatineLogs).where(eq(creatineLogs.userId, userId)).orderBy(desc(creatineLogs.logDate));
+  }
+
+  /**
+   * Creatine taken per day, from the creatine page and from the supplement
+   * list. Ticking creatine off the daily list never reached the creatine
+   * phase, so a coach saw "0 g today" for an athlete who had taken it.
+   */
+  async getCreatineDoses(userId: string): Promise<Array<{ logDate: string; doseG: number }>> {
+    const byDay = new Map<string, number>();
+    const ticked = await db
+      .select({ logDate: supplementLogs.logDate, dose: userSupplements.dose, override: userSupplements.overrideDailyDoseG })
+      .from(supplementLogs)
+      .innerJoin(userSupplements, eq(userSupplements.id, supplementLogs.userSupplementId))
+      .where(and(
+        eq(supplementLogs.userId, userId),
+        or(eq(userSupplements.supplementKey, "creatine"), ilike(userSupplements.name, "%creatine%")),
+      ));
+    for (const t of ticked) {
+      const g = /(\d+(?:\.\d+)?)\s*g\b/i.exec(t.dose ?? "");
+      byDay.set(t.logDate, t.override ?? (g ? Number(g[1]) : 5));
+    }
+    // A dose typed on the creatine page is exact, so it wins for its day.
+    for (const l of await this.getCreatineLogs(userId)) byDay.set(l.logDate, Number(l.doseG) || 0);
+    return [...byDay].map(([logDate, doseG]) => ({ logDate, doseG })).sort((a, b) => b.logDate.localeCompare(a.logDate));
   }
 
   async getCreatineLogByDate(logDate: string, userId: string): Promise<CreatineLog | undefined> {
@@ -5103,9 +5139,30 @@ export class DatabaseStorage implements IStorage {
         return opts.specialties!.some((s) => specs.includes(s));
       });
     }
+    const prices = await this.coachSessionPrices(rows);
     return rows.map((r) => ({
       ...r,
+      sessionRateCents: prices.get(r.coachUserId) ?? null,
       specialties: r.specialties ?? [],
+    }));
+  }
+
+  /**
+   * One price per session for each coach, for the marketplace, her page and
+   * checkout. Her "single session" package is the price; the older profile
+   * field stands in when she has no such package, then her cheapest package.
+   */
+  async coachSessionPrices(coaches: Array<{ coachUserId: string; sessionRateCents: number | null }>): Promise<Map<string, number | null>> {
+    const ids = coaches.map((c) => c.coachUserId);
+    const rates = ids.length
+      ? await db.select().from(coachRates).where(and(inArray(coachRates.coachUserId, ids), eq(coachRates.isActive, true))).orderBy(coachRates.sortOrder, coachRates.id)
+      : [];
+    return new Map(coaches.map((c) => {
+      const mine = rates.filter((r) => r.coachUserId === c.coachUserId && r.priceCents > 0);
+      const single = mine.find((r) => r.kind === "single" && r.cadence === "per_session");
+      const legacy = c.sessionRateCents && c.sessionRateCents > 0 ? c.sessionRateCents : null;
+      const cheapest = mine.length ? Math.min(...mine.map((r) => r.priceCents)) : null;
+      return [c.coachUserId, single?.priceCents ?? legacy ?? cheapest];
     }));
   }
 

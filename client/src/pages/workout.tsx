@@ -444,7 +444,7 @@ function EquipmentSwapDialog({
                           )}
                         </p>
                         {rec.reasons.length > 0 && (
-                          <p className="text-[10px] text-muted-foreground/80 mt-1">{rec.reasons.join(" · ")}</p>
+                          <p className="text-[10px] text-muted-foreground mt-1">{rec.reasons.join(" · ")}</p>
                         )}
                       </div>
                       <Button
@@ -3111,7 +3111,7 @@ export default function Workout() {
         <div className="flex-1 overflow-y-auto">
           {/* Session-level: what today's Daily Synthesis changed and why —
               first thing in the session, before the warm-up. */}
-          {currentPE?.sessionAdjustment && !focusMode && (
+          {currentPE?.sessionAdjustment && !focusMode && currentExerciseIndex === 0 && (
             <SessionBanner
               tone="warning"
               testid="banner-session-adjusted"
@@ -3164,7 +3164,7 @@ export default function Workout() {
               <span className="text-[12px] font-semibold" style={{ color: C.t1, display: "block" }}>
                 {painImpactCurrent.avoid
                   ? `Pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")} — swap this exercise.`
-                  : `Reducing load by ${painImpactCurrent.pct}% — pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")}.`}
+                  : `Reducing load by ${painImpactCurrent.pct}% — pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")}.${currentPE?.sessionAdjustment && 100 - painImpactCurrent.pct < currentPE.sessionAdjustment.loadPct ? ` Use this number for this exercise, not today's ~${currentPE.sessionAdjustment.loadPct}%.` : ""}`}
               </span>
               <span className="text-[10px]" style={{ color: C.t4, display: "block", marginTop: 2 }}>
                 Plan active for the next {Math.max(...painImpactCurrent.sources.map(s => s.windowDays))} days.
@@ -3647,7 +3647,7 @@ export default function Workout() {
                   style={{
                     display: "flex", alignItems: "center", gap: 8,
                     background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.t5}`,
-                    padding: "10px 12px", opacity: 0.5,
+                    padding: "10px 12px",
                   }}
                   data-testid={`row-pending-set-${currentPE.id}-${si}`}
                 >
@@ -3775,6 +3775,7 @@ export default function Workout() {
                 exerciseIndex: currentExerciseIndex,
                 totalExercises: sorted.length,
                 setsCompleted: Object.values(sets).flat().filter(s => s.completed).length,
+                currentSet: Math.min(completedSetsCount + 1, Math.max(1, currentSets.length)),
                 elapsed: formatElapsed(elapsed),
                 sessionLabel: todayWorkout?.dayLabel,
                 pathway: activeProgram?.pathway || undefined,
@@ -4381,6 +4382,8 @@ interface ChatSessionContext {
   exerciseIndex: number;
   totalExercises: number;
   setsCompleted: number;
+  /** The set she is on in the open exercise. setsCompleted counts the whole session. */
+  currentSet: number;
   elapsed: string;
   sessionLabel?: string;
   pathway?: string;
@@ -4656,10 +4659,10 @@ function WorkoutChatBar({
             <span data-testid="text-chat-title">{brandName()} AI Coach</span>
           </Label>
           <p style={{ color: C.t4, fontSize: 10, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {exerciseContext.name} · Set {sessionContext.setsCompleted + 1}
+            {exerciseContext.name} · Set {sessionContext.currentSet}
           </p>
         </div>
-        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onOpenChange(false)} data-testid="button-close-chat">
+        <Button aria-label="Close chat" variant="ghost" size="icon" className="h-8 w-8" onClick={() => onOpenChange(false)} data-testid="button-close-chat">
           <Ic n="chevD" sz={16} />
         </Button>
       </div>
@@ -4765,7 +4768,7 @@ function WorkoutChatBar({
           data-testid="input-chat"
           disabled={isStreaming}
         />
-        <Button type="submit" size="icon" className="h-9 w-9" disabled={!input.trim() || isStreaming} data-testid="button-send-chat">
+        <Button aria-label="Send chat" type="submit" size="icon" className="h-9 w-9" disabled={!input.trim() || isStreaming} data-testid="button-send-chat">
           <Ic n="arrow" sz={16} />
         </Button>
       </form>
@@ -5704,7 +5707,7 @@ function ComprehensiveWorkoutSummary(props: {
                   data-testid="textarea-feedback"
                 />
                 {hasSpeech && (
-                  <button
+                  <button aria-label="Voice feedback"
                     type="button"
                     onClick={toggleVoice}
                     data-testid="button-voice-feedback"

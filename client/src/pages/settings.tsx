@@ -71,6 +71,37 @@ function SectionCard({
   );
 }
 
+function YourCoach() {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const { data } = useQuery<{ coachProfile: { businessName: string | null } | null } | null>({ queryKey: ["/api/me/coach"] });
+  const leave = useMutation({
+    mutationFn: () => apiRequest("DELETE", "/api/me/coach"),
+    // The menu, plan and branding all depend on having a coach.
+    onSuccess: () => { queryClient.clear(); window.location.href = "/"; },
+    onError: (e: any) => { setOpen(false); toast({ title: "You're still with your coach", description: e.message, variant: "destructive" }); },
+  });
+  if (!data) return null;
+  const name = data.coachProfile?.businessName || "your coach";
+  return (
+    <SectionCard icon={UserCog} title="Your coach" description={`${name.charAt(0).toUpperCase()}${name.slice(1)} can see your training, food, body and health entries.`} testId="card-settings-coach">
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild><Button variant="outline" data-testid="button-leave-coach">Leave {name}</Button></DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Leave {name}?</DialogTitle>
+            <DialogDescription>They stop seeing your data right away. Your program and everything you logged stay with you. To come back you'll need a new invite.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setOpen(false)}>Stay</Button>
+            <Button variant="destructive" onClick={() => leave.mutate()} disabled={leave.isPending} data-testid="button-confirm-leave-coach">{leave.isPending ? "Leaving…" : "Leave coach"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </SectionCard>
+  );
+}
+
 function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
   const tenantSkinLocked = !!useTenant().tenant?.skin;
   const { toast } = useToast();
@@ -91,7 +122,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
         <div>
           <Label>Weight</Label>
           <Select value={prefs.unitWeight} onValueChange={(v) => mutation.mutate({ unitWeight: v as "lb" | "kg" })}>
-            <SelectTrigger data-testid="select-unit-weight"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Weight unit" data-testid="select-unit-weight"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="lb">Pounds (lb)</SelectItem>
               <SelectItem value="kg">Kilograms (kg)</SelectItem>
@@ -101,7 +132,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
         <div>
           <Label>Distance</Label>
           <Select value={prefs.unitDistance} onValueChange={(v) => mutation.mutate({ unitDistance: v as "mi" | "km" })}>
-            <SelectTrigger data-testid="select-unit-distance"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Distance unit" data-testid="select-unit-distance"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="mi">Miles (mi)</SelectItem>
               <SelectItem value="km">Kilometers (km)</SelectItem>
@@ -111,7 +142,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
         <div>
           <Label>Time format</Label>
           <Select value={prefs.timeFormat} onValueChange={(v) => mutation.mutate({ timeFormat: v as "12h" | "24h" })}>
-            <SelectTrigger data-testid="select-time-format"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Time format" data-testid="select-time-format"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="12h">12-hour (1:30 PM)</SelectItem>
               <SelectItem value="24h">24-hour (13:30)</SelectItem>
@@ -121,7 +152,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
         <div>
           <Label>Language</Label>
           <Select value={prefs.language} onValueChange={(v) => mutation.mutate({ language: v })}>
-            <SelectTrigger data-testid="select-language"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Language" data-testid="select-language"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="en">English</SelectItem>
               <SelectItem value="es">Español (preview)</SelectItem>
@@ -134,7 +165,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
         {!tenantSkinLocked && <div>
           <Label>Style</Label>
           <Select value={resolveSkinId((prefs as any).skinPreference)} onValueChange={(v) => mutation.mutate({ skinPreference: v } as any)}>
-            <SelectTrigger data-testid="select-skin"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Look" data-testid="select-skin"><SelectValue /></SelectTrigger>
             <SelectContent>
               {SKINS.map((sk) => <SelectItem key={sk.id} value={sk.id}>{sk.label}</SelectItem>)}
             </SelectContent>
@@ -143,7 +174,7 @@ function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
         <div>
           <Label>Theme</Label>
           <Select value={prefs.themePreference} onValueChange={(v) => mutation.mutate({ themePreference: v as "light" | "dark" | "system" })}>
-            <SelectTrigger data-testid="select-theme"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label="Light or dark" data-testid="select-theme"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="system">Match my device</SelectItem>
               <SelectItem value="light">Light</SelectItem>
@@ -181,6 +212,7 @@ function NotificationsSection({ prefs }: { prefs: UserPreferences }) {
             </div>
             <Switch
               checked={prefs[row.key]}
+              aria-label={row.label}
               onCheckedChange={(v) => mutation.mutate({ [row.key]: v } as Partial<UserPreferences>)}
               data-testid={`switch-${row.key}`}
             />
@@ -198,7 +230,7 @@ function NotificationsSection({ prefs }: { prefs: UserPreferences }) {
             onChange={(e) => setStart(e.target.value)}
             onBlur={() => start !== prefs.quietHoursStart && mutation.mutate({ quietHoursStart: start })}
             className="w-32"
-            data-testid="input-quiet-start"
+            aria-label="Quiet hours start" data-testid="input-quiet-start"
           />
           <span className="text-muted-foreground">to</span>
           <Input
@@ -207,7 +239,7 @@ function NotificationsSection({ prefs }: { prefs: UserPreferences }) {
             onChange={(e) => setEnd(e.target.value)}
             onBlur={() => end !== prefs.quietHoursEnd && mutation.mutate({ quietHoursEnd: end })}
             className="w-32"
-            data-testid="input-quiet-end"
+            aria-label="Quiet hours end" data-testid="input-quiet-end"
           />
         </div>
       </div>
@@ -364,15 +396,15 @@ function AccountSection() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <Label>First name</Label>
-          <Input value={firstName} onChange={(e) => setFirstName(e.target.value)} data-testid="input-first-name" />
+          <Input value={firstName} onChange={(e) => setFirstName(e.target.value)} aria-label="First name" data-testid="input-first-name" />
         </div>
         <div>
           <Label>Last name</Label>
-          <Input value={lastName} onChange={(e) => setLastName(e.target.value)} data-testid="input-last-name" />
+          <Input value={lastName} onChange={(e) => setLastName(e.target.value)} aria-label="Last name" data-testid="input-last-name" />
         </div>
         <div className="sm:col-span-2">
           <Label>Email</Label>
-          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} data-testid="input-email" />
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" data-testid="input-email" />
           <ConfirmEmailNote email={user?.email ?? null} confirmed={!!(user as any)?.emailVerifiedAt} />
         </div>
       </div>
@@ -571,7 +603,7 @@ export default function SettingsPage() {
     <div className="max-w-2xl mx-auto px-4 py-6 space-y-4 pb-24" data-testid="page-settings">
       <div className="flex items-center gap-3 mb-2">
         <Link href="/profile">
-          <Button variant="ghost" size="icon" data-testid="link-back-profile"><ArrowLeft className="h-4 w-4" /></Button>
+          <Button aria-label="Back" variant="ghost" size="icon" data-testid="link-back-profile"><ArrowLeft className="h-4 w-4" /></Button>
         </Link>
         <div>
           <h1 className="text-xl font-semibold">Settings</h1>
@@ -591,6 +623,7 @@ export default function SettingsPage() {
           </SectionCard>
           <NotificationsSection prefs={prefs} />
           {WEARABLES_ENABLED && <ConnectionsSection />}
+          <YourCoach />
           <AccountSection />
           <DataSection />
           {tenant ? (

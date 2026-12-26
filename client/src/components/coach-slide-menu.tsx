@@ -234,7 +234,7 @@ export function CoachSlideMenu({ open, onClose }: { open: boolean; onClose: () =
               <span style={{ color: C.t4, fontSize: 8, fontWeight: 600, letterSpacing: 2, textTransform: "uppercase", marginTop: 2 }}>Coach</span>
             </div>
           </div>
-          <button
+          <button aria-label="Close menu"
             data-testid="button-coach-menu-close"
             onClick={onClose}
             style={{ background: "none", border: `1px solid ${C.seam}`, borderRadius: "50%", width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}

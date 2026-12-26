@@ -331,7 +331,7 @@ function GroupDetail({
     },
   });
 
-  const rosterQ = useQuery<CoachRosterClient[]>({ queryKey: ["/api/coach/roster"] });
+  const rosterQ = useQuery<CoachRosterClient[]>({ queryKey: ["/api/coach/clients"] });
 
   const addMemberMutation = useMutation<void, Error, { clientUserId: string }>({
     mutationFn: async ({ clientUserId }) => {
@@ -778,7 +778,7 @@ function GroupCard({
             <Settings className="h-3.5 w-3.5" />
             Manage
           </button>
-          <button
+          <button aria-label="Delete group"
             style={{
               background: "transparent",
               border: `1px solid ${tint(C.crimson, 30)}`,

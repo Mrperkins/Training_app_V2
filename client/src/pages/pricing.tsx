@@ -23,7 +23,7 @@ type Interval = "month" | "year";
 const C = {
   bg: "#06060A", bg2: "#0A0B0F", surf: "#101117", surf2: "#16171E",
   line: "rgba(255,255,255,0.085)", hair: "rgba(255,255,255,0.18)",
-  t1: "#F4F5F7", t2: "#9A9EA7", t3: "#62656E", t4: "#42454D",
+  t1: "#F4F5F7", t2: "#9A9EA7", t3: "#8C8F95", t4: "#86888D",
   green: "#82C79A", amber: "#CFA866",
 };
 const FF = {
@@ -179,7 +179,15 @@ export default function Pricing() {
   });
 
   const choose = (tierId: AthleteTier) => {
-    if (!user) { window.location.href = "/login-choice"; return; }
+    if (!user) {
+      // Checkout opens with this plan once she has an account (App.tsx).
+      try {
+        if (tierId === "free") localStorage.removeItem("volt_pending_checkout");
+        else localStorage.setItem("volt_pending_checkout", JSON.stringify({ kind: "athlete", tier: tierId, interval }));
+      } catch { /* optional */ }
+      window.location.href = "/login-choice";
+      return;
+    }
     if (tierId === "free") { navigate("/profile"); return; }
     setPendingTier(tierId);
     checkout.mutate({ tier: tierId, interval });

@@ -14,7 +14,7 @@ const clinicTokens = (mode) => {
   if (mode === 'dark') return {
     bg: '#13110E', surface: '#1C1915', surface2: '#252118',
     line: 'rgba(239,231,215,0.10)', line2: 'rgba(239,231,215,0.05)',
-    t1: '#EFE7D6', t2: '#A89C84', t3: '#6F6450',
+    t1: '#EFE7D6', t2: '#B5AB96', t3: '#978F81',
     ink: '#EFE7D6',
     sage: '#A0B58A', camel: '#D4B084', accent: '#A0B58A',
     pos: '#A0B58A', warn: '#D4B084', alert: '#C97B6D',
@@ -23,10 +23,10 @@ const clinicTokens = (mode) => {
   return {
     bg: '#F2EDE3', surface: '#FAF6EC', surface2: '#E9E2D2',
     line: 'rgba(26,22,18,0.10)', line2: 'rgba(26,22,18,0.05)',
-    t1: '#1A1612', t2: '#5A4F40', t3: '#8A7E69',
+    t1: '#1A1612', t2: '#51473A', t3: '#665D4E',
     ink: '#1A1612',
-    sage: '#5E7A4F', camel: '#A8855A', accent: '#5E7A4F',
-    pos: '#5E7A4F', warn: '#A8855A', alert: '#A8392A',
+    sage: '#5E7A4F', camel: '#A8855A', accent: '#526A45',
+    pos: '#526A45', warn: '#775E40', alert: '#A8392A',
     chip: 'rgba(26,22,18,0.05)', divRule: 'rgba(26,22,18,0.18)',
   };
 };

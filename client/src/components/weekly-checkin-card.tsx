@@ -1,6 +1,8 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useUnits } from "@/hooks/use-units";
+import { kgToLb } from "@/lib/units";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Label, tint } from "@/lib/volt";
 
@@ -62,6 +64,7 @@ function ScaleRow({
 
 export function WeeklyCheckinCard() {
   const { toast } = useToast();
+  const { weightUnit } = useUnits();
   const { data: pending, isLoading } = useQuery<CoachCheckin[]>({
     queryKey: ["/api/checkins/pending"],
   });
@@ -98,7 +101,7 @@ export function WeeklyCheckinCard() {
       const res = await apiRequest("POST", `/api/checkins/${checkinId}/respond`, {
         adherenceScore: adherence,
         energyScore: energy,
-        bodyWeightLb: weight ? parseFloat(weight) : null,
+        bodyWeightLb: weight ? Math.round((weightUnit === "kg" ? kgToLb(parseFloat(weight)) : parseFloat(weight)) * 10) / 10 : null,
         notes: notes.trim() || null,
         photoUrl: photoUrl ?? null,
       });
@@ -124,7 +127,7 @@ export function WeeklyCheckinCard() {
   const canSubmit = adherence != null && energy != null;
 
   return (
-    <div style={{ padding: "12px 20px 0", animation: "fadeUp 0.46s ease" }}>
+    <div style={{ animation: "fadeUp 0.46s ease" }}>
       <div
         data-testid="card-weekly-checkin"
         style={{
@@ -196,7 +199,8 @@ export function WeeklyCheckinCard() {
                 inputMode="decimal"
                 value={weight}
                 onChange={e => setWeight(e.target.value)}
-                placeholder="e.g. 172.5"
+                placeholder={weightUnit === "kg" ? "e.g. 78.2" : "e.g. 172.5"}
+                aria-label={`Body weight in ${weightUnit}`}
                 data-testid="input-checkin-weight"
                 style={{
                   width: 100,
@@ -206,7 +210,7 @@ export function WeeklyCheckinCard() {
                   fontFamily: "var(--font-display)", fontWeight: 600,
                 }}
               />
-              <span style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)" }}>lbs</span>
+              <span style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)" }}>{weightUnit}</span>
             </div>
           </div>
 

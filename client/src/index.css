@@ -671,27 +671,28 @@ html[data-mode="light"] {
   }
 }
 
-/* ── First-paint defaults: Atlas light (the default direction) ─────────────
-   applySkin() inlines the authoritative values immediately on mount; this
-   block only prevents a brand-flavored flash before React hydrates. */
+/* ── First-paint defaults: Signature dark, the default look ───────────────
+   applySkin() inlines the authoritative values on mount (lib/skins.ts). These
+   used to be Atlas light, so every first visit flashed white before the dark
+   app appeared. */
 :root, :root.dark {
-  --ink: #F2F4F7; --ink-2: #FFFFFF; --ink-3: #F7F8FA;
-  --ink-4: #EDEFF3; --ink-5: #E3E6EC;
-  --seam: rgba(11,19,32,0.08); --seam-b: rgba(11,19,32,0.18);
-  --volt: #3C6FA8; --volt-mid: #7AA0CC; --volt-deep: #2C5280; --volt-fog: rgba(60,111,168,0.07);
-  --t1: #0B1320; --t2: #5D6776; --t3: #8E96A4; --t4: #AAB0BB; --t5: #C6CAD2;
-  --emerald: #3F8F69; --amber: #B5862E; --orange: #B5862E; --crimson: #C45653;
-  --sapphire: #3C6FA8; --orchid: #7E6A94;
-  --font-display: 'Geist', system-ui, sans-serif;
+  --ink: #07070A; --ink-2: #0E0E12; --ink-3: #16161B;
+  --ink-4: #26262A; --ink-5: #313034;
+  --seam: rgba(243,241,236,0.085); --seam-b: rgba(243,241,236,0.18);
+  --volt: #CDB27C; --volt-mid: #E2CDA0; --volt-deep: #746549; --volt-fog: rgba(205,178,124,0.07);
+  --t1: #F3F1EC; --t2: #A6A3AB; --t3: #88868D; --t4: #88868D; --t5: #88868D;
+  --emerald: #8BD3A4; --amber: #D8AE66; --orange: #D8AE66; --crimson: #DB7A6E;
+  --sapphire: #8FB0D2; --orchid: #CDB27C;
+  --font-display: 'Hanken Grotesk', -apple-system, system-ui, sans-serif;
   --font-display-style: normal;
-  --font-sans: 'Geist', system-ui, sans-serif;
-  --font-data: 'Geist Mono', ui-monospace, monospace;
-  --background: 216 24% 96%; --foreground: 219 49% 8%;
-  --card: 0 0% 100%; --card-foreground: 219 49% 8%;
-  --primary: 212 47% 45%; --primary-foreground: 0 0% 100%;
-  --muted: 216 25% 97%; --muted-foreground: 214 11% 60%;
-  --border: 216 13% 88%; --input: 216 13% 88%; --ring: 212 47% 45%;
-  color-scheme: light;
+  --font-sans: 'Hanken Grotesk', -apple-system, system-ui, sans-serif;
+  --font-data: 'IBM Plex Mono', ui-monospace, monospace;
+  --background: 240 18% 3%; --foreground: 43 23% 94%;
+  --card: 240 13% 6%; --card-foreground: 43 23% 94%;
+  --primary: 40 45% 65%; --primary-foreground: 0 0% 6%;
+  --muted: 240 10% 10%; --muted-foreground: 257 3% 54%;
+  --border: 40 2% 14%; --input: 40 2% 14%; --ring: 40 45% 65%;
+  color-scheme: dark;
 }
 
 

@@ -3,6 +3,7 @@
 // the right next step: watch / open (members), join and pay (signed in),
 // or sign up first (signed out). Works signed out, so creators and coaches
 // can share it. Server: GET /api/discover (server/train-with.ts).
+import { signUpThen } from "@/lib/return-to";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -27,12 +28,6 @@ interface CoachItem {
 interface DiscoverData { signedIn: boolean; creators: CreatorItem[]; coaches: CoachItem[] }
 type Filter = "all" | "creators" | "coaches" | "live";
 
-export const NEXT_KEY = "aithos_next";
-/** Remember where to come back to after sign-up, then go sign up. */
-export function signUpThen(path: string) {
-  try { localStorage.setItem(NEXT_KEY, path); } catch { /* optional */ }
-  window.location.href = "/login-choice";
-}
 function errText(e: unknown) {
   const m = (e as Error)?.message ?? "";
   try { return JSON.parse(m.replace(/^\d+:\s*/, "")).message ?? m; } catch { return m.replace(/^\d+:\s*/, ""); }
@@ -60,7 +55,12 @@ export default function DiscoverPage() {
   const hero = filter !== "coaches" ? liveNow[0] : undefined;
   const restLive = liveNow.slice(1);
   const creatorList = (filter === "live" ? liveNow : creators).filter((c) => c !== hero);
-  const tabs: [Filter, string][] = [["all", "All"], ["live", liveNow.length ? `Live ${liveNow.length}` : "Live"], ["creators", "Creators"], ["coaches", "Coaches"]];
+  // Only the kinds that have someone in them; a tab onto an empty list tells her nothing.
+  const hasCreators = (data?.creators.length ?? 0) > 0, hasCoaches = (data?.coaches.length ?? 0) > 0;
+  const tabs: [Filter, string][] = [["all", "All"],
+    ...(hasCreators ? [["live", liveNow.length ? `Live ${liveNow.length}` : "Live"], ["creators", "Creators"]] as [Filter, string][] : []),
+    ...(hasCoaches ? [["coaches", "Coaches"]] as [Filter, string][] : [])];
+  const nobody = !!data && !hasCreators && !hasCoaches;
 
   return (
     <div data-testid="page-discover" style={{ minHeight: "100dvh", background: C.ink }}>
@@ -70,7 +70,7 @@ export default function DiscoverPage() {
           <p style={serifLine(17)}>Creators and coaches on Aithōs. Whoever is training right now comes first.</p>
         </header>
 
-        <div style={{ display: "grid", gap: 12 }}>
+        {!nobody && <div style={{ display: "grid", gap: 12 }}>
           <label style={{ position: "relative", display: "block" }}>
             <span style={{ position: "absolute", left: -9999 }}>Search</span>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ position: "absolute", left: 0, top: 15, color: C.t3 }}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -89,10 +89,12 @@ export default function DiscoverPage() {
               );
             })}
           </div>
-        </div>
+        </div>}
 
         {isLoading ? <Card>Loading…</Card> : error || !data ? (
           <Empty title="Couldn't load the list" body={errText(error) || "Check your connection and try again."} action={<Btn onClick={() => refetch()}>Try again</Btn>} />
+        ) : nobody ? (
+          <Empty title="Opening soon" body="Creators and coaches appear here as they join. Your own training doesn't need either." />
         ) : (
           <>
             {hero && <LiveHero c={hero} onOpen={() => setPreview(hero)} />}
@@ -108,7 +110,7 @@ export default function DiscoverPage() {
               </div>
             )}
 
-            {(filter === "all" || filter === "creators" || filter === "live") && (
+            {((filter === "all" && hasCreators) || filter === "creators" || filter === "live") && (
               <section aria-label="Creators" style={{ display: "grid", gap: 14 }}>
                 {filter === "all" && creatorList.length > 0 && <h2 style={displayType(20)}>Creators</h2>}
                 {creatorList.length === 0 && !hero ? (
@@ -121,7 +123,7 @@ export default function DiscoverPage() {
               </section>
             )}
 
-            {(filter === "all" || filter === "coaches") && (
+            {((filter === "all" && hasCoaches) || filter === "coaches") && (
               <section aria-label="Coaches" style={{ display: "grid", gap: 6 }}>
                 <h2 style={displayType(20)}>Coaches</h2>
                 <p style={{ ...serifLine(15), marginBottom: 6 }}>One-on-one programming, check-ins and form review.</p>
