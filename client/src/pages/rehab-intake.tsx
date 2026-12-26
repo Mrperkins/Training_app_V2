@@ -378,12 +378,12 @@ export default function RehabIntake() {
                     <Label className="text-xs">Pain right now</Label>
                     <span className="text-xs font-mono" data-testid={`text-nprs-${idx}`}>{p.nprs}/10</span>
                   </div>
-                  <Slider min={0} max={10} step={1} value={[p.nprs]} onValueChange={(v) => setPainRegion(idx, { nprs: v[0] ?? 0 })} className="mt-2" data-testid={`slider-nprs-${idx}`} />
+                  <Slider min={0} max={10} step={1} value={[p.nprs]} onValueChange={(v) => setPainRegion(idx, { nprs: v[0] ?? 0 })} className="mt-2" aria-label="Pain from 0 to 10" data-testid={`slider-nprs-${idx}`} />
                 </div>
 
                 <div>
                   <Label className="text-xs">Onset (weeks ago)</Label>
-                  <Input type="number" min={0} max={520} value={p.onsetWeeks} onChange={(e) => setPainRegion(idx, { onsetWeeks: Math.max(0, parseInt(e.target.value || "0", 10)) })} className="mt-1" data-testid={`input-onset-${idx}`} />
+                  <Input type="number" min={0} max={520} value={p.onsetWeeks} onChange={(e) => setPainRegion(idx, { onsetWeeks: Math.max(0, parseInt(e.target.value || "0", 10)) })} className="mt-1" aria-label="Weeks since it started" data-testid={`input-onset-${idx}`} />
                 </div>
 
                 <div>

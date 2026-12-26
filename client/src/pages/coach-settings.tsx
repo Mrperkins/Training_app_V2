@@ -554,7 +554,7 @@ export default function CoachSettings() {
                           type="button"
                           style={{ width: 32, height: 32, borderRadius: "50%", background: color, border: `2px solid ${watchedColor === color ? C.t1 : "transparent"}` }}
                           onClick={() => onColorChange(color, "brandColorHex")}
-                          data-testid={`button-color-${color.replace("#", "")}`}
+                          aria-label={`App color ${color}`} data-testid={`button-color-${color.replace("#", "")}`}
                         />
                       ))}
                       <label style={{ width: 32, height: 32, borderRadius: "50%", border: `2px dashed ${C.t5}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
@@ -581,7 +581,7 @@ export default function CoachSettings() {
                           type="button"
                           style={{ width: 32, height: 32, borderRadius: "50%", background: color, border: `2px solid ${watchedAccent === color ? C.t1 : "transparent"}` }}
                           onClick={() => onColorChange(color, "accentColorHex")}
-                          data-testid={`button-accent-${color.replace("#", "")}`}
+                          aria-label={`Accent color ${color}`} data-testid={`button-accent-${color.replace("#", "")}`}
                         />
                       ))}
                       <label style={{ width: 32, height: 32, borderRadius: "50%", border: `2px dashed ${C.t5}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>

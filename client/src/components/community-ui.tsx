@@ -20,7 +20,7 @@ export function Title({ children, sub }: { children: ReactNode; sub?: ReactNode 
   return (
     <div style={{ display: "grid", gap: 6 }}>
       <h1 style={{ margin: 0, fontFamily: "var(--font-display, var(--font-sans))", fontWeight: "var(--font-display-weight, 700)" as any, textTransform: "var(--display-case, none)" as any, fontSize: 34, lineHeight: 0.98, letterSpacing: "-0.025em", color: C.t1, textWrap: "balance" as any }}>{children}</h1>
-      {sub && <p style={{ margin: 0, fontFamily: "var(--font-serif, inherit)", fontStyle: "italic", fontSize: 16, lineHeight: 1.5, color: C.t2, maxWidth: 520 }}>{sub}</p>}
+      {sub && <p style={{ margin: 0, fontFamily: "var(--font-serif, inherit)", fontWeight: 400, letterSpacing: 0, fontStyle: "italic", fontSize: 16, lineHeight: 1.5, color: C.t2, maxWidth: 520 }}>{sub}</p>}
     </div>
   );
 }

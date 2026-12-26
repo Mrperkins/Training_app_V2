@@ -3668,10 +3668,11 @@ function AppearanceSection() {
               </div>
               <div>
                 <div style={{
-                  color: active ? C.volt : C.t1,
+                  // On the look's own surface, so in its own text colours.
+                  color: s.palette[s.mode].t1,
                   fontSize: 13, fontWeight: 700, lineHeight: 1.2,
                 }}>{s.label}</div>
-                <div style={{ color: C.t3, fontSize: 11, marginTop: 3, lineHeight: 1.4 }}>
+                <div style={{ color: s.palette[s.mode].t2, fontSize: 11, marginTop: 3, lineHeight: 1.4 }}>
                   {s.description}
                 </div>
               </div>

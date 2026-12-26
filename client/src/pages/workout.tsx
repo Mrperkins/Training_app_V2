@@ -3647,7 +3647,7 @@ export default function Workout() {
                   style={{
                     display: "flex", alignItems: "center", gap: 8,
                     background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.t5}`,
-                    padding: "10px 12px", opacity: 0.5,
+                    padding: "10px 12px",
                   }}
                   data-testid={`row-pending-set-${currentPE.id}-${si}`}
                 >

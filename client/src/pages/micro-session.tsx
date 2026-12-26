@@ -247,7 +247,7 @@ export default function QuickWorkoutPage() {
               <button key={d} onClick={() => setMinutes(d)} aria-pressed={minutes === d} data-testid={`button-duration-${d}`}
                 style={{ ...tile(minutes === d), padding: "12px 0", flexDirection: "column", gap: 0 }}>
                 <span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{d}</span>
-                <span style={{ fontSize: 9, letterSpacing: 1.4, textTransform: "uppercase", opacity: 0.7 }}>min</span>
+                <span style={{ fontSize: 9, letterSpacing: 1.4, textTransform: "uppercase" }}>min</span>
               </button>
             ))}
           </div>

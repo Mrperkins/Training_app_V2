@@ -218,6 +218,7 @@ export function installPreviewApi() {
       if (path === "/api/auth/user") return readRole() === "landing" ? json(null, 401) : json({ id: "preview-" + readRole(), email: "demo@example.invalid", firstName: "Demo", lastName: readRole(), profileImageUrl: null, createdAt: now, updatedAt: now });
       if (path === "/api/me/role") return json({ role: readRole() });
       if (path === "/api/me/preferences") return json(prefs);
+      if (path === "/api/achievements") return json([{ achievementKey: "first_workout", earnedAt: now }, { achievementKey: "workouts_10", earnedAt: now }]);
       if (path === "/api/profile") return json(state.profile);
       if (path === "/api/dashboard") return json(dashboard());
       if (path === "/api/active-program") return json(state.activeProgram);
