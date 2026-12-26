@@ -109,3 +109,34 @@ test("prescribeRecoverySession: orders clinician-first, dedupes, maps known keys
 });
 
 
+
+// Session B 2026-12-26: a flagged, uncleared health screen (e.g. chest pain on
+// exertion) says "hold all training". The recovery plan must not then
+// prescribe exercise — not Zone-2 cardio, mobility or low-impact movement —
+// whatever other signal (pain, cycle) would have added it.
+const EXERCISE_MODALITIES = ["zone2_cardio", "mobility", "low_impact", "breathwork"];
+for (const [name, extra] of [
+  ["no other signal", {}],
+  ["menstrual phase", { cyclePhase: "menstrual" as const }],
+  ["pain alternatives", { painOutcome: "reduce_load" as const, painAlternativeModalities: ["zone2_cardio", "low_impact"] }],
+  ["readiness stop", { readinessVerdict: "stop" as const }],
+] as const) {
+  test(`medical clearance pending (${name}) -> no exercise prescribed anywhere in the plan`, () => {
+    const r = synthesize({ ...base, ...extra, medicalClearancePending: true }, "2026-12-26");
+    assert.equal(r.training.directive, "rest");
+    assert.equal(r.training.loadPct, 0);
+    for (const m of EXERCISE_MODALITIES) {
+      assert.ok(!r.recovery.modalities.includes(m), `modality ${m} prescribed while clearance pending`);
+      assert.ok(!r.recovery.session.some(s => s.modality === m), `session item ${m} prescribed while clearance pending`);
+    }
+    assert.doesNotMatch(r.recovery.note, /actively recover|zone 2|low-impact movement|walk|yoga/i);
+    assert.match(r.recovery.note, /^Hold all exercise/);
+    assert.ok(r.recovery.session.some(s => s.modality === "medical_clearance"), "the session's first item is getting cleared");
+    assert.match(r.recovery.note, /doctor/i);
+  });
+}
+
+test("pain flagged for professional review still gets its recovery session (unchanged)", () => {
+  const r = synthesize({ ...base, painOutcome: "see_professional" }, "2026-12-26");
+  assert.ok(r.recovery.modalities.includes("mobility"));
+});

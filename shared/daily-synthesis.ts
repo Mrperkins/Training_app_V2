@@ -110,11 +110,15 @@ const RECOVERY_MODALITY_ACTIONS: Record<string, Omit<RecoverySessionItem, "modal
   low_impact:      { label: "Low-impact movement",  durationMin: 15, how: "Gentle walk, swim, or yoga — keep it symptom-soothing." },
   light_management:{ label: "Light management",     durationMin: 5,  how: "Bright light early, dim/blue-light filter in the evening to re-anchor your clock." },
   see_clinician:   { label: "See a professional",   durationMin: 0,  how: "Your symptoms warrant a licensed PT/physician — hold loaded training until cleared." },
+  medical_clearance: { label: "Get cleared by a doctor", durationMin: 0, how: "Your health screen flagged something a doctor should check. Hold all exercise, including cardio, until you're cleared." },
 };
+
+/** Recovery items that are not exercise: the only ones kept while a health screen awaits clearance. */
+const NON_EXERCISE_MODALITIES = new Set(["sleep_hygiene", "light_management", "medical_clearance"]);
 
 /** Map a set of modality keys to an ordered, concrete recovery session. */
 export function prescribeRecoverySession(modalities: string[]): RecoverySessionItem[] {
-  const order = ["see_clinician", "mobility", "breathwork", "zone2_cardio", "low_impact", "sleep_hygiene", "light_management"];
+  const order = ["medical_clearance", "see_clinician", "mobility", "breathwork", "zone2_cardio", "low_impact", "sleep_hygiene", "light_management"];
   const seen = new Set(modalities);
   return order
     .filter((m) => seen.has(m) && RECOVERY_MODALITY_ACTIONS[m])
@@ -280,6 +284,14 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
   if (signals.cyclePhase === "menstrual") {
     modalities.add("low_impact");
     recoveryNote += " Menstrual phase: low-impact movement and warmth can help symptoms.";
+  }
+  // A flagged, uncleared health screen means "hold all training": the plan
+  // prescribes no exercise at all — not the rest-day Zone 2 and mobility, not
+  // a pain or cycle alternative. Only non-exercise items (sleep, light) stay.
+  if (signals.medicalClearancePending) {
+    for (const m of [...modalities]) if (!NON_EXERCISE_MODALITIES.has(m)) modalities.delete(m);
+    modalities.add("medical_clearance");
+    recoveryNote = "Hold all exercise, including cardio and mobility work, until a doctor clears you. Rest, sleep and eat as normal.";
   }
 
   // ── Hydration nudge (now reads actual logged intake) ────────────────────
