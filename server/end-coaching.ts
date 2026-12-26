@@ -23,6 +23,9 @@ export async function endCoaching(coachUserId: string, clientUserId: string, by:
       : "This client is still paying for your plan. Ask them to cancel it first, or cancel it from your Stripe dashboard." };
   }
   await storage.removeCoachClient(coachUserId, clientUserId);
+  // A check-in he sent and she hasn't answered goes too: answering it would
+  // send her weight, energy and notes to a coach she no longer has.
+  await storage.dismissPendingCheckins(coachUserId, clientUserId);
   invalidateTenantCache();
   const athlete = await authStorage.getUser(clientUserId).catch(() => undefined);
   await storage.createClientNotification(by === "athlete"
