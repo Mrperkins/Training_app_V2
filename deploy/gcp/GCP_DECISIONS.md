@@ -45,6 +45,9 @@ each choice.
 - **Concurrency 80** — Express handlers are mostly I/O bound (Postgres,
   OpenAI, Anthropic). The default 80 is a safe starting point;
   re-tune from p95 latency once we have prod traffic.
+- **Until launch (Dec 2026): min 0, max 2**, to keep idle cost down. Set by
+  `_MIN_INSTANCES` / `_MAX_INSTANCES` in `cloudbuild.yaml`. Set the minimum
+  back to 1 at launch, for the reason below.
 - **min-instances 1** — production. The schedulers in `server/index.ts`
   (alert engine, readiness, dunning, etc) are kicked off from the
   `httpServer.listen` callback and run inside the container. Scaling
