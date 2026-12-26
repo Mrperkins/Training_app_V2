@@ -189,6 +189,8 @@ const notDiscarded = isNull(workoutLogs.discardedAt);
  */
 const trained = or(
   eq(workoutLogs.isFinished, true),
+  // Quick workouts are saved when they're done; older rows never set isFinished.
+  eq(workoutLogs.sessionType, "micro"),
   sql`EXISTS (SELECT 1 FROM ${setLogs} s WHERE s.workout_log_id = ${workoutLogs.id} AND s.completed)`,
 );
 
