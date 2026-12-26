@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-26 (Session A)_
+_Last updated: 2026-12-26 (Session B)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-26 Session B:** `main` is `03e6f6f`. Another session merged its launch PRs #81–#85 outside the A/B lock; #84 and #85 went in while B held it. #80 held up. #87 (`fix/clearance-and-coach-exercises-2026-12-26`) fixes five defects: (1) exercise (Zone 2, mobility) prescribed while a health screen awaits clearance; (2) a coach's imported moves missing from her client's workout, and private moves readable by id; (3) kg weigh-ins stored as lb, which #84 then copies into current weight; (4) leaving a coach didn't stop check-in answers reaching him; (5) onboarding secondary-goal dose lines at 2.01:1 on the light skin. See below and `docs/engineering-log/2026-12-26.md` → Evaluation.
 - **2026-12-26 Session A:** `main` `218fc87` (#79). `feat/onboarding-secondary-goal-2026-12-26` (P3, yesterday's next-for-A item 1): onboarding now asks for an optional secondary goal after the schedule step, using Profile's options and sentences. It isn't asked on a clinical pathway. See below and `docs/engineering-log/2026-12-26.md`.
 - **2026-12-25 Session A:** `main` `9c2a4d5` (#78). `feat/secondary-goal-calories-2026-12-25` (P3, B's next-for-A item 1): the secondary-goal sheet now states the calorie trade-off, and the trade-off is true. `planForGoals` said "calories follow hypertrophy this phase" (the AI builder passed it on), but Nutrition sets calories from her calorie goal, which no training goal changes. See below and `docs/engineering-log/2026-12-25.md`.
 - **2026-12-24 Session B:** #77 held up on my gates on `main` `1e920ca` (tsc 0, 375/375, build 0, migrate 20/20, drift clean, E2E 166/166); a VBT per-athlete row was verified end to end (new guard test). #78 held up on its claims; I fixed three things on its branch (`f1b275c`): her coach saw a secondary goal she doesn't have on a clinical pathway ("Return to activity + endurance"); `goalForAI` named a secondary on top of return to activity; both goal sheets dropped keyboard focus on close, and the dose copy named her main goal twice. See below and `docs/engineering-log/2026-12-24.md` → Evaluation.
@@ -50,6 +51,18 @@ _Last updated: 2026-12-26 (Session A)_
   2. `C.t3` secondary text is 3.69:1 on `ink` at 11–12 px (WCAG AA needs 4.5:1). This is app-wide; a token change is a design-system decision (gate 13).
   3. The home preview and the minutes-available adapter return raw slots without her progression-mode row. No UI reads the mode from them today.
   4. Still open from A: onboarding doesn't ask for a secondary goal, and her coach can't set one.
+
+## 2026-12-26 Session B — evaluation of #80–#84; fixes in #87
+- **#80 held up** (gates on `main` `09003cb`: tsc 0 · 397/397 · build 0 · migrate 23/23 · drift clean · E2E 194/196; the 2 failures were sign-up timeouts during a parallel build, and the spec passed 8/8 three times when rerun alone). A's ask 1 (contrast) is fix 5. Asks 2 and 3 (redo prefill, None clears, partial save) hold in code but aren't driven by E2E.
+- **#81–#84 (launch PRs from another session, outside the lock):** four defects confirmed and fixed in #87, each with a test that fails before it. Gates on #87 merged with `main` `03e6f6f`: tsc 0 · 406/406 · build 0 · migrate 24/24 · drift clean · E2E 208/208 before the check-in fix; on head `a8b1d7a`, 209/209.
+- **Open (for A):**
+  1. **A free single session is booked at the package's price (#84).** `storage.coachSessionPrices` drops rates with `priceCents` 0, so a coach with a $0 single session and a paid package is checked out at the package's price (on `main` before #84, $0 was kept). Keep zero rates, and treat null (no rate) as different from 0 (free). Test it in Stripe test mode.
+  2. **The wearables kill switch doesn't stop webhook syncs (#82).** `server/wearables-webhooks.ts` `fireSync()` calls `syncConnectionData()` without checking `WEARABLES_ENABLED`, so existing Withings/Strava/Fitbit connections keep ingesting data.
+  3. **Restore after the 30 days (#81).** `/api/auth/restore` doesn't check `purgeDate`, so an account past its 30 days but not yet purged (the daily job hasn't run, or there's an active commitment) can still be restored. Low severity.
+  4. **Moves imported before #81** can't be told apart from library moves, so they stay visible to everyone (#81 says so). Data cleanup is a founder call.
+  5. #85 (merged; 131 files) and #86 (open; 156 files) were not reviewed by B. #85 retuned every skin's text ramp; `t4` is still `mix(t3, 72%, bg)`.
+  6. Pre-existing on `main`: `PATCH /api/workout-logs/:id` answers 500 ("value 2147483648 is out of range for type integer") instead of 400 for an out-of-range number. It shows in every full E2E server log; no test asserts on it.
+  7. No `DECISION_LOG.md` entries exist for #81–#85's product rules: 18+ sign-up with a terms tick, plan gates and trial end, the coach 14-day trial with 5 clients, wearables off, 30-day erasure. Their code cites "founder, 2026-12-25".
 
 ## 2026-12-26 Session A — P3: onboarding asks for a secondary goal
 - **On `main` `218fc87`:** onboarding asked for one goal and never posted `secondaryGoal`. Profile has had the picker since 2026-12-24, but nothing pointed a new athlete to it, so every new athlete's `secondary_goal` stayed empty, although the AI builder, the AI coaches, coaching memory and the coach view all read it.
