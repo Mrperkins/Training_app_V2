@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { MedicalClearanceCard } from "@/components/medical-gate";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { C, Ic, tint } from "@/lib/volt";
 import { usePoseEngine, drawSkeleton, angleDeg, type Landmarks33 } from "@/lib/pose-engine";
@@ -3477,27 +3478,7 @@ function HubView({
         <Disclaimer />
 
         {/* Coach clearance banner */}
-        {showMedicalBanner && (
-          <div
-            data-testid="banner-medical-clearance"
-            style={{
-              background: tint(C.crimson, 10),
-              border: `1px solid ${tint(C.crimson, 32)}`,
-              borderLeft: `3px solid ${C.crimson}`,
-              padding: 14, display: "flex", gap: 12, alignItems: "flex-start",
-            }}
-          >
-            <Ic n="activity" sz={18} col={C.crimson} />
-            <div>
-              <div style={{ color: C.crimson, fontSize: 13, fontWeight: 800, marginBottom: 4 }}>
-                Medical clearance pending
-              </div>
-              <div style={{ color: C.t2, fontSize: 12, lineHeight: 1.5 }}>
-                Your PAR-Q+ surfaced risk flags. Your coach will review and acknowledge before plan changes.
-              </div>
-            </div>
-          </div>
-        )}
+        {showMedicalBanner && <MedicalClearanceCard />}
 
         {/* Assessment cards */}
         <div style={{ display: "grid", gap: 12 }}>

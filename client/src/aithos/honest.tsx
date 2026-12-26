@@ -6,6 +6,7 @@
 // this module supplies the five screens once, so all skins show identical,
 // truthful content: real data or an honest empty state — never prototype
 // values — and native logging sheets instead of detours to legacy pages.
+import { useClearancePending } from "@/components/medical-gate";
 import { useTenant } from "@/lib/tenant";
 import { brandAccents } from "@shared/white-label";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -515,6 +516,16 @@ function TodayPlan({ wk, go }) {
     wk.duration ? `~${wk.duration} min` : null,
   ].filter(Boolean).join(" · ");
   const why = adj?.reason || D.synthesis?.training?.note;
+  if (useClearancePending()) {
+    return (
+      <Panel pad={20} testId="card-today-session">
+        <Label>Today's plan</Label>
+        <div style={{ fontSize: 22, fontWeight: 500, color: T.t1, marginTop: 8, lineHeight: 1.2, ...(K.titleStyle || {}) }}>See a doctor before you train</div>
+        <Body size={13} style={{ marginTop: 6 }}>Your health screen flagged something that needs checking. Workouts are paused until you're cleared.</Body>
+        <Btn primary style={{ marginTop: 16, width: "100%" }} onClick={() => go("/workout")} testId="button-clearance-next">What to do next</Btn>
+      </Panel>
+    );
+  }
   return (
     <Panel pad={20} testId="card-today-session">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>

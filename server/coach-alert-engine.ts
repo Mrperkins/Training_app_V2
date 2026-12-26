@@ -6,6 +6,7 @@
 
 import { dayKeyIn } from "./local-day";
 import { storage } from "./storage";
+import { clearancePending } from "./training-clearance";
 import { LB_PER_KG } from "@shared/weight-entry";
 import { log } from "./index";
 import type { InsertCoachAlert } from "@shared/schema";
@@ -605,6 +606,28 @@ async function ruleBodyCompGap(clientUserId: string): Promise<RuleResult | null>
   };
 }
 
+// A "yes" on the PAR-Q+ that nobody has cleared. Workouts are paused until
+// then, so this outranks everything else on the roster.
+async function ruleMedicalClearance(clientUserId: string): Promise<RuleResult | null> {
+  if (!(await clearancePending(clientUserId))) return null;
+  return {
+    type: "medical_clearance",
+    severity: "high",
+    message: "Health screen flagged a risk. Workouts are paused until you clear them.",
+    suggestedAction: "Ask whether they've seen a doctor, then record clearance under Biometrics",
+    payload: {},
+    resolved: false,
+  };
+}
+
+/** Right after an athlete saves a flagged screen (the scan runs every 15 minutes). */
+export async function emitMedicalClearanceAlert(clientUserId: string): Promise<void> {
+  const rel = await storage.getClientCoach(clientUserId);
+  if (!rel) return;
+  const rule = await ruleMedicalClearance(clientUserId);
+  if (rule) await emitIfNew(rel.coachUserId, clientUserId, rule);
+}
+
 async function emitIfNew(coachUserId: string, clientUserId: string, rule: RuleResult): Promise<boolean> {
   const existing = await storage.findOpenAlertByTypeClient(coachUserId, clientUserId, rule.type);
   if (existing) return false;
@@ -617,6 +640,7 @@ export async function scanCoachRoster(coachUserId: string): Promise<{ scanned: n
   for (const c of clients) {
     const cid = c.clientUserId;
     const rules: Array<Promise<RuleResult | null>> = [
+      ruleMedicalClearance(cid),
       ruleMissedSessions(cid),
       rulePoorRecovery(cid),
       ruleHrvDrop(cid),

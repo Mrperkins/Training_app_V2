@@ -204,6 +204,8 @@ app.use((req, res, next) => {
 
     // Tier 1 (30s): billing and settlements — depend on DB but not on seed data.
     setTimeout(() => {
+      // Erases accounts deleted more than 30 days ago.
+      import("./account-deletion").then(m => m.startAccountPurgeScheduler()).catch(e => log(`account-purge bootstrap failed: ${e.message}`));
       import("./stripe-service").then(m => m.startDunningScheduler()).catch(e => log(`dunning bootstrap failed: ${e.message}`));
       import("./affiliate-service").then(m => m.startAffiliatePayoutScheduler()).catch(e => log(`affiliate bootstrap failed: ${e.message}`));
       // Task #419 — Commitment Contract daily settlement sweep.

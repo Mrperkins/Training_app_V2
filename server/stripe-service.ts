@@ -1803,6 +1803,26 @@ export async function createCreatorCheckout(opts: {
   }
 }
 
+/**
+ * Stops a subscription renewing; access runs to the end of what's paid.
+ * False only when Stripe still has it renewing: one that already ended, or
+ * that Stripe has never heard of, counts as stopped.
+ */
+export async function stopSubscriptionRenewal(subscriptionId: string): Promise<boolean> {
+  const stripe = await getStripe();
+  if (!stripe) return false;
+  try {
+    const sub = await stripe.subscriptions.retrieve(subscriptionId);
+    if (sub.status === "canceled" || sub.status === "incomplete_expired" || sub.cancel_at_period_end) return true;
+    await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+    return true;
+  } catch (e: any) {
+    if (e?.code === "resource_missing") return true;
+    log(`stripe: could not stop ${subscriptionId}: ${e.message}`, "stripe");
+    return false;
+  }
+}
+
 /** Stops renewal; access continues to the end of the paid month. */
 export async function cancelCreatorSubscription(subscriptionId: string): Promise<boolean> {
   const stripe = await getStripe();

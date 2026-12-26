@@ -21,6 +21,8 @@ export type CircadianSeverity = "none" | "mild" | "severe";
 
 /** The fully-normalized signal bundle the synthesizer consumes. */
 export interface DailySynthesisSignals {
+  /** A "yes" on the PAR-Q+ health screen that nobody has cleared. Outranks every other signal. */
+  medicalClearancePending?: boolean;
   readinessVerdict: ReadinessVerdict;
   readinessReasons: string[];
   acwr: number | null;
@@ -153,7 +155,14 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
   let loadPct = 100;
   let trainingNote = "You're clear to train as programmed. Push your top sets with good technique.";
 
-  if (signals.painOutcome === "see_professional") {
+  if (signals.medicalClearancePending) {
+    directive = "rest";
+    loadPct = 0;
+    trainingNote = "Your health screen flagged something a doctor should check first. Hold all training until you're cleared.";
+    priority = "high";
+    flags.push("Medical clearance needed");
+    drivers.push("medical:clearance");
+  } else if (signals.painOutcome === "see_professional") {
     directive = "rest";
     loadPct = 0;
     trainingNote = `Pain ${signals.painLocationLabel ? `(${signals.painLocationLabel}) ` : ""}was flagged for professional review. Hold structured training until you're cleared.`;
@@ -317,6 +326,7 @@ export function synthesize(signals: DailySynthesisSignals, date: string): DailyS
 }
 
 function buildHeadline(directive: TrainingDirective, s: DailySynthesisSignals, kcalDelta: number, drivers: string[] = []): string {
+  if (s.medicalClearancePending) return "See a doctor before you train — your health screen needs clearing.";
   if (directive === "rest") {
     return s.painOutcome === "see_professional" || s.painOutcome === "rest"
       ? "Rest & recover today — pain takes priority."

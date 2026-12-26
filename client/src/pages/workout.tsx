@@ -35,6 +35,7 @@ import type { RowAdjustment, SessionAdjustmentSummary } from "@shared/session-ad
 import { previousPerformance } from "@shared/previous-performance";
 import { entryMatchesLb, entryTextToLb, formatLoad, lbToEntryText, spokenWeight, type EntryWeightUnit } from "@shared/weight-entry";
 import { isUnloadedEquipment } from "@shared/plate-step";
+import { needsWeight, setValueProblem } from "@shared/set-entry";
 import { effectiveExerciseId, targetAppliesTo } from "@shared/exercise-swap";
 import { adjustRest, followClockBack, isRestOver, loadRest, remainingSec, saveRest, startRest, type RestState } from "@shared/rest-timer";
 
@@ -1100,15 +1101,6 @@ export default function Workout() {
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
   const { weightUnit } = useUnits();
-  // Medical-clearance gate: pulls the athlete's PAR-Q+ to know whether risk
-  // flags exist that a coach hasn't yet acknowledged. The banner appears at
-  // the top of the workout screen so athletes don't start a session before
-  // medical clearance is recorded.
-  const { data: assessmentsList } = useQuery<Array<{
-    assessmentType: string; hasDisqualifier: boolean; acknowledgedByCoach: boolean;
-  }>>({ queryKey: ["/api/assessments"] });
-  const parqRow = (assessmentsList ?? []).find((a) => a.assessmentType === "parq_plus");
-  const showMedicalBanner = !!(parqRow?.hasDisqualifier && !parqRow?.acknowledgedByCoach);
   // Detect a guided-completion handoff from /video-coach. When set, the page
   // jumps straight to the workout-summary share card instead of the editor.
   const guidedSummaryWorkoutLogId = (() => {
@@ -2170,7 +2162,8 @@ export default function Workout() {
     });
   };
 
-  const handleCompleteSet = async (pe: ProgramExercise, setIndex: number, override?: SetEntry) => {
+  /** Returns false when the set was refused for its values, so "Log all sets" stops there. */
+  const handleCompleteSet = async (pe: ProgramExercise, setIndex: number, override?: SetEntry): Promise<boolean | void> => {
     // `override` carries an explicit snapshot for synchronous callers
     // (handleLogAllSets) where React state hasn't committed yet.
     const setEntry = override ?? sets[pe.id]?.[setIndex];
@@ -2180,6 +2173,28 @@ export default function Workout() {
     const hasWeight = setEntry.weight != null && String(setEntry.weight).trim() !== "";
     const hasReps = setEntry.reps != null && String(setEntry.reps).trim() !== "";
     if (!hasWeight && !hasReps) return;
+
+    // The exercise she did: a swapped slot logs the replacement, so the
+    // original lift's history never absorbs it (shared/exercise-swap.ts). A
+    // set she is correcting (Redo) keeps the exercise it was logged as.
+    const loggedExerciseId = setEntry.exerciseId ?? effectiveExerciseId(pe, exerciseSwaps);
+    // Send null for blanks so we never persist a silent zero.
+    const weightNum = parseFloat(String(setEntry.weight ?? "").trim());
+    const repsNum = parseInt(String(setEntry.reps ?? "").trim(), 10);
+    const rpeNum = parseFloat(String(setEntry.rpe ?? "").trim());
+
+    // A typo is caught here, before it becomes a record (shared/set-entry.ts).
+    const problem = !hasWeight && needsWeight(exerciseMap.get(loggedExerciseId)?.equipment)
+      ? "Enter the weight you used. Type 0 if you added none."
+      : setValueProblem({
+          weight: Number.isFinite(weightNum) ? weightNum : null,
+          reps: Number.isFinite(repsNum) ? repsNum : null,
+          rpe: Number.isFinite(rpeNum) ? rpeNum : null,
+        }, weightUnit);
+    if (problem) {
+      toast({ title: "Set not saved", description: problem, variant: "destructive" });
+      return false;
+    }
 
     handleSetUpdate(pe.id, setIndex, "completed", true);
     if (override) {
@@ -2192,14 +2207,6 @@ export default function Workout() {
       if (!live || live.rpe !== override.rpe) handleSetUpdate(pe.id, setIndex, "rpe", override.rpe);
     }
 
-    // The exercise she did: a swapped slot logs the replacement, so the
-    // original lift's history never absorbs it (shared/exercise-swap.ts). A
-    // set she is correcting (Redo) keeps the exercise it was logged as.
-    const loggedExerciseId = setEntry.exerciseId ?? effectiveExerciseId(pe, exerciseSwaps);
-    // Send null for blanks so we never persist a silent zero.
-    const weightNum = parseFloat(String(setEntry.weight ?? "").trim());
-    const repsNum = parseInt(String(setEntry.reps ?? "").trim(), 10);
-    const rpeNum = parseFloat(String(setEntry.rpe ?? "").trim());
     try {
       await saveSetMutation.mutateAsync({
         workoutLogId,
@@ -2517,7 +2524,7 @@ export default function Workout() {
     // first-ever session with no template defaults won't persist 0/0.
     for (let i = 0; i < filled.length; i++) {
       if (!filled[i].completed && (filled[i].weight || filled[i].reps)) {
-        await handleCompleteSet(pe, i, filled[i]);
+        if ((await handleCompleteSet(pe, i, filled[i])) === false) break;
       }
     }
   };
@@ -2725,23 +2732,6 @@ export default function Workout() {
       {showConfetti && <ConfettiEffect />}
       {!trainWith && <CreatorLiveBar />}
       {trainWith?.liveId && trainWith.slug && <FanLiveStrip slug={trainWith.slug} programWorkoutId={trainWith.pw} />}
-
-      {showMedicalBanner && (
-        <SessionBanner
-          tone="danger"
-          onClick={() => setLocation("/assessments")}
-          testid="banner-medical-clearance-workout"
-          title="Medical clearance pending"
-          style={{ margin: "12px 16px 0", width: "calc(100% - 32px)" }}
-          action={
-            <span style={{ fontSize: 11, fontWeight: 700, color: C.crimson, letterSpacing: 1, textTransform: "uppercase", flexShrink: 0 }}>
-              Review →
-            </span>
-          }
-        >
-          Your PAR-Q+ flagged a risk. Tap to review before training.
-        </SessionBanner>
-      )}
 
       {/* Recovery Coach corrective block — injects the active recovery path's
           current-phase drills into today's session. Self-hides when no path. */}

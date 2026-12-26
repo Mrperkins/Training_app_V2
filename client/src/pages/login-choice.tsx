@@ -191,12 +191,46 @@ const backLinkStyle: CSSProperties = {
   textTransform: "uppercase", fontWeight: 500, textDecoration: "none",
 };
 
+/** Shown after signing in to an account that was deleted less than 30 days ago. */
+function RestoreAccount({ purgeAt, onCancel }: { purgeAt: string; onCancel: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const day = new Date(purgeAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+  async function restore() {
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch("/api/auth/restore", { method: "POST", credentials: "include" });
+      if (res.ok) { window.location.href = "/api/post-login"; return; }
+      setError((await res.json().catch(() => ({}))).message ?? "Couldn't restore your account. Try again.");
+    } catch { setError("Network error. Please try again."); }
+    setBusy(false);
+  }
+  const button: CSSProperties = { width: "100%", minHeight: 48, borderRadius: 4, fontFamily: FF.sans, fontSize: 14, fontWeight: 700, cursor: "pointer" };
+  return (
+    <div data-testid="panel-restore-account" style={{ width: "100%", maxWidth: 420, display: "grid", gap: 16 }}>
+      <h1 style={{ fontFamily: FF.sans, fontWeight: 800, fontSize: 28, color: C.t1, margin: 0, lineHeight: 1.1 }}>You deleted this account</h1>
+      <p style={{ fontFamily: FF.sans, fontSize: 15, lineHeight: 1.55, color: C.t2, margin: 0 }}>
+        Everything in it will be erased on {day}. Restore it before then and your training history comes back as you left it.
+      </p>
+      {error && <p role="alert" style={{ fontFamily: FF.sans, fontSize: 14, color: "#ff8a8a", margin: 0 }}>{error}</p>}
+      <button onClick={restore} disabled={busy} data-testid="button-restore-account" style={{ ...button, background: C.t1, color: C.bg, border: "none", opacity: busy ? 0.6 : 1 }}>
+        {busy ? "Restoring…" : "Restore my account"}
+      </button>
+      <button onClick={onCancel} data-testid="button-keep-deleted" style={{ ...button, background: "transparent", color: C.t1, border: `1px solid ${C.line}` }}>
+        Leave it deleted
+      </button>
+    </div>
+  );
+}
+
 function AuthForm({
   mode,
   onSwitchMode,
+  onDeleted,
 }: {
   mode: "login" | "register";
   onSwitchMode: (m: "login" | "register") => void;
+  onDeleted: (purgeAt: string) => void;
 }) {
   const isRegister = mode === "register";
   const googleEnabled = useGoogleEnabled();
@@ -234,6 +268,7 @@ function AuthForm({
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        if (data.code === "ACCOUNT_DELETED" && data.purgeAt) { onDeleted(data.purgeAt); return; }
         setError(data.message ?? "Something went wrong. Please try again.");
         return;
       }
@@ -433,6 +468,16 @@ export default function LoginChoice() {
 
   const [mode, setMode] = useState<Mode>(params.get("role") === "coach" ? "register" : "choose");
 
+  const [purgeAt, setPurgeAt] = useState<string | null>(params.get("deleted"));
+
+  if (purgeAt && !Number.isNaN(Date.parse(purgeAt))) {
+    return (
+      <Shell back={null}>
+        <RestoreAccount purgeAt={purgeAt} onCancel={() => { window.location.href = "/"; }} />
+      </Shell>
+    );
+  }
+
   if (pickRole) {
     return (
       <Shell back={null}>
@@ -532,7 +577,7 @@ export default function LoginChoice() {
                 : tenant ? `Join ${tenant.appName}.` : "Start your training journey today."}
             </p>
           </div>
-          <AuthForm mode={mode} onSwitchMode={setMode} />
+          <AuthForm onDeleted={setPurgeAt} mode={mode} onSwitchMode={setMode} />
         </div>
       </Shell>
     );

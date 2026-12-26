@@ -335,7 +335,6 @@ function AccountSection() {
       await apiRequest("DELETE", "/api/me", { confirm: "DELETE" });
     },
     onSuccess: () => {
-      toast({ title: "Account deleted" });
       window.location.href = "/";
     },
     onError: (e: any) => toast({ title: "Couldn't delete account", description: e.message, variant: "destructive" }),
@@ -397,7 +396,7 @@ function AccountSection() {
             <DialogHeader>
               <DialogTitle>Delete your account?</DialogTitle>
               <DialogDescription>
-                Your account will be deactivated immediately and you will be signed out. Your training history is retained for 30 days in case you change your mind, then permanently removed. Type <strong>DELETE</strong> to confirm.
+                You'll be signed out everywhere and any subscription stops renewing. Sign in within 30 days to restore your account. After that, your data is permanently erased. Type <strong>DELETE</strong> to confirm.
               </DialogDescription>
             </DialogHeader>
             <Input
