@@ -27,9 +27,8 @@ const allowlist = [
   "stripe",
   "uuid",
   "ws",
-  "xlsx",
+  "read-excel-file",
   "zod",
-  "zod-validation-error",
 ];
 
 async function buildAll() {

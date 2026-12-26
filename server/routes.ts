@@ -22,18 +22,9 @@ import { fireAndForgetGenerate as fireInboxGenerate } from "./ai-notifications";
 import { ensureSocialSchema, emitWorkoutCompletedFeedEvent, registerSocialRoutes } from "./social";
 import { registerTrainWithRoutes, onWorkoutFinishedForTrainWith, onWorkoutDiscardedForTrainWith, onWorkoutStartedForTrainWith, onSetLoggedForTrainWith, resolveFreeformExercise, channelGrantsProgram } from "./train-with";
 import { buildTriageResult, ALERTABLE_TIERS, tierToAlertSeverity } from "./biomarker-triage";
-import { openai } from "./replit_integrations/image/client";
-import Anthropic from "@anthropic-ai/sdk";
+import { askClaude, claudeConfigured, claudeText, imageBlock, jsonSlice, streamClaude, textOf as extractAnthropicText } from "./claude";
 
-const anthropic = new Anthropic({
-  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
-  baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL,
-});
 
-function extractAnthropicText(message: { content: Array<{ type: string; text?: string }> }): string {
-  const block = message.content.find(b => b.type === "text");
-  return block?.text ?? "";
-}
 import { applyAiQuota, applyApiRateLimit } from "./hardening";
 import { applyAiMeter, tryConsume } from "./ai-meter";
 import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label";
@@ -3924,18 +3915,13 @@ export async function registerRoutes(
       const system = `${teamCtxWorkout ? `${teamCtxWorkout}\n\n` : ""}IN-SESSION INSTRUCTIONS: You are standing next to the athlete during a live workout. Be direct, precise, and energizing. Keep responses under 3 sentences. Respect today's team plan (load ceiling, pain flags) when giving load or exercise advice.\n\nIf the athlete asks to swap, says equipment is unavailable, or you recommend a substitute, suggest ONE specific replacement from the candidate alternatives below and append exactly the marker [[SWAP:<Exact Exercise Name>]] at the very end of your reply (must match an alternative verbatim). The marker is stripped from the displayed text and surfaced as a tap-to-apply chip.\n\nCandidate alternatives ranked by stimulus match score:\n${scoredAltList}${!teamCtxWorkout && toneModifier ? `\n\n${toneModifier}` : ""}`;
       const sessionPreamble = `Session: ${sessionContext.sessionLabel ?? "Today's workout"} · Pathway: ${sessionContext.pathway ?? "general"}.\nExercise ${sessionContext.exerciseIndex + 1}/${sessionContext.totalExercises}: ${exercise.name}${exercise.muscle ? ` (${exercise.muscle})` : ""}.\nTarget: ${exercise.target ?? "n/a"}. Prior performance (recent sets): ${lastPerformance ?? "no prior data"}.\nSets completed this session: ${sessionContext.setsCompleted}. Elapsed: ${sessionContext.elapsed}.\nThe athlete loads in ${chatUnit === "kg" ? "kilograms" : "pounds"}: give any load in ${chatUnit}.${athleteContext ? `\nAthlete profile: ${athleteContext}` : ""}`;
 
-      const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-        { role: "system", content: system },
-        { role: "system", content: sessionPreamble },
-        ...history.map(h => ({ role: h.role, content: h.text })),
-        { role: "user", content: question },
-      ];
-
-      const stream = await openai.chat.completions.create({
-        model: "gpt-5.1",
-        stream: true,
-        messages,
-        max_completion_tokens: 400,
+      const stream = streamClaude({
+        max_tokens: 400,
+        system: `${system}\n\n${sessionPreamble}`,
+        messages: [
+          ...history.map(h => ({ role: h.role, content: h.text })),
+          { role: "user" as const, content: question },
+        ],
       });
 
       // The swap marker is held back only while it could still be one
@@ -3944,8 +3930,7 @@ export async function registerRoutes(
       // no swap chip appeared.
       let markerEmitted = false;
       const filter = swapMarkerFilter();
-      for await (const chunk of stream) {
-        const delta = chunk.choices?.[0]?.delta?.content ?? "";
+      for await (const delta of stream) {
         if (!delta) continue;
         const shown = filter.push(delta);
         if (shown) sse("token", { text: shown });
@@ -4046,15 +4031,11 @@ export async function registerRoutes(
         const debriefUnit: "kg" | "lb" = (await storage.getUserProfile(userId).catch(() => undefined))?.unitWeight === "kg" ? "kg" : "lb";
         const volumeInUnit = Math.round(debriefUnit === "kg" ? sessionStats.volumeTotal / LB_PER_KG : sessionStats.volumeTotal);
         const usr = `Workout: ${sessionStats.sessionLabel ?? "Session"}. Rating: "${rating}"${scoreLabel}. Tags: ${ratingTags.join(", ") || "none"}. Feedback: "${feedbackText}". Stats: ${sessionStats.setsCompleted} sets completed, ${sessionStats.elapsed} elapsed, ${volumeInUnit} ${debriefUnit} total volume, ${sessionStats.prs} PRs. Pathway: ${sessionStats.pathway ?? "general"}.\nThe athlete loads in ${debriefUnit === "kg" ? "kilograms" : "pounds"}: give any load in ${debriefUnit}.`;
-        const c = await openai.chat.completions.create({
-          model: "gpt-5.1",
-          messages: [{ role: "system", content: sys }, { role: "user", content: usr }],
-          max_completion_tokens: 500,
-        });
-        insight = c.choices?.[0]?.message?.content?.trim() || "Session logged. Rest up and come back strong.";
+        const written = await claudeText({ max_tokens: 500, system: sys, messages: [{ role: "user", content: usr }] });
+        insight = written || "Session logged. Rest up and come back strong.";
         // Post the debrief into the athlete's team thread so the chat — and
         // every specialist reading the shared log — knows about this session.
-        if (c.choices?.[0]?.message?.content) {
+        if (written) {
           storage.addCoachAgentMessage({
             userId, role: "assistant", specialist: "head", source: "debrief", action: null,
             content: `Session debrief — ${sessionStats.sessionLabel ?? "today's workout"}:\n${insight}`,
@@ -8837,41 +8818,20 @@ export async function registerRoutes(
         .sort((a, b) => new Date(b.recordedAt!).getTime() - new Date(a.recordedAt!).getTime());
       const previousPhoto = olderPhotos.length > 0 ? olderPhotos[0] : null;
 
-      const messages: any[] = [];
-      const imageContent: any[] = [];
-
-      imageContent.push({
-        type: "image_url" as const,
-        image_url: { url: photo.photoData, detail: "high" as const },
-      });
-
-      if (previousPhoto) {
-        imageContent.push({
-          type: "image_url" as const,
-          image_url: { url: previousPhoto.photoData, detail: "high" as const },
-        });
-      }
-
-      imageContent.push({
-        type: "text" as const,
-        content: previousPhoto
-          ? `Compare these two progress photos (first is newer, second is older). Both are "${photo.poseType}" pose. Analyze visible changes in muscle development and body composition. Respond in JSON with: { "summary": "2-3 sentence overall assessment", "regionHighlights": { "shoulders": { "change": "improved|maintained|declined", "detail": "brief note" }, "chest": {...}, "arms": {...}, "core": {...}, "back": {...}, "legs": {...} }, "overallScore": 1-10, "motivationalNote": "brief encouragement" }`
-          : `Analyze this progress photo ("${photo.poseType}" pose) as a baseline. Assess visible muscle development and body composition. Respond in JSON with: { "summary": "2-3 sentence assessment", "regionHighlights": { "shoulders": { "change": "baseline", "detail": "brief note" }, "chest": {...}, "arms": {...}, "core": {...}, "back": {...}, "legs": {...} }, "overallScore": 1-10, "motivationalNote": "brief encouragement" }`,
-      });
-
-      messages.push({ role: "user", content: imageContent });
-
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o",
-        messages: [
-          { role: "system", content: "You are a fitness body composition analyst. Respond only with valid JSON. Be encouraging but honest about visible changes." },
-          ...messages,
-        ],
+      const analysisText = jsonSlice(await claudeText({
         max_tokens: 1000,
-        response_format: { type: "json_object" },
-      });
-
-      const analysisText = completion.choices[0]?.message?.content || "{}";
+        system: "You are a fitness body composition analyst. Respond only with valid JSON. Be encouraging but honest about visible changes.",
+        messages: [{
+          role: "user",
+          content: [
+            imageBlock(photo.photoData),
+            ...(previousPhoto ? [imageBlock(previousPhoto.photoData)] : []),
+            { type: "text", text: previousPhoto
+          ? `Compare these two progress photos (first is newer, second is older). Both are "${photo.poseType}" pose. Analyze visible changes in muscle development and body composition. Respond in JSON with: { "summary": "2-3 sentence overall assessment", "regionHighlights": { "shoulders": { "change": "improved|maintained|declined", "detail": "brief note" }, "chest": {...}, "arms": {...}, "core": {...}, "back": {...}, "legs": {...} }, "overallScore": 1-10, "motivationalNote": "brief encouragement" }`
+          : `Analyze this progress photo ("${photo.poseType}" pose) as a baseline. Assess visible muscle development and body composition. Respond in JSON with: { "summary": "2-3 sentence assessment", "regionHighlights": { "shoulders": { "change": "baseline", "detail": "brief note" }, "chest": {...}, "arms": {...}, "core": {...}, "back": {...}, "legs": {...} }, "overallScore": 1-10, "motivationalNote": "brief encouragement" }` },
+          ],
+        }],
+      })) || "{}";
       let analysis;
       try {
         analysis = JSON.parse(analysisText);
@@ -9171,17 +9131,11 @@ RESPOND IN THIS EXACT JSON FORMAT:
 
 Use evidence-based exercise selection. Include compound movements first, then isolation. RPE should be appropriate for the experience level. Only use exercises that match the available equipment.`;
 
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o",
-        messages: [
-          { role: "system", content: "You are an expert strength coach and exercise scientist. Always respond with valid JSON only." },
-          { role: "user", content: prompt },
-        ],
+      const resultText = jsonSlice(await claudeText({
         max_tokens: 4000,
-        response_format: { type: "json_object" },
-      });
-
-      const resultText = completion.choices[0]?.message?.content || "";
+        system: "You are an expert strength coach and exercise scientist. Always respond with valid JSON only.",
+        messages: [{ role: "user", content: prompt }],
+      }));
       let parsedProgram: unknown;
       try {
         parsedProgram = JSON.parse(resultText);
@@ -10793,8 +10747,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     try {
       const sys = `You are Aithos AI nutrition vision. Analyze the meal photo and estimate macros. The user's pathway is "${pathway}". Respond ONLY with strict JSON matching this shape, no prose, no fence:
 {"foodName":"<short descriptive name 2-5 words>","calories":<int>,"proteinG":<int>,"carbsG":<int>,"fatG":<int>,"context":"<one sentence why this fits/doesn't fit the pathway>"}`;
-      const completion = await anthropic.messages.create({
-        model: "claude-sonnet-4-6",
+      const completion = await askClaude({
         max_tokens: 700,
         system: sys,
         messages: [{
@@ -11093,8 +11046,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         }
       }
 
-      const completion = await anthropic.messages.create({
-        model: "claude-sonnet-4-6",
+      const completion = await askClaude({
         max_tokens: 1500,
         system: systemPrompt,
         messages: apiMsgs,
@@ -15044,7 +14996,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         } catch { /* best-effort */ }
       };
 
-      const aiConfigured = !!(process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY);
+      const aiConfigured = claudeConfigured();
       if (metrics && (metrics.reps === 0 || !aiConfigured || keyframes.length === 0)) {
         await remember();
         return res.json(measuredOnly(
@@ -15220,19 +15172,13 @@ Write feedback as JSON with exactly these fields:
 Do not invent numbers. Do not give a score. Do not comment on things you can't see (e.g. grip, breathing).${anthropometryFraming}
 Return ONLY valid JSON, no markdown.`;
 
-      const content: any[] = keyframes.map((url) => ({ type: "image_url", image_url: { url, detail: "low" } }));
-      content.push({ type: "text", text: prompt });
-
-      let parsed: any = null;
+            let parsed: any = null;
       try {
-        const completion = await openai.chat.completions.create({
-          model: "gpt-4o-mini",
-          messages: [{ role: "user", content }],
+        const raw = await claudeText({
           max_tokens: 500,
-          temperature: 0.3,
+          messages: [{ role: "user", content: [...keyframes.map(imageBlock), { type: "text", text: prompt }] }],
         });
-        const raw = completion.choices[0]?.message?.content || "";
-        parsed = JSON.parse(raw.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim());
+        parsed = JSON.parse(jsonSlice(raw));
         if (!parsed || typeof parsed.analysis !== "string") parsed = null;
       } catch (aiErr: any) {
         console.error("[video-coach] AI analysis failed:", aiErr?.message);
@@ -15415,8 +15361,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
             enrichedAngleSeries,
             squatAnalysis?.coachingNote ?? null,
           );
-          const completion = await anthropic.messages.create({
-            model: "claude-sonnet-4-6",
+          const completion = await askClaude({
             max_tokens: 700,
             messages: [{ role: "user", content: prompt }],
           });
@@ -18079,7 +18024,8 @@ Be technical and specific. Base issues on the measurements above; don't invent p
   // Stripe). Booleans only; never exposes key values.
   app.get("/api/capabilities", (_req, res) => {
     res.json({
-      ai: !!(process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY),
+      ai: claudeConfigured(),
+      voice: !!(process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY),
       billing: !!process.env.STRIPE_SECRET_KEY,
     });
   });
@@ -18212,7 +18158,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }`;
 
       // No Anthropic key configured → return rule-based line so the UI never breaks.
-      if (!process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) {
+      if (!claudeConfigured()) {
         return res.json({ text: fallback, source: "fallback" });
       }
 
@@ -18230,14 +18176,12 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       ].filter(Boolean).join(" ");
 
       try {
-        const r = await anthropic.messages.create({
-          model: "claude-sonnet-4-6",
+        const r = await askClaude({
           max_tokens: 240,
           system: sys,
           messages: [{ role: "user", content: userMsg }],
         });
-        const block = r.content[0];
-        const text = (block && block.type === "text") ? block.text.trim() : fallback;
+        const text = extractAnthropicText(r).trim();
         res.json({ text: text || fallback, source: "anthropic" });
       } catch (err: any) {
         console.warn(`daily-read: anthropic call failed: ${err.message}`);
@@ -18726,21 +18670,16 @@ Return ONLY valid JSON with this exact structure:
 
       const { buildMemoryContext: buildMemCtxReport } = await import("./coaching-memory-service");
       const memCtxReport = await buildMemCtxReport(clientId);
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o",
-        messages: [
-          { role: "system", content: `You are an expert strength coach and exercise scientist. Always respond with valid JSON only, no markdown.${memCtxReport ? "\n\n" + memCtxReport : ""}` },
-          { role: "user", content: prompt },
-        ],
+      const written = await claudeText({
         max_tokens: 1500,
-        temperature: 0.5,
-        response_format: { type: "json_object" },
+        system: `You are an expert strength coach and exercise scientist. Always respond with valid JSON only, no markdown.${memCtxReport ? "\n\n" + memCtxReport : ""}`,
+        messages: [{ role: "user", content: prompt }],
       });
 
       // Model output is validated before it is stored or shown (constitution
       // rule 5): a reply with recommendations as one string, or a trend row
       // with no muscle group, crashed the coach's client page.
-      const reportJson = parseAiReport(completion.choices[0]?.message?.content ?? "", dataWindow);
+      const reportJson = parseAiReport(jsonSlice(written), dataWindow);
       if (!aiReportHasContent(reportJson)) {
         res.locals.aiNoCharge = true;
         return res.status(502).json({ message: "The report came back empty. Try again in a moment." });
@@ -19084,8 +19023,7 @@ Return ONLY valid JSON with this exact structure:
     };
     try {
       const sys = `You are a fitness coaching triage assistant. Classify a client message as either AUTO_HANDLED (simple/logistical/motivational — you can answer directly using the coach's philosophy) or ESCALATED (injury concern, program change, payment, emotional distress, anything ambiguous — coach must respond). Coach philosophy: ${philosophy || "Be direct, supportive, evidence-based."} Respond in strict JSON only, no prose, no code fence: {"classification":"auto_handled"|"escalated","reasoning":"<one short sentence>","autoReply":"<2-3 sentence reply in coach's voice if auto_handled, else null>"}`;
-      const completion = await anthropic.messages.create({
-        model: "claude-sonnet-4-6",
+      const completion = await askClaude({
         max_tokens: 600,
         system: sys,
         messages: [{ role: "user", content: body }],
@@ -19328,8 +19266,7 @@ Return ONLY valid JSON with this exact structure:
       const profile = await storage.getCoachProfile(coachId);
       const sys = `You are a strength coach writing a daily broadcast tip to all clients. Voice/philosophy: ${profile?.philosophy || "Direct, motivating, evidence-based."}. Be punchy, motivating, evidence-based, 2-3 sentences max. No emojis unless essential.`;
       const userPrompt = prompt?.trim() || "Write a Monday morning broadcast tip about consistency and showing up, even on low-energy days.";
-      const completion = await anthropic.messages.create({
-        model: "claude-sonnet-4-6",
+      const completion = await askClaude({
         max_tokens: 400,
         system: sys,
         messages: [{ role: "user", content: userPrompt }],
@@ -19637,12 +19574,11 @@ Return ONLY valid JSON with this exact structure:
         // Bound the AI call so a slow/hanging upstream can't leave the client
         // spinning forever — on timeout the SDK throws and we drop to the
         // hardcoded fallback plan below.
-        const msg = await anthropic.messages.create({
-          model: "claude-sonnet-4-5",
+        const msg = await askClaude({
           max_tokens: 800,
           system: sys,
           messages: [{ role: "user", content: usr }],
-        }, { timeout: 12000 });
+        }, { timeout: 20000 });
         const text = extractAnthropicText(msg);
         const start = text.indexOf("{");
         const end = text.lastIndexOf("}");
@@ -19726,8 +19662,7 @@ Rules:
         source: { type: "base64", media_type: img.mediaType, data: img.data },
       }));
       content.push({ type: "text", text: `Identify all training equipment visible across these ${input.images.length} photo(s) of the same space.` });
-      const msg = await anthropic.messages.create({
-        model: "claude-sonnet-4-6",
+      const msg = await askClaude({
         max_tokens: 900,
         system: sys,
         messages: [{ role: "user", content }],
@@ -19882,6 +19817,14 @@ Rules:
 
   // Admin gating reuses the affiliate admin allowlist (env AFFILIATE_ADMIN_USERS)
   // since the platform has no separate isPlatformAdmin flag yet.
+  /** ADMIN_EMAILS: easier to set than a user id. Only an address its owner has confirmed counts. */
+  async function isAdminEmail(userId: string): Promise<boolean> {
+    const allowed = (process.env.ADMIN_EMAILS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+    if (!allowed.length) return false;
+    const { authStorage } = await import("./replit_integrations/auth/storage");
+    const u = await authStorage.getUser(userId);
+    return !!u?.email && !!u.emailVerifiedAt && allowed.includes(u.email.toLowerCase());
+  }
   async function requireAdmin(req: any, res: any): Promise<string | null> {
     if (!req.user?.claims?.sub) {
       res.status(401).json({ message: "Not authenticated" });
@@ -19889,12 +19832,15 @@ Rules:
     }
     const userId = req.user.claims.sub as string;
     const { isAffiliateAdmin } = await import("./affiliate-service");
-    if (!isAffiliateAdmin(userId)) {
+    if (!isAffiliateAdmin(userId) && !(await isAdminEmail(userId))) {
       res.status(403).json({ message: "Admin only" });
       return null;
     }
     return userId;
   }
+
+  const { registerSiteStats } = await import("./site-stats");
+  registerSiteStats(app, requireAdmin);
 
   app.get("/api/admin/leads", isAuthenticated, async (req, res) => {
     if (!(await requireAdmin(req, res))) return;
@@ -20302,8 +20248,11 @@ async function registerImportRoutes(app: Express): Promise<void> {
       if (ext === "csv" || file.mimetype.includes("csv")) {
         parsed = parseCsv(file.buffer);
         source = "csv";
-      } else if (ext === "xlsx" || ext === "xls" || file.mimetype.includes("sheet")) {
-        parsed = parseXlsx(file.buffer);
+      } else if (ext === "xls") {
+        return res.status(400).json({ message: "This is an older Excel file. Save it as .xlsx or .csv and upload it again." });
+      } else if (ext === "xlsx" || file.mimetype.includes("sheet")) {
+        try { parsed = await parseXlsx(file.buffer); }
+        catch { return res.status(400).json({ message: "That spreadsheet couldn't be opened. Save it again as .xlsx or .csv and retry." }); }
         source = "xlsx";
       } else {
         return res.status(400).json({ message: "Only CSV or XLSX files are supported" });
@@ -22052,8 +22001,7 @@ async function registerWearableAndBillingRoutes(
 
         let assistantText = "";
         try {
-          const response = await anthropic.messages.create({
-            model: "claude-sonnet-4-5",
+          const response = await askClaude({
             max_tokens: 1000,
             system,
             messages,
@@ -24074,9 +24022,7 @@ async function registerWearableAndBillingRoutes(
         // Seed from the screen (e.g. high_risk ingredient / clean cert), then let
         // the LLM refine for unrecognised names.
         if (screen.risk !== "unknown") { riskLevel = screen.risk as typeof data.riskLevel; notes = screen.notes; }
-        const anthropicClient = new Anthropic();
-        const assessment = await anthropicClient.messages.create({
-          model: "claude-haiku-4-5-20251001",
+        const assessment = await askClaude({
           max_tokens: 200,
           messages: [{
             role: "user",
@@ -24087,7 +24033,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         }).catch(() => null);
         if (assessment) {
           try {
-            const text = assessment.content[0].type === "text" ? assessment.content[0].text : "";
+            const text = jsonSlice(extractAnthropicText(assessment));
             const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || "{}");
             if (parsed.riskLevel) riskLevel = parsed.riskLevel;
             if (parsed.notes) notes = parsed.notes;

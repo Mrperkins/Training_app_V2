@@ -7,9 +7,10 @@
  * (shared/schema.ts ATHLETE_TIERS / COACH_TIERS, shared/ai-metering.ts).
  */
 
+import { track } from "@/lib/monitor";
 import { AI_ALLOWANCES } from "@shared/ai-metering";
 import { COACH_TIERS } from "@shared/schema";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -178,6 +179,8 @@ export default function Pricing() {
     onError: (err: Error) => toast({ title: "Couldn't start trial", description: err.message, variant: "destructive" }),
   });
 
+  useEffect(() => { track("pricing_view"); }, []);
+
   const choose = (tierId: AthleteTier) => {
     if (!user) {
       // Checkout opens with this plan once she has an account (App.tsx).
@@ -189,6 +192,7 @@ export default function Pricing() {
       return;
     }
     if (tierId === "free") { navigate("/profile"); return; }
+    track("checkout_open");
     setPendingTier(tierId);
     checkout.mutate({ tier: tierId, interval });
   };

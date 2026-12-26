@@ -3,6 +3,7 @@
 // Replaces the legacy 6-step OnboardingFlow inside profile.tsx. Built on top
 // of the Aithōs design tokens (see ../../lib/volt.tsx); inline styles are used
 // for the more bespoke pieces (display headers, neon buttons, generating arc).
+import { track } from "@/lib/monitor";
 import { MIN_AGE } from "@shared/signup";
 import { todayKey } from "@/lib/dates";
 import { GOAL_PROFILES, ONBOARDING_GOAL_TO_TRAINING_GOAL, onboardingSecondaryGoalWrite, onboardingSecondaryPrimary, secondaryGoalCalorieNote, secondaryGoalOf, secondaryGoalOptions, secondaryGoalSummary, type TrainingGoalKey } from "@shared/training-goals";
@@ -1118,6 +1119,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         unitWeight: form.units === "metric" ? "kg" : "lb",
         unitDistance: form.units === "metric" ? "km" : "mi",
       });
+      track("setup_done");
       return result;
     },
     onSuccess: () => {

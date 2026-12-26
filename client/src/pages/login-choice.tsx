@@ -11,6 +11,7 @@
  * auth flow always matches the marketing surface. Behaviour is unchanged.
  */
 
+import { track } from "@/lib/monitor";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useTenant, PoweredBy } from "@/lib/tenant";
 
@@ -253,6 +254,8 @@ function AuthForm({
   const [loading, setLoading] = useState(false);
   const [agreed, setAgreed] = useState(false);
 
+  useEffect(() => { if (isRegister) track("signup_open"); }, [isRegister]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -283,6 +286,7 @@ function AuthForm({
         return;
       }
 
+      if (isRegister) track("signup_done");
       // Session is now established — let the server handle role assignment + redirect
       window.location.href = "/api/post-login";
     } catch {

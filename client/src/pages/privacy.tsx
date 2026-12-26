@@ -152,7 +152,7 @@ export default function PrivacyPage() {
                 <div>
                   <h3 className="font-semibold mb-1 text-foreground">AI providers (Anthropic and OpenAI)</h3>
                   <p>
-                    AI coaching, program generation, meal and form analysis, and daily guidance are powered by Anthropic and OpenAI. When you use these features, the relevant data (for example your training history, recovery metrics, nutrition logs, messages, and video frames or photos you submit) is sent to the provider to generate a response. We do not allow these providers to use your data to train their models under our commercial terms. AI output is informational and not medical advice.
+                    AI coaching, program generation, meal and form analysis, and daily guidance are powered by Anthropic. Spoken cues and live voice, where available, are powered by OpenAI. When you use these features, the relevant data (for example your training history, recovery metrics, nutrition logs, messages, and video frames or photos you submit) is sent to the provider to generate a response. We do not allow these providers to use your data to train their models under our commercial terms. AI output is informational and not medical advice.
                   </p>
                 </div>
                 <div>

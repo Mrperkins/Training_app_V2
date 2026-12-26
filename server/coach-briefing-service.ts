@@ -6,7 +6,7 @@
 
 import { userDayKey } from "./local-day";
 import { storage } from "./storage";
-import { openai } from "./replit_integrations/image/client";
+import { claudeText } from "./claude";
 import type { CoachBriefing } from "@shared/schema";
 import { goalLabelOf } from "@shared/training-goals";
 
@@ -63,14 +63,11 @@ async function generateBriefingText(roster: any[]): Promise<{ text: string; ok: 
   const dayName = new Date().toLocaleDateString("en-US", { weekday: "long" });
   const fallback = `Briefing temporarily unavailable. Roster snapshot: ${roster.length} active client${roster.length === 1 ? "" : "s"}, ${roster.filter(c => c.painLocation).length} flagged with pain reports.`;
   try {
-    const completion = await openai.chat.completions.create({
-      model: "gpt-5.1",
-      messages: [
-        { role: "system", content: "You are Aithos AI, a strength coach's intelligent assistant. Generate a concise morning briefing for the trainer. Format as exactly 3 short labeled paragraphs separated by blank lines: 'PRIORITY CLIENT:', 'TODAY'S ACTIONS:' (2-3 specific items), 'STRATEGIC INSIGHT:' (one observation). Be direct, no fluff. Under 180 words total." },
-        { role: "user", content: `Today is ${dayName}. Generate the trainer's morning briefing based on this client roster:\n\n${summary}` },
-      ],
+    const text = await claudeText({
+      max_tokens: 500,
+      system: "You are Aithos AI, a strength coach's intelligent assistant. Generate a concise morning briefing for the trainer. Format as exactly 3 short labeled paragraphs separated by blank lines: 'PRIORITY CLIENT:', 'TODAY'S ACTIONS:' (2-3 specific items), 'STRATEGIC INSIGHT:' (one observation). Be direct, no fluff. Under 180 words total.",
+      messages: [{ role: "user", content: `Today is ${dayName}. Generate the trainer's morning briefing based on this client roster:\n\n${summary}` }],
     });
-    const text = completion.choices[0]?.message?.content?.trim();
     return text ? { ok: true, text } : { ok: false, text: fallback };
   } catch {
     return { ok: false, text: fallback };

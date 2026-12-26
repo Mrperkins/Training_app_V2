@@ -31,22 +31,22 @@ export interface MuscleGroupMeta {
   imageUrl: string;
 }
 
-const IMAGE_BASE = "/muscle-groups";
+const IMAGE_BASE = "/muscle-groups/";
 export const MUSCLE_GROUPS = {
-  chest:      { displayName: "Chest",      imageUrl: `${IMAGE_BASE}/chest.webp` },
-  back:       { displayName: "Back",       imageUrl: `${IMAGE_BASE}/back.webp` },
-  shoulders:  { displayName: "Shoulders",  imageUrl: `${IMAGE_BASE}/shoulders.webp` },
-  biceps:     { displayName: "Biceps",     imageUrl: `${IMAGE_BASE}/biceps.webp` },
-  triceps:    { displayName: "Triceps",    imageUrl: `${IMAGE_BASE}/triceps.webp` },
-  quads:      { displayName: "Quads",      imageUrl: `${IMAGE_BASE}/quads.webp` },
-  hamstrings: { displayName: "Hamstrings", imageUrl: `${IMAGE_BASE}/hamstrings.webp` },
-  glutes:     { displayName: "Glutes",     imageUrl: `${IMAGE_BASE}/glutes.webp` },
-  calves:     { displayName: "Calves",     imageUrl: `${IMAGE_BASE}/calves.webp` },
-  core:       { displayName: "Core",       imageUrl: `${IMAGE_BASE}/core.webp` },
-  traps:      { displayName: "Traps",      imageUrl: `${IMAGE_BASE}/traps.webp` },
+  chest:      { displayName: "Chest",      imageUrl: `${IMAGE_BASE}chest.webp` },
+  back:       { displayName: "Back",       imageUrl: `${IMAGE_BASE}back.webp` },
+  shoulders:  { displayName: "Shoulders",  imageUrl: `${IMAGE_BASE}shoulders.webp` },
+  biceps:     { displayName: "Biceps",     imageUrl: `${IMAGE_BASE}biceps.webp` },
+  triceps:    { displayName: "Triceps",    imageUrl: `${IMAGE_BASE}triceps.webp` },
+  quads:      { displayName: "Quads",      imageUrl: `${IMAGE_BASE}quads.webp` },
+  hamstrings: { displayName: "Hamstrings", imageUrl: `${IMAGE_BASE}hamstrings.webp` },
+  glutes:     { displayName: "Glutes",     imageUrl: `${IMAGE_BASE}glutes.webp` },
+  calves:     { displayName: "Calves",     imageUrl: `${IMAGE_BASE}calves.webp` },
+  core:       { displayName: "Core",       imageUrl: `${IMAGE_BASE}core.webp` },
+  traps:      { displayName: "Traps",      imageUrl: `${IMAGE_BASE}traps.webp` },
   // No dedicated forearms hero image; the default art is used as fallback.
-  forearms:   { displayName: "Forearms",   imageUrl: `${IMAGE_BASE}/default.webp` },
-  full_body:  { displayName: "Full Body",  imageUrl: `${IMAGE_BASE}/default.webp` },
+  forearms:   { displayName: "Forearms",   imageUrl: `${IMAGE_BASE}default.webp` },
+  full_body:  { displayName: "Full Body",  imageUrl: `${IMAGE_BASE}default.webp` },
 } as const satisfies Record<string, MuscleGroupMeta>;
 export type MuscleGroupKey = keyof typeof MUSCLE_GROUPS;
 export const MUSCLE_GROUP_KEYS = Object.keys(MUSCLE_GROUPS) as MuscleGroupKey[];

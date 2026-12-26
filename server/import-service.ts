@@ -4,14 +4,13 @@
  * Coach onboarding: imports historical client programs from CSV/PDF, normalizes them, and stages translated rows for review.
  */
 
-import * as XLSX from "xlsx";
+import { readSheet } from "read-excel-file/node";
 import Papa from "papaparse";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import Anthropic from "@anthropic-ai/sdk";
+import { askClaude, claudeConfigured } from "./claude";
 import { CLIENT_IMPORT_FIELDS, type ClientImportField } from "@shared/schema";
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const JWT_SECRET: string = (() => {
   const s = process.env.SESSION_SECRET ?? process.env.MAGIC_LINK_SECRET;
@@ -42,12 +41,9 @@ export function parseCsv(buf: Buffer): ParsedSheet {
   });
   return { headers, rows };
 }
-export function parseXlsx(buf: Buffer): ParsedSheet {
-  const wb = XLSX.read(buf, { type: "buffer" });
-  const sheetName = wb.SheetNames[0];
-  if (!sheetName) return { headers: [], rows: [] };
-  const sheet = wb.Sheets[sheetName];
-  const aoa: unknown[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+export async function parseXlsx(buf: Buffer): Promise<ParsedSheet> {
+  const cell = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v ?? "");
+  const aoa: unknown[][] = (await readSheet(buf)).map((row) => row.map(cell));
   if (aoa.length === 0) return { headers: [], rows: [] };
   const headers = (aoa[0] as unknown[]).map((h) => String(h ?? "").trim());
   const rows: Record<string, string>[] = [];
@@ -125,10 +121,9 @@ export async function aiMapColumns(
   sampleRows: Record<string, string>[],
 ): Promise<ImportMapping> {
   if (headers.length === 0) return {};
-  if (!process.env.ANTHROPIC_API_KEY) return heuristicMap(headers);
+  if (!claudeConfigured()) return heuristicMap(headers);
   try {
-    const completion = await anthropic.messages.create({
-      model: "claude-sonnet-4-6",
+    const completion = await askClaude({
       max_tokens: 800,
       messages: [
         {
@@ -185,10 +180,9 @@ export interface TranslatedProgram {
 }
 export async function translateHistoricalProgram(text: string): Promise<TranslatedProgram | null> {
   if (!text || !text.trim()) return null;
-  if (!process.env.ANTHROPIC_API_KEY) return null;
+  if (!claudeConfigured()) return null;
   try {
-    const completion = await anthropic.messages.create({
-      model: "claude-sonnet-4-6",
+    const completion = await askClaude({
       max_tokens: 1500,
       messages: [{
         role: "user",

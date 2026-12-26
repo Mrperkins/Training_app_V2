@@ -5,7 +5,7 @@
  */
 
 import { sql, relations } from "drizzle-orm";
-import { pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp, unique, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { primaryKey, pgTable, text, varchar, integer, real, serial, jsonb, boolean, timestamp, unique, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -4259,3 +4259,11 @@ export const creatorLiveParticipants = pgTable("creator_live_participants", {
   completedAt: timestamp("completed_at"),
   durationMin: integer("duration_min"),
 }, (t) => [unique("creator_live_participants_unique").on(t.liveId, t.userId)]);
+
+/** Daily totals of site steps by source (server/site-stats.ts). Nothing here identifies anyone. */
+export const siteStats = pgTable("site_stats", {
+  day: text("day").notNull(),
+  event: text("event").notNull(),
+  source: text("source").notNull().default("direct"),
+  count: integer("count").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.day, t.event, t.source] })]);

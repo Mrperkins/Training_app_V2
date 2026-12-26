@@ -136,7 +136,7 @@ test("workout chat: the model gets her goal and her kg loads, and its reply and 
   await kgStrengthAthlete(page, name);
   const question = `Knee feels tight, can I swap this? ${marker("q")}`;
   standIn.responder = r => {
-    if (!(r.provider === "openai" && r.body.stream && promptText(r).includes(question))) return "Stand-in reply.";
+    if (!(r.provider === "anthropic" && r.body.stream && promptText(r).includes(question))) return "Stand-in reply.";
     const alt = firstCandidate(r);
     return `Hold 60 kg and keep the bar path tight.${alt ? ` [[SWAP:${alt}]]` : ""}`;
   };
@@ -148,7 +148,7 @@ test("workout chat: the model gets her goal and her kg loads, and its reply and 
   await expect(page.getByTestId("button-apply-swap-2")).toBeVisible();
   await evidence(page, "ai-runtime-01-workout-chat-reply-kg");
 
-  const [req] = standIn.find(question).filter(r => r.provider === "openai");
+  const [req] = standIn.find(question).filter(r => r.provider === "anthropic");
   expect(req, "the chat called the model").toBeTruthy();
   const p = promptText(req);
   expect(p).toContain("Training goal: Maximal strength");
