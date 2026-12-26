@@ -39,7 +39,7 @@ export async function json<T>(req: APIRequestContext, url: string): Promise<T> {
 }
 
 /** Drives the 10-step core onboarding through the UI, then launches with the core profile. */
-export async function completeAthleteOnboarding(page: Page, opts: { name: string; goal: string; equipment: string[]; injuries?: string[] }) {
+export async function completeAthleteOnboarding(page: Page, opts: { name: string; goal: string; equipment: string[]; injuries?: string[]; secondary?: string }) {
   await page.goto("/profile");
   const cont = page.getByTestId("button-onboarding-continue");
   const step = page.getByTestId("text-onboarding-step-title");
@@ -65,6 +65,13 @@ export async function completeAthleteOnboarding(page: Page, opts: { name: string
 
   await expect(step).toHaveText(/how often/i);
   await cont.click();
+
+  // Optional secondary-goal step (not on a clinical or return-to-activity goal).
+  await expect(step).toHaveText(/secondary goal|access to/i);
+  if (/secondary goal/i.test(await step.innerText())) {
+    if (opts.secondary) await page.getByTestId(`card-onboarding-secondary-${opts.secondary}`).click();
+    await cont.click();
+  }
 
   await expect(step).toHaveText(/access to/i);
   for (const eq of opts.equipment) await page.getByTestId(`chip-onboarding-equipment-${eq}`).click();

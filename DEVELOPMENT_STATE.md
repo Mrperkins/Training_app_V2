@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-25 (Session A)_
+_Last updated: 2026-12-26 (Session A)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-26 Session A:** `main` `218fc87` (#79). `feat/onboarding-secondary-goal-2026-12-26` (P3, yesterday's next-for-A item 1): onboarding now asks for an optional secondary goal after the schedule step, using Profile's options and sentences. It isn't asked on a clinical pathway. See below and `docs/engineering-log/2026-12-26.md`.
 - **2026-12-25 Session A:** `main` `9c2a4d5` (#78). `feat/secondary-goal-calories-2026-12-25` (P3, B's next-for-A item 1): the secondary-goal sheet now states the calorie trade-off, and the trade-off is true. `planForGoals` said "calories follow hypertrophy this phase" (the AI builder passed it on), but Nutrition sets calories from her calorie goal, which no training goal changes. See below and `docs/engineering-log/2026-12-25.md`.
 - **2026-12-24 Session B:** #77 held up on my gates on `main` `1e920ca` (tsc 0, 375/375, build 0, migrate 20/20, drift clean, E2E 166/166); a VBT per-athlete row was verified end to end (new guard test). #78 held up on its claims; I fixed three things on its branch (`f1b275c`): her coach saw a secondary goal she doesn't have on a clinical pathway ("Return to activity + endurance"); `goalForAI` named a secondary on top of return to activity; both goal sheets dropped keyboard focus on close, and the dose copy named her main goal twice. See below and `docs/engineering-log/2026-12-24.md` → Evaluation.
 - **2026-12-24 Session A:** `main` `4a28a62` (#76); #77 merged by A (`main` `1e920ca`; CI build/verify/e2e green, Codex no findings). `feat/progression-mode-per-athlete-2026-12-24` (B's next-for-A item; shared-state integrity): a coach's APRE/VBT mode was written onto the program slot, which every athlete on a library template shares. Now a per-athlete row (`athlete_progression_modes`, migration 0019, additive). See below and `docs/engineering-log/2026-12-24.md`. Then `feat/secondary-goal-2026-12-24` (P3, stacked on it): Profile secondary-goal picker; a secondary goal never equals her main goal and isn't read on a clinical pathway.
@@ -49,6 +50,19 @@ _Last updated: 2026-12-25 (Session A)_
   2. `C.t3` secondary text is 3.69:1 on `ink` at 11–12 px (WCAG AA needs 4.5:1). This is app-wide; a token change is a design-system decision (gate 13).
   3. The home preview and the minutes-available adapter return raw slots without her progression-mode row. No UI reads the mode from them today.
   4. Still open from A: onboarding doesn't ask for a secondary goal, and her coach can't set one.
+
+## 2026-12-26 Session A — P3: onboarding asks for a secondary goal
+- **On `main` `218fc87`:** onboarding asked for one goal and never posted `secondaryGoal`. Profile has had the picker since 2026-12-24, but nothing pointed a new athlete to it, so every new athlete's `secondary_goal` stayed empty, although the AI builder, the AI coaches, coaching memory and the coach view all read it.
+- **Fix:**
+  - New optional step "Add a secondary goal?", after "How often, how long?", so the dose sentence uses her days.
+  - Same options as Profile (`secondaryGoalOptions`), same dose and calorie sentences (`secondaryGoalSummary`, `secondaryGoalCalorieNote`). The calorie goal is named as the Profile badge names it.
+  - None is preselected. The choices are a radiogroup, each at least 44 px tall.
+  - The step isn't offered on rehab, postpartum or prenatal (`onboardingSecondaryPrimary`). Then the field is left out of the save (`onboardingSecondaryGoalWrite`), and a stale pick is posted as none.
+  - Redo-onboarding prefills the secondary goal in force.
+- **Gates:** see `RELEASE_GATES.md` (2026-12-26 A) and the engineering log.
+- **Open:**
+  - Her coach can't set her secondary goal yet (next).
+  - Contrast of the `t4` dose line on the light skin is unmeasured (the same token every onboarding card subtitle uses).
 
 ## 2026-12-25 Session A — P3: the secondary goal's calorie trade-off, stated truthfully
 - **On `main` `9c2a4d5`:** the secondary-goal sheet showed only the training trade-off. `planForGoals` had a calorie trade-off, "Eating for hypertrophy and body-fat reduction pull in opposite directions; calories follow hypertrophy this phase.", which was false: `/api/nutrition/targets` serves `recommendedCalories`, computed from her calorie goal (`goalType`), and no training-goal write changes it. The AI builder put that sentence in its prompt as "Trade-off to state in the description". Only two pairs conflict on energy (hypertrophy surplus ↔ body-fat reduction deficit, both ways). B's example pair (maximal strength + body-fat reduction) produces no calorie trade-off (strength is maintenance), checked by enumerating every pair.

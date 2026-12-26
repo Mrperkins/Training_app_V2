@@ -4,7 +4,8 @@
 // of the Aithōs design tokens (see ../../lib/volt.tsx); inline styles are used
 // for the more bespoke pieces (display headers, neon buttons, generating arc).
 import { todayKey } from "@/lib/dates";
-import { ONBOARDING_GOAL_TO_TRAINING_GOAL } from "@shared/training-goals";
+import { GOAL_PROFILES, ONBOARDING_GOAL_TO_TRAINING_GOAL, onboardingSecondaryGoalWrite, onboardingSecondaryPrimary, secondaryGoalCalorieNote, secondaryGoalOf, secondaryGoalOptions, secondaryGoalSummary, type TrainingGoalKey } from "@shared/training-goals";
+import { GOAL_SUB_TYPE_META, goalSubTypeOf } from "@/lib/goal-projection";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -35,6 +36,8 @@ export interface VoltOnboardingProfile {
   currentWeightLb?: number | null;
   bodyFatPercent?: number | null;
   goalType?: string | null;
+  trainingGoal?: string | null;
+  secondaryGoal?: string | null;
   pathway?: PathwayKey | null;
   trainingExperience?: string | null;
   daysPerWeek?: number | null;
@@ -699,6 +702,8 @@ interface FormState {
   heightInches: number;
   weightLb: number;
   goal: string;
+  /** Optional secondary goal (canonical key); "" = none. */
+  secondaryGoal: string;
   // pathway extras
   weddingEventDate: string;
   postpartumStartDate: string;
@@ -748,6 +753,7 @@ const DEFAULTS: FormState = {
   heightInches: 68,
   weightLb: 165,
   goal: "",
+  secondaryGoal: "",
   weddingEventDate: "",
   postpartumStartDate: "",
   isBreastfeeding: true,
@@ -797,6 +803,8 @@ function fromExisting(p: VoltOnboardingProfile | null): FormState {
     heightInches: p.heightInches ?? DEFAULTS.heightInches,
     weightLb: p.currentWeightLb ?? DEFAULTS.weightLb,
     goal: p.goalType || (p.pathway && pathwayToGoal(p.pathway)) || "",
+    // The secondary goal in force, as Profile shows it (redo onboarding).
+    secondaryGoal: secondaryGoalOf(p) ?? "",
     weddingEventDate: p.weddingEventDate || "",
     postpartumStartDate: p.postpartumStartDate || "",
     isBreastfeeding: p.isBreastfeeding ?? true,
@@ -909,14 +917,20 @@ export default function VoltOnboarding({ existingProfile }: Props) {
     return p === "wedding" || p === "postpartum" || p === "intrapartum";
   }, [form.goal]);
 
+  // Secondary goal (P3, Session A 2026-12-26): optional, after the schedule
+  // step so the dose it states uses the days she just gave. Not offered on a
+  // clinical pathway or return to activity (`onboardingSecondaryPrimary`).
+  const secondaryOffered = onboardingSecondaryPrimary(form.goal, GOAL_TO_PATHWAY[form.goal]) !== null;
+
   const coreSteps = useMemo(() => {
-    const base = [
-      "name", "sex", "body", "goal", "experience", "schedule", "equipment", "injuries", "diet", "skin",
-    ] as const;
-    if (!pathwayExtraNeeded) return base as readonly string[];
-    // Insert the pathway-detail step right after the goal step.
-    return ["name", "sex", "body", "goal", "pathway-detail", "experience", "schedule", "equipment", "injuries", "diet", "skin"] as const;
-  }, [pathwayExtraNeeded]);
+    const steps: string[] = ["name", "sex", "body", "goal"];
+    // The pathway-detail step goes right after the goal step.
+    if (pathwayExtraNeeded) steps.push("pathway-detail");
+    steps.push("experience", "schedule");
+    if (secondaryOffered) steps.push("secondary-goal");
+    steps.push("equipment", "injuries", "diet", "skin");
+    return steps as readonly string[];
+  }, [pathwayExtraNeeded, secondaryOffered]);
 
   const totalCore = coreSteps.length;
   const currentCoreKey = coreSteps[coreStep];
@@ -937,6 +951,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       }
       case "experience": return form.experience.length > 0;
       case "schedule": return form.daysPerWeek >= 1 && form.sessionLength >= 15;
+      case "secondary-goal": return true; // optional; None is a choice
       case "equipment": return form.equipment.length > 0;
       case "injuries": return true; // skippable
       case "diet": return true;     // skippable
@@ -1013,6 +1028,8 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         activityLevel,
         goalType,
         trainingGoal: ONBOARDING_GOAL_TO_TRAINING_GOAL[form.goal] ?? null,
+        // Left out when the step wasn't offered (undefined is dropped by JSON).
+        secondaryGoal: onboardingSecondaryGoalWrite(form.goal, pathway, form.secondaryGoal),
         pathway,
         trainingExperience: form.experience || null,
         daysPerWeek: form.daysPerWeek,
@@ -1103,6 +1120,7 @@ export default function VoltOnboarding({ existingProfile }: Props) {
         currentWeightLb: form.weightLb,
         goalType,
         trainingGoal: ONBOARDING_GOAL_TO_TRAINING_GOAL[form.goal] ?? null,
+        secondaryGoal: onboardingSecondaryGoalWrite(form.goal, pathway, form.secondaryGoal),
         pathway,
         trainingExperience: form.experience || null,
         daysPerWeek: form.daysPerWeek,
@@ -1508,6 +1526,8 @@ function renderCore({
       );
     case "schedule":
       return <ScheduleStep form={form} update={update} accent={accent} />;
+    case "secondary-goal":
+      return <SecondaryGoalStep form={form} update={update} accent={accent} />;
     case "equipment":
       return <EquipmentStep form={form} update={update} accent={accent} />;
     case "injuries":
@@ -2217,6 +2237,68 @@ function PathwayDetailStep({ form, update, accent }: { form: FormState; update: 
     );
   }
   return null;
+}
+
+// ── Secondary goal step (optional) ────────────────────────────────────
+// P3, Session A 2026-12-26. Profile has had this picker since 2026-12-24;
+// onboarding never asked, so a new athlete's secondary goal stayed empty
+// until she found it. Same options and sentences as Profile's sheet
+// (`secondaryGoalSummary`, `secondaryGoalCalorieNote`), so the two agree.
+function SecondaryGoalStep({ form, update, accent }: { form: FormState; update: (p: Partial<FormState>) => void; accent: string }) {
+  const primary = onboardingSecondaryPrimary(form.goal, GOAL_TO_PATHWAY[form.goal]);
+  if (!primary) return null;
+  const options = secondaryGoalOptions(primary);
+  const picked: TrainingGoalKey | "none" = (options as string[]).includes(form.secondaryGoal) ? (form.secondaryGoal as TrainingGoalKey) : "none";
+  // Calories follow the calorie goal her main pick sets, named as the
+  // Profile "Calorie goal" badge names it.
+  const calorieGoal = GOAL_SUB_TYPE_META[goalSubTypeOf({ goalType: GOAL_TO_GOAL_TYPE[form.goal] ?? "maintain" })].label;
+  const P = GOAL_PROFILES[primary].label;
+  const choices: Array<TrainingGoalKey | "none"> = ["none", ...options];
+  return (
+    <>
+      <StepHeader
+        eyebrow="Optional"
+        title="Add a secondary goal?"
+        subtitle={`${P} stays your main goal. A secondary goal gets a smaller dose in programs the AI builds for you, and your AI coach keeps it in mind. Your recommended plan and Quick Workout follow your main goal. You can change this later in Profile.`}
+      />
+      <div role="radiogroup" aria-label="Secondary goal" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {choices.map(key => {
+          const active = picked === key;
+          const title = key === "none" ? "None" : GOAL_PROFILES[key].label;
+          const note = key === "none" ? `Everything follows ${P.toLowerCase()}.` : secondaryGoalSummary(primary, key, form.daysPerWeek);
+          const calorieNote = key === "none" ? null : secondaryGoalCalorieNote(primary, key, calorieGoal);
+          return (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => update({ secondaryGoal: key === "none" ? "" : key })}
+              data-testid={`card-onboarding-secondary-${key}`}
+              style={{
+                width: "100%", textAlign: "left", padding: "12px 14px",
+                background: active ? tint(accent, 10) : D.card,
+                border: `1px solid ${active ? accent : D.border}`,
+                borderLeft: `3px solid ${active ? accent : "transparent"}`,
+                cursor: "pointer", display: "flex", alignItems: "center", gap: 12,
+                color: D.white, fontFamily: D.sans, minHeight: 44,
+              }}
+            >
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: 14, fontWeight: active ? 700 : 500, color: active ? D.white : D.off }}>{title}</span>
+                <span style={{ display: "block", fontSize: 11, color: D.soft, marginTop: 2, lineHeight: 1.4 }} data-testid={`text-onboarding-secondary-note-${key}`}>{note}</span>
+                {calorieNote && (
+                  // t2, not amber: amber on the light skin is below AA (2026-12-25).
+                  <span style={{ display: "block", fontSize: 11, color: D.off, marginTop: 4, lineHeight: 1.45 }} data-testid={`text-onboarding-secondary-calories-${key}`}>{calorieNote}</span>
+                )}
+              </span>
+              {active && <Check size={16} color={accent} />}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
 }
 
 // ── Schedule step (days/week + session length) ────────────────────────
