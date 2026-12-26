@@ -2286,7 +2286,8 @@ function SecondaryGoalStep({ form, update, accent }: { form: FormState; update: 
             >
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block", fontSize: 14, fontWeight: active ? 700 : 500, color: active ? D.white : D.off }}>{title}</span>
-                <span style={{ display: "block", fontSize: 11, color: D.soft, marginTop: 2, lineHeight: 1.4 }} data-testid={`text-onboarding-secondary-note-${key}`}>{note}</span>
+                {/* t2: the dose is what she's choosing, and t4 is ~2:1 on the light skins (B, 2026-12-26). */}
+                <span style={{ display: "block", fontSize: 11, color: D.off, marginTop: 2, lineHeight: 1.4 }} data-testid={`text-onboarding-secondary-note-${key}`}>{note}</span>
                 {calorieNote && (
                   // t2, not amber: amber on the light skin is below AA (2026-12-25).
                   <span style={{ display: "block", fontSize: 11, color: D.off, marginTop: 4, lineHeight: 1.45 }} data-testid={`text-onboarding-secondary-calories-${key}`}>{calorieNote}</span>
