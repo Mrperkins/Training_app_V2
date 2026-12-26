@@ -10,6 +10,10 @@
 ##   6. promote           — send 100% traffic to the candidate on success
 
 substitutions:
+  # Prelaunch defaults. See PRELAUNCH_COSTS.md before enabling production.
+  _RUN_MIN: '0'
+  _RUN_MAX: '2'
+  _RUN_CPU: 'request'
   _REGION: us-central1
   _SERVICE: strength-metrics
   _AR_REPO: volt-images
@@ -180,6 +184,11 @@ steps:
         if [ -n "${_GCS_BUCKET}" ]; then
           ENVVARS="$$ENVVARS,OBJECT_STORAGE_DRIVER=gcs,GCS_BUCKET=${_GCS_BUCKET}"
         fi
+        case "${_RUN_CPU}" in
+          request) cpu_flag=--cpu-throttling ;;
+          instance) cpu_flag=--no-cpu-throttling ;;
+          *) echo "Invalid _RUN_CPU" >&2; exit 1 ;;
+        esac
         gcloud run deploy ${_SERVICE} \
           --image=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${SHORT_SHA} \
           --region=${_REGION} \
@@ -192,7 +201,11 @@ steps:
           --port=8080 \
           --set-env-vars="$$ENVVARS" \
           --update-secrets="$$SECRETS" \
-          --min-instances=1
+          --min=${_RUN_MIN} \
+          --max=${_RUN_MAX} \
+          --min-instances=0 \
+          --max-instances=${_RUN_MAX} \
+          "$$cpu_flag"
 
   # 5 — Smoke test /readyz on the candidate revision.
   #     Tagged URL format: https://TAG---SERVICE_DOMAIN
@@ -247,6 +260,20 @@ steps:
       - --region=${_REGION}
       - --project=${PROJECT_ID}
       - --to-tags=candidate-${SHORT_SHA}=100
+
+  # Remove only this build's temporary route after promotion.
+  - id: untag-candidate
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ["promote"]
+    entrypoint: gcloud
+    args:
+      - run
+      - services
+      - update-traffic
+      - ${_SERVICE}
+      - --region=${_REGION}
+      - --project=${PROJECT_ID}
+      - --remove-tags=candidate-${SHORT_SHA}
 
 availableSecrets:
   secretManager:

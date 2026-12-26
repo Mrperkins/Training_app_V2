@@ -65,15 +65,15 @@ variable "db_user" {
 
 # ---- Cloud Run --------------------------------------------------------------
 variable "run_min_instances" {
-  description = "Min Cloud Run instances. 1 = always-warm (no cold starts)."
+  description = "Minimum instances. Zero uses request billing. A positive floor enables background CPU."
   type        = number
-  default     = 1
+  default     = 0
 }
 
 variable "run_max_instances" {
-  description = "Max Cloud Run instances. Cap so a runaway can't blow the budget."
+  description = "Revision scaling limit, not a dollar cap."
   type        = number
-  default     = 10
+  default     = 2
 }
 
 variable "bootstrap_image" {

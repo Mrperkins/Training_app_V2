@@ -11,4 +11,4 @@ db_tier              = "db-custom-1-3840"
 db_availability_type = "ZONAL"
 db_disk_gb           = 20
 run_min_instances    = 0
-run_max_instances    = 3
+run_max_instances    = 2

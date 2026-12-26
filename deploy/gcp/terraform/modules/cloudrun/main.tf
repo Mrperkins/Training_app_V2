@@ -57,7 +57,8 @@ resource "google_cloud_run_v2_service" "app" {
           cpu    = "2"
           memory = "2Gi"
         }
-        cpu_idle = false
+        # Request billing while prelaunch timers may sleep.
+        cpu_idle = var.min_instances == 0
       }
 
       startup_probe {
