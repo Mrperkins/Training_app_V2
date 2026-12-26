@@ -28,10 +28,15 @@ export function planIncludes(tier: string | null | undefined, feature: PlanFeatu
   return rank(tier) >= rank(PLAN_FEATURES[feature].plan);
 }
 
-/** The better of an athlete's own plan and what her coach's plan covers. */
+/** The better of an athlete's own plan and what her coach's branded app includes. */
 export function effectiveTier(own: string | null | undefined, coversPro: boolean): string {
   return coversPro && rank(own) < rank("pro") ? "pro" : own || "free";
 }
+
+/** Which switch in a coach's branded app (shared/white-label.ts) turns a paid feature off. Records and analytics have none. */
+export const COACH_SWITCH: Partial<Record<PlanFeature, "nutrition" | "ai_programs">> = {
+  nutrition: "nutrition", recomp: "nutrition", ai_programs: "ai_programs",
+};
 
 const WRITE = ["POST", "PUT", "PATCH"];
 export const PLAN_GATES: ReadonlyArray<{ methods: readonly string[]; path: RegExp; feature: PlanFeature }> = [

@@ -15,7 +15,17 @@ export function usePlanLocked(feature: PlanFeature): boolean {
 export function PlanLockCard({ feature, page = false }: { feature: PlanFeature; page?: boolean }) {
   const [, go] = useLocation();
   const { tenant } = useTenant();
+  const { data } = useSubscription();
   const f = PLAN_FEATURES[feature];
+  if (data?.offByCoach?.includes(feature)) {
+    // Nothing to buy: the coach left it out of their app.
+    return page ? (
+      <section data-testid={`card-feature-off-${feature}`} style={{ maxWidth: 480, margin: "32px 20px", display: "grid", gap: 10 }}>
+        <h1 style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.25, color: C.t1, margin: 0 }}>{f.title}</h1>
+        <p style={{ fontSize: 14, lineHeight: 1.5, color: C.t2, margin: 0 }}>Your coach hasn't included this in {tenant?.appName ?? "their app"}. Message them if you need it.</p>
+      </section>
+    ) : null;
+  }
   const plan = f.plan === "starter" ? "Starter" : "Pro";
   const Title = page ? "h1" : "h2";
   return (

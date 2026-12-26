@@ -1369,6 +1369,10 @@ export const coachClients = pgTable("coach_clients", {
   clientUserId: text("client_user_id").notNull(),
   notes: text("notes"),
   checkinTemplateNote: text("checkin_template_note"),
+  // app: through the coach's branded app, an invite or a client import.
+  // found_coach: she uses Aithos and joined the coach herself, so she pays
+  // for both and stays outside the branded app. Null (older rows) reads as app.
+  joinedVia: text("joined_via"),
   joinedAt: timestamp("joined_at").defaultNow(),
 }, (t) => [
   unique("coach_client_unique").on(t.coachUserId, t.clientUserId),

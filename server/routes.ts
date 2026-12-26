@@ -11701,6 +11701,8 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   // sees "you've been cleared to train by Coach X" the next time they load.
   const ackBodySchema = z.object({
     note: z.string().max(2000).optional().nullable(),
+    // The coach went over the flagged answers with the athlete first.
+    reviewedWithAthlete: z.literal(true, { errorMap: () => ({ message: "Go over the flagged answers with this athlete first, then confirm it here." }) }),
   });
   app.post("/api/coach/clients/:clientId/assessments/:type/acknowledge", isAuthenticated, async (req, res) => {
     try {
@@ -11714,7 +11716,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (type !== "parq_plus") {
         return res.status(400).json({ message: "Only PAR-Q+ disqualifiers can be acknowledged" });
       }
-      const body = ackBodySchema.parse(req.body ?? {});
+      const ack = ackBodySchema.safeParse(req.body ?? {});
+      if (!ack.success) return res.status(400).json({ message: ack.error.errors[0]?.message ?? "Invalid clearance" });
+      const body = ack.data;
       // Idempotent: if the assessment is already acknowledged we just return
       // the live row. We avoid writing a second history snapshot in that case
       // so the audit trail tracks distinct clearance events only.
@@ -14581,7 +14585,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const lastFormCheck = profile?.lastFormCheckDate || null;
       // What she can use: her own plan (a running trial counts as Pro) or her
       // coach's. The same rule refuses the requests (shared/plan-access.ts).
-      const has = (f: PlanFeature) => planIncludes(access.tier, f);
+      const has = (f: PlanFeature) => planIncludes(access.tier, f) && !access.off.includes(f);
 
       res.json({
         tier,
@@ -14600,6 +14604,8 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         nextCheckAvailable: null,
         canUseFormCheck: tier === "elite",
         coveredByCoach: access.viaCoach,
+        // In a coach's branded app: what that coach has switched off.
+        offByCoach: access.off,
         planFeatures: (Object.keys(PLAN_FEATURES) as PlanFeature[]).filter(has),
         features: {
           workoutLogging: true,
@@ -16111,7 +16117,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const profile = await storage.getCoachProfileBySlug(String(req.params.slug));
       if (!profile) return res.status(404).json({ message: "Coach not found" });
       if (profile.coachUserId === userId) return res.status(400).json({ message: "Cannot join your own roster" });
-      const result = await enforceAndAddCoachClient(profile.coachUserId, userId);
+      const result = await enforceAndAddCoachClient(profile.coachUserId, userId, "found_coach");
       if (!result.ok) return res.status(402).json({ message: result.message, code: "SLOT_LIMIT" });
       if (result.alreadyJoined) return res.json({ message: "Already on this coach's roster", alreadyJoined: true });
       res.json({ message: "Successfully joined coach roster" });
@@ -24646,6 +24652,7 @@ async function getCoachSlotLimit(coachUserId: string): Promise<number> {
 async function enforceAndAddCoachClient(
   coachUserId: string,
   clientUserId: string,
+  joinedVia: "app" | "found_coach" = "app",
 ): Promise<
   | { ok: true; alreadyJoined: boolean; count: number }
   | { ok: false; message: string; count: number; limit: number }
@@ -24665,7 +24672,7 @@ async function enforceAndAddCoachClient(
   const limit = isGrandfathered
     ? await getCoachSlotLimit(coachUserId)
     : Number.MAX_SAFE_INTEGER;
-  const result = await storage.tryAddCoachClientAtomic(coachUserId, clientUserId, limit);
+  const result = await storage.tryAddCoachClientAtomic(coachUserId, clientUserId, limit, joinedVia);
   if (!result.ok) {
     return {
       ok: false,
@@ -24674,5 +24681,8 @@ async function enforceAndAddCoachClient(
       message: `Client slot limit reached (${result.count}/${result.limit}). Upgrade your plan to add more athletes.`,
     };
   }
+  // She may be in the coach's branded app from this moment.
+  const { invalidateTenantCache } = await import("./white-label");
+  invalidateTenantCache();
   return { ok: true, alreadyJoined: result.alreadyJoined, count: result.count };
 }

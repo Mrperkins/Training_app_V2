@@ -4834,6 +4834,7 @@ function ClientParqClearanceCard({ clientId }: { clientId: string }) {
     mutationFn: async () => {
       const res = await apiRequest("POST", `/api/coach/clients/${clientId}/assessments/parq_plus/acknowledge`, {
         note: note.trim() || null,
+        reviewedWithAthlete: true,
       });
       if (!res.ok) throw new Error(await res.text());
       return res.json();
@@ -4973,7 +4974,7 @@ function ClientParqClearanceCard({ clientId }: { clientId: string }) {
             data-testid="checkbox-parq-confirm"
           />
           <span>
-            I&rsquo;ve reviewed this athlete&rsquo;s flagged answers and clinically cleared them to train.
+            I&rsquo;ve gone over these answers with this athlete, and they&rsquo;re cleared to train.
           </span>
         </label>
 

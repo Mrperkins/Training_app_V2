@@ -7,43 +7,59 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "./db";
 import { storage } from "./storage";
 import { signedInUserId } from "./replit_integrations/auth/replitAuth";
-import { coachClients, coachProfiles, coachApps, coachAppPlans } from "@shared/schema";
-import { PLAN_FEATURES, effectiveTier, gateFor, planIncludes, type PlanFeature } from "@shared/plan-access";
+import { appForMember } from "./white-label";
+import { coachProfiles, coachAppPlans } from "@shared/schema";
+import { normalizeFeatures } from "@shared/white-label";
+import { COACH_SWITCH, PLAN_FEATURES, effectiveTier, gateFor, planIncludes, type PlanFeature } from "@shared/plan-access";
 
 const PAYING = ["active", "trialing", "past_due"];
 
-/**
- * True when a coach's paid plan covers this account: her own coach plan, or
- * the plan of the coach whose roster she is on. A coach who sells plans in
- * a branded app has chosen that athletes pay, so those athletes need one.
- */
-async function coveredByCoach(userId: string): Promise<boolean> {
-  const [own] = await db.select({ id: coachProfiles.id }).from(coachProfiles)
-    .where(and(eq(coachProfiles.coachUserId, userId), inArray(coachProfiles.billingStatus, PAYING))).limit(1);
-  if (own) return true;
-  const coaches = await db.select({ id: coachProfiles.coachUserId }).from(coachClients)
-    .innerJoin(coachProfiles, eq(coachProfiles.coachUserId, coachClients.coachUserId))
-    .where(and(eq(coachClients.clientUserId, userId), inArray(coachProfiles.billingStatus, PAYING)));
-  if (!coaches.length) return false;
-  const selling = await db.select({ id: coachApps.coachUserId }).from(coachApps)
-    .innerJoin(coachAppPlans, and(eq(coachAppPlans.coachUserId, coachApps.coachUserId), eq(coachAppPlans.active, true), isNotNull(coachAppPlans.stripePriceId)))
-    .where(and(inArray(coachApps.coachUserId, coaches.map((c) => c.id)), eq(coachApps.published, true), eq(coachApps.chargesEnabled, true)));
-  const sells = new Set(selling.map((s) => s.id));
-  return coaches.some((c) => !sells.has(c.id));
+const isPaying = async (coachUserId: string) => !!(await db.select({ id: coachProfiles.id }).from(coachProfiles)
+  .where(and(eq(coachProfiles.coachUserId, coachUserId), inArray(coachProfiles.billingStatus, PAYING))).limit(1))[0];
+
+/** The coach has plans on sale in the app, so athletes there get what they buy. */
+async function sellsPlans(app: { coachUserId: string; chargesEnabled: boolean }): Promise<boolean> {
+  if (!app.chargesEnabled) return false;
+  return !!(await db.select({ id: coachAppPlans.id }).from(coachAppPlans)
+    .where(and(eq(coachAppPlans.coachUserId, app.coachUserId), eq(coachAppPlans.active, true), isNotNull(coachAppPlans.stripePriceId))).limit(1))[0];
 }
 
-/** The plan in force right now: an ended trial counts as Free from the moment it ends. */
-export async function currentTier(userId: string): Promise<{ tier: string; viaCoach: boolean }> {
+export interface Access {
+  tier: string;
+  /** A coach's plan is what opens the paid features. */
+  viaCoach: boolean;
+  /** Switched off in the branded app this athlete is in, whatever anyone pays. */
+  off: PlanFeature[];
+}
+
+/**
+ * What an athlete can use right now (founder, 2026-12-25):
+ * - in a coach's branded app, exactly what that coach set: the switched-on
+ *   features, included when the coach sells no plans there, else as bought;
+ * - an Aithos user who joins a coach pays for Aithos and for the coach, so the
+ *   coach's plan opens nothing;
+ * - a coach with a paid plan has the athlete features too.
+ * An ended trial counts as Free from the moment it ends.
+ */
+export async function currentTier(userId: string): Promise<Access> {
   const { reconcileAthleteTier } = await import("./stripe-service");
   await reconcileAthleteTier(userId);
   const own = (await storage.getUserProfile(userId))?.subscriptionTier ?? "free";
-  if (planIncludes(own, "analytics")) return { tier: own, viaCoach: false };
-  const covered = await coveredByCoach(userId);
-  return { tier: effectiveTier(own, covered), viaCoach: covered };
+  const app = await appForMember(userId);
+  if (app) {
+    const on = normalizeFeatures(app.features);
+    const off = (Object.keys(PLAN_FEATURES) as PlanFeature[]).filter((f) => { const s = COACH_SWITCH[f]; return !!s && !on[s]; });
+    const included = (await isPaying(app.coachUserId)) && !(await sellsPlans(app));
+    return { tier: effectiveTier(own, included), viaCoach: included, off };
+  }
+  if (planIncludes(own, "analytics")) return { tier: own, viaCoach: false, off: [] };
+  const coach = await isPaying(userId);
+  return { tier: effectiveTier(own, coach), viaCoach: coach, off: [] };
 }
 
 export async function hasPlanFeature(userId: string, feature: PlanFeature): Promise<boolean> {
-  return planIncludes((await currentTier(userId)).tier, feature);
+  const a = await currentTier(userId);
+  return planIncludes(a.tier, feature) && !a.off.includes(feature);
 }
 
 /** Mount after sign-in and before the routes. */
@@ -54,8 +70,12 @@ export function applyPlanGates(app: Express): void {
     const userId = signedInUserId(req);
     if (!userId) return next(); // the route answers 401
     try {
-      if (await hasPlanFeature(userId, feature)) return next();
+      const access = await currentTier(userId);
       const f = PLAN_FEATURES[feature];
+      if (access.off.includes(feature)) {
+        return res.status(403).json({ code: "feature_off", feature, message: `${f.title} ${/s$/.test(f.title) ? "aren't" : "isn't"} part of this app.` });
+      }
+      if (planIncludes(access.tier, feature)) return next();
       res.status(402).json({
         code: "PLAN_REQUIRED", feature, plan: f.plan,
         message: `${f.title} ${/s$/.test(f.title) ? "are" : "is"} part of ${f.plan === "starter" ? "Starter" : "Pro"}.`,

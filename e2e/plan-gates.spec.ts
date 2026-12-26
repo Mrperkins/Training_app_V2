@@ -63,21 +63,42 @@ test("Starter opens nutrition and records, not analytics", async ({ page }) => {
   expect(await status(page, "/api/report-card")).toBe(402);
 });
 
-test("a paying coach's plan covers the athletes on the roster; an unpaid coach's doesn't", async ({ page, browser }) => {
-  const { email } = await athleteWithProgram(page);
-  await setPlan(email, "free", "inactive", YESTERDAY);
+test("in a coach's branded app she gets what the coach set; an Aithos user who joins a coach pays for Aithos herself", async ({ page, browser }) => {
   const ctx = await browser.newContext();
   const coach = await ctx.newPage();
   const coachEmail = uniqueEmail("payer");
   await register(coach, { email: coachEmail, firstName: "Pat", intent: "coach" });
-  expect((await coach.request.patch("/api/coach/profile", { data: { businessName: "Pat Co", displayName: "Pat" } })).ok()).toBeTruthy();
+  const slug = `pat-${Date.now()}`;
+  expect((await coach.request.patch("/api/coach/profile", { data: { businessName: "Pat Co", displayName: "Pat", slug } })).ok()).toBeTruthy();
   expect((await coach.request.patch("/api/coach/onboarding-complete")).ok()).toBeTruthy();
-  const { token } = await (await coach.request.post("/api/coach/invite")).json() as { token: string };
-  expect((await page.request.post(`/api/coach/invite/${token}/accept`)).ok()).toBeTruthy();
-  expect((await json<Sub>(page.request, "/api/subscription")).planFeatures).toEqual([]);
+  await pool.query(`UPDATE coach_profiles SET billing_status = 'active', billing_tier = 'pro', slug = $2 WHERE coach_user_id = (SELECT id FROM users WHERE email = $1)`, [coachEmail, slug]);
+  await pool.query(`INSERT INTO coach_apps (coach_user_id, app_name, published, features) SELECT id, 'Pat Strong', true, '{"nutrition": true, "ai_programs": false}' FROM users WHERE email = $1`, [coachEmail]);
 
-  await pool.query(`UPDATE coach_profiles SET billing_status = 'active', billing_tier = 'solo' WHERE coach_user_id = (SELECT id FROM users WHERE email = $1)`, [coachEmail]);
-  expect(await json<Sub>(page.request, "/api/subscription")).toMatchObject({ tier: "free", coveredByCoach: true });
-  expect(await status(page, "/api/report-card")).toBe(200);
+  // Finds the coach on Aithos and joins: the coach's plan opens nothing.
+  const { email } = await athleteWithProgram(page);
+  await setPlan(email, "free", "inactive", YESTERDAY);
+  expect((await page.request.post(`/api/c/${slug}/join`)).ok()).toBeTruthy();
+  expect(await json<Sub>(page.request, "/api/subscription")).toMatchObject({ planFeatures: [], coveredByCoach: false });
+  expect(await json(page.request, "/api/tenant")).toBeNull();
+
+  // Invited into the coach's app: included, minus what the coach switched off.
+  const ctx2 = await browser.newContext();
+  const member = await ctx2.newPage();
+  const m = await athleteWithProgram(member);
+  await setPlan(m.email, "free", "inactive", YESTERDAY);
+  const { token } = await (await coach.request.post("/api/coach/invite")).json() as { token: string };
+  expect((await member.request.post(`/api/coach/invite/${token}/accept`)).ok()).toBeTruthy();
+  await expect.poll(async () => (await json<Sub>(member.request, "/api/subscription")).planFeatures.length, { timeout: 10_000 }).toBe(4);
+  expect((await member.request.post("/api/nutrition-logs", { data: MEAL })).ok()).toBeTruthy();
+  expect((await member.request.post("/api/ai-program/save", { data: { program: {} } })).status()).toBe(403);
+  // Buying Aithos Pro doesn't switch on what the coach left out.
+  await setPlan(m.email, "pro", "active", null);
+  expect((await member.request.post("/api/ai-program/save", { data: { program: {} } })).status()).toBe(403);
+
+  // The coach stops paying: back to her own plan.
+  await setPlan(m.email, "free", "inactive", YESTERDAY);
+  await pool.query(`UPDATE coach_profiles SET billing_status = 'canceled' WHERE slug = $1`, [slug]);
+  expect((await json<Sub>(member.request, "/api/subscription")).planFeatures).toEqual([]);
   await ctx.close();
+  await ctx2.close();
 });
