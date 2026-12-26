@@ -955,6 +955,14 @@ function AppLayout() {
     }
   }, [user]);
 
+  // Fetch the workout logger while she's still on Home: gyms have poor signal,
+  // and the first tap on "Begin session" shouldn't wait for a download.
+  useEffect(() => {
+    if (!user) return;
+    const t = setTimeout(() => { void import("@/pages/workout").catch(() => {}); void import("@/pages/programs").catch(() => {}); }, 4000);
+    return () => clearTimeout(t);
+  }, [!!user]);
+
   const { data: roleData, isLoading: roleLoading } = useQuery<{ role: string }>({
     queryKey: ["/api/me/role"],
     enabled: !!user,
@@ -1179,7 +1187,7 @@ export default function App() {
         <TenantProvider>
         <SkinProvider>
           <TooltipProvider>
-            <AppLayout />
+            <Suspense fallback={<LoadingScreen />}><AppLayout /></Suspense>
             <Toaster />
             <AiLimitSheet />
             {import.meta.env.DEV && <DevRoleSwitcher />}
