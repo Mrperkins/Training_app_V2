@@ -7,6 +7,7 @@
 // gate each panel on the matching `live.*` flag and show an empty state.
 /* eslint-disable */
 // @ts-nocheck
+import { usePlanLocked } from "@/components/plan-lock";
 import { createContext, useContext, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PATHWAYS } from "@shared/pathways";
@@ -81,6 +82,8 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     retry: false,
   });
 
+  // Without Analytics the server sends only the latest 1RM of each lift.
+  const trendsLocked = usePlanLocked("analytics");
   const queryClient = useQueryClient();
   const post = async (url: string, body: any = {}) => {
     const r = await fetch(url, {
@@ -295,7 +298,7 @@ export function AithosDataProvider({ children }: { children: ReactNode }) {
     const s = liftSeries[l.key];
     return { ...l, data: s, value: s.length ? String(s[s.length - 1]) : "—",
       delta: s.length >= 2 ? `${s[s.length - 1] - s[0] >= 0 ? "+" : ""}${s[s.length - 1] - s[0]}` : "" };
-  }).filter(l => l.data.length >= 2);
+  }).filter(l => l.data.length >= (trendsLocked ? 1 : 2));
 
   const vCur = volumeAnalytics?.currentWeek ?? {};
   const vTargets = volumeAnalytics?.targets ?? {};

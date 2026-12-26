@@ -34,6 +34,9 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
 import { applyAiQuota, applyApiRateLimit } from "./hardening";
 import { applyAiMeter, tryConsume } from "./ai-meter";
 import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label";
+import { WEARABLES_ENABLED } from "@shared/features";
+import { applyPlanGates, currentTier, hasPlanFeature } from "./plan-access";
+import { PLAN_FEATURES, planIncludes, type PlanFeature } from "@shared/plan-access";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
 import { signedInUserId } from "./replit_integrations/auth/replitAuth";
 import { canAssignProgram, canStartProgram, ownProgramFields } from "@shared/program-access";
@@ -385,6 +388,8 @@ export async function registerRoutes(
 ): Promise<Server> {
   await setupAuth(app);
   applyApiRateLimit(app);
+  // Ahead of the AI meter, so a refused request never spends a credit.
+  applyPlanGates(app);
   applyAiQuota(app);
   applyAiMeter(app);
   app.use("/api", rememberTimeZone);
@@ -7269,6 +7274,15 @@ export async function registerRoutes(
           return acc;
         }, {} as Record<string, boolean>)
       );
+
+      // 1RM tracking is free; the trends behind it are part of Pro.
+      if (!(await hasPlanFeature(userId, "analytics"))) {
+        for (const c of Object.values(strengthCurves)) {
+          c.dataPoints = c.dataPoints.slice(-1);
+          c.progression = 0;
+        }
+        return res.json({ volumeHistory: [], totalVolumeHistory: [], strengthCurves, muscleGroups, totalWorkouts: sortedLogs.length });
+      }
 
       res.json({
         volumeHistory,
@@ -14548,19 +14562,15 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.get("/api/subscription", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
-      const stripeSvc = await import("./stripe-service");
-      // Auto-downgrade expired trials and lift expired pauses before reading.
-      await stripeSvc.reconcileAthleteTier(userId);
+      // Also ends an expired trial and lifts an expired pause before reading.
+      const access = await currentTier(userId);
       const profile = await storage.getUserProfile(userId);
       const tier = profile?.subscriptionTier || "free";
       const status = profile?.subscriptionStatus || "inactive";
       const lastFormCheck = profile?.lastFormCheckDate || null;
-      const paid = tier === "pro" || tier === "elite" || tier === "lifetime" || tier === "starter";
-
-      // Pro+ tiers (and the starter tier on the new model) all get nutrition;
-      // analytics / programs / recomp stay gated to Pro+ as before. Trial
-      // users count as Pro for feature access.
-      const proPlus = tier === "pro" || tier === "elite" || tier === "lifetime";
+      // What she can use: her own plan (a running trial counts as Pro) or her
+      // coach's. The same rule refuses the requests (shared/plan-access.ts).
+      const has = (f: PlanFeature) => planIncludes(access.tier, f);
 
       res.json({
         tier,
@@ -14578,15 +14588,17 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         formCheckCredits: 0,
         nextCheckAvailable: null,
         canUseFormCheck: tier === "elite",
+        coveredByCoach: access.viaCoach,
+        planFeatures: (Object.keys(PLAN_FEATURES) as PlanFeature[]).filter(has),
         features: {
           workoutLogging: true,
           restTimers: true,
           exerciseLibrary: true,
           oneRepMax: true,
-          nutritionLogging: paid,
-          analytics: proPlus,
-          aiProgramGeneration: proPlus,
-          bodyRecomp: proPlus,
+          nutritionLogging: has("nutrition"),
+          analytics: has("analytics"),
+          aiProgramGeneration: has("ai_programs"),
+          bodyRecomp: has("recomp"),
           videoCoach: tier === "elite",
           aiSpotter: tier === "elite",
         },
@@ -20777,6 +20789,15 @@ async function registerWearableAndBillingRoutes(
   // Returns sync visibility data (lastSuccessfulSyncAt, deviceLabel,
   // backfillStatus) so the connections page can surface failing-sync chips
   // and the dashboard can render the "backfilling your last week" banner.
+  // Switched off (shared/features.ts): nothing new connects or syncs. Reading
+  // and removing an existing connection still works.
+  if (!WEARABLES_ENABLED) {
+    const off = (_req: any, res: any) => res.status(503).json({ code: "feature_off", message: "Wearable syncing isn't available yet." });
+    app.post("/api/wearables/:provider/connect", off);
+    app.get("/api/wearables/:provider/callback", off);
+    app.post("/api/wearables/sync", off);
+  }
+
   app.get("/api/wearables/connections", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);

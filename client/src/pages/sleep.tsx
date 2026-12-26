@@ -2,6 +2,7 @@
 // Last-night score, 7/30/90-day HRV/score trend, Tonight's Plan card,
 // hygiene checklist + manual log fallback, and a "How sleep affected today"
 // readiness-delta panel. Linked from Recovery hub + Home dashboard widget.
+import { WEARABLES_ENABLED } from "@shared/features";
 import { todayKey } from "@/lib/dates";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -419,7 +420,7 @@ export default function Sleep() {
               <div style={{ fontSize: 11, color: C.t4, marginTop: 4 }}>
                 {hasWearable
                   ? "Waiting for your wearable to sync last night."
-                  : "Connect a wearable or log your sleep manually."}
+                  : WEARABLES_ENABLED ? "Connect a wearable or log your sleep manually." : "Log last night to start your trend."}
               </div>
               <Button
                 data-testid="button-log-first-sleep"

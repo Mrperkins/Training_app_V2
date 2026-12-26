@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { WEARABLES_ENABLED } from "@shared/features";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -73,15 +74,15 @@ export default function PrivacyPage() {
                 <div>
                   <h3 className="font-semibold mb-1">Health &amp; Wellness Data</h3>
                   <p className="text-muted-foreground">
-                    Aithos.Fit can store sensitive health-related information that you enter or connect: sleep, heart rate and heart-rate variability, recovery check-ins, pain and injury reports, nutrition and hydration logs, supplements, menstrual-cycle tracking (if you opt in), and lab results you upload. We use this only to provide the features you use and never sell it. You choose which data to provide and can delete it at any time.
+                    Aithos.Fit can store sensitive health-related information that you enter: sleep, heart rate and heart-rate variability, recovery check-ins, pain and injury reports, nutrition and hydration logs, supplements, menstrual-cycle tracking (if you opt in), and lab results you upload. We use this only to provide the features you use and never sell it. You choose which data to provide and can delete it at any time.
                   </p>
                 </div>
-                <div>
+                {WEARABLES_ENABLED && <div>
                   <h3 className="font-semibold mb-1">Connected Devices</h3>
                   <p className="text-muted-foreground">
                     If you connect a wearable or health platform, we receive the metrics you authorize (for example sleep, HRV, resting heart rate and workouts). You can disconnect at any time from Connections, which stops further syncing.
                   </p>
-                </div>
+                </div>}
 
                 <div>
                   <h3 className="font-semibold mb-1">Usage Information</h3>

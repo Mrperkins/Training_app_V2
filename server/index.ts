@@ -4,6 +4,7 @@
  * HTTP server entrypoint. Wires Express, registers all route modules, runs idempotent migrations, seeds the dev user, and starts background schedulers (readiness, wearables, alerts, billing dunning, etc).
  */
 
+import { WEARABLES_ENABLED } from "@shared/features";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { applyHardening } from "./hardening";
@@ -194,7 +195,7 @@ app.use((req, res, next) => {
     // Schedulers are staggered to avoid competing for DB connections during
     // the cold-start window when Cloud SQL is accepting new connections.
     // Tier 0 (immediate): lightweight pollers that need to start right away.
-    import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
+    if (WEARABLES_ENABLED) import("./wearables-service").then(m => m.startWearablePoller()).catch(e => log(`wearables bootstrap failed: ${e.message}`));
     import("./supplement-correlation").then(m => m.startSupplementCorrelationScheduler(7 * 24 * 60 * 60 * 1000)).catch(e => log(`supplement-correlation bootstrap failed: ${e.message}`));
     import("./session-reminder-scheduler").then(m => m.startSessionReminderScheduler()).catch(e => log(`session-reminder bootstrap failed: ${e.message}`));
     // Boot-time backfill: promote affiliates whose user is currently

@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { PlanLockCard, usePlanLocked } from "@/components/plan-lock";
 import { resolveNutritionTarget, type NutritionTargetsResponse } from "@shared/nutrition-target";
 import { todayKey, dateKey } from "@/lib/dates";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -3191,6 +3192,7 @@ function MicrosPanel({ selectedDate }: { selectedDate: string }) {
 
 // ─── MAIN PAGE ──────────────────────────────────────────────
 export default function NutritionPage() {
+  const nutritionLocked = usePlanLocked("nutrition");
   const { toast } = useToast();
   type NutritionTab = "today" | "chat" | "plan" | "shop" | "supplements";
   // Initial tab honors `?tab=` (e.g. /nutrition?tab=supplements arrives via the
@@ -3620,8 +3622,10 @@ export default function NutritionPage() {
         })}
       </div>
 
+      {nutritionLocked && tab !== "supplements" && <PlanLockCard feature="nutrition" page />}
+
       {/* ════════════ TODAY TAB ════════════ */}
-      {tab === "today" && (
+      {!nutritionLocked && tab === "today" && (
         <div className="space-y-4 px-4 pt-4">
           {/* Task #414 — Retimed fueling cues when on shift. */}
           <ShiftMealTimingCard />
@@ -3843,7 +3847,7 @@ export default function NutritionPage() {
       )}
 
       {/* ════════════ DIETITIAN TAB ════════════ */}
-      {tab === "chat" && (
+      {!nutritionLocked && tab === "chat" && (
         <div className="px-4 pt-4">
         <DietitianTab
           prefs={dietaryPrefs}
@@ -3866,7 +3870,7 @@ export default function NutritionPage() {
       )}
 
       {/* ════════════ MEAL PLAN TAB ════════════ */}
-      {tab === "plan" && (
+      {!nutritionLocked && tab === "plan" && (
         <div className="px-4 pt-4">
         <MealPlanTab
           calGoal={targetCal}
@@ -3918,7 +3922,7 @@ export default function NutritionPage() {
       )}
 
       {/* ════════════ SHOPPING TAB ════════════ */}
-      {tab === "shop" && (
+      {!nutritionLocked && tab === "shop" && (
         <div className="px-4 pt-4">
           <ShoppingTab
             externalSeed={pendingShopSeed}

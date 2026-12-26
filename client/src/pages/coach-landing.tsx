@@ -9,7 +9,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dumbbell, ArrowRight, Star, CheckCircle2 } from "lucide-react";
+import { Dumbbell, ArrowRight, CheckCircle2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { applyBrandColor, PENDING_COACH_SLUG_KEY, BRANDING_QUERY_KEY, useBranding } from "@/lib/branding";
 import { useAuth } from "@/hooks/use-auth";
@@ -253,12 +253,6 @@ export default function CoachLanding() {
               {data.tagline}
             </p>
           )}
-
-          <div style={{ display: "flex", alignItems: "center", gap: 2, marginBottom: 10 }}>
-            {[...Array(5)].map((_, i) => (
-              <Star key={i} style={{ width: 14, height: 14, fill: accent, color: accent }} />
-            ))}
-          </div>
 
           {/* Coaching style + location + rate badges */}
           {(data.coachingStyle || data.location || (minRateCents != null && minRateCents > 0)) && (

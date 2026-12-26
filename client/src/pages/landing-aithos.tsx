@@ -355,10 +355,10 @@ function Hero({ onGetStarted }) {
         <div style={{ maxWidth: 1280, margin: '0 auto', padding: '26px 48px',
           display: 'grid', gridTemplateColumns: 'repeat(4, 1fr) auto', gap: 40, alignItems: 'center' }}>
           {[
-            ['Composite recovery reading', '6-in-1'],
+            ['Daily recovery check-in', '30 sec'],
             ['Velocity-based loading', 'Per rep'],
             ['Authored, then approved', 'AI + Coach'],
-            ['Wearables connected', '7'],
+            ['Form checks on the Free plan', '10 a day'],
           ].map(([l, v]) => (
             <div key={l}>
               <div style={{ fontFamily: FF.mono, fontSize: 22, color: C.t1, fontWeight: 500, letterSpacing: '-0.01em' }}>{v}</div>
@@ -368,7 +368,7 @@ function Hero({ onGetStarted }) {
           ))}
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, paddingLeft: 40, borderLeft: `1px solid ${C.line}` }}>
             <div>
-              <div style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3, letterSpacing: '0.2em' }}>LIVE HRV</div>
+              <div style={{ fontFamily: FF.mono, fontSize: 11, color: C.t3, letterSpacing: '0.2em' }}>READINESS · EXAMPLE</div>
               <div style={{ width: 96, marginTop: 4 }}><Spark data={HRV} w={96} h={26} color={C.steel} dot={false}/></div>
             </div>
           </div>
@@ -378,9 +378,9 @@ function Hero({ onGetStarted }) {
   );
 }
 
-// ─── MARQUEE (integrations) ─────────────────────────────────────
+// ─── MARQUEE (what's inside) ─────────────────────────────────────
 function Marquee() {
-  const items = ['APPLE HEALTH', 'GARMIN', 'WHOOP', 'OURA', 'WITHINGS', 'STRAVA', 'FITBIT'];
+  const items = ['STRENGTH', 'RECOVERY', 'NUTRITION', 'FORM CHECKS', 'REHAB', 'CYCLE TRACKING', 'COACHING'];
   const row = [...items, ...items];
   return (
     <div style={{ background: C.bg, borderTop: `1px solid ${C.line2}`, borderBottom: `1px solid ${C.line2}`,
@@ -418,7 +418,7 @@ function AthleteBand() {
               </div>
               <div style={{ flex: 1, paddingBottom: 8 }}>
                 <Spark data={HRV} w={220} h={48} color={C.green}/>
-                <Mono color={C.green} size={11} style={{ letterSpacing: '0.18em' }}>HRV +9% · 14D</Mono>
+                <Mono color={C.green} size={11} style={{ letterSpacing: '0.18em' }}>READINESS +9% · 14D</Mono>
               </div>
             </div>
           </div>
@@ -429,7 +429,7 @@ function AthleteBand() {
           {[
             { ic: 'cpu', t: 'AI-authored programming', d: 'The next session is composed from yesterday’s residue, this week’s volume, and a 12-week trajectory — then reviewed by your coach before it ships.' },
             { ic: 'waveform', t: 'Velocity-based training', d: 'Concentric velocity captured per rep. Loads adapt to how the bar is actually moving today, not a stale 1RM, and back off when speed falls away.' },
-            { ic: 'pulse', t: 'Composite recovery', d: 'HRV, resting HR, sleep efficiency and skin-temp roll into one index — each with its own grade against your personal reference range.' },
+            { ic: 'pulse', t: 'Composite recovery', d: 'Sleep, stress, soreness, mood and energy roll into one readiness score out of 100, from a 30-second check-in each morning.' },
             { ic: 'eye', t: 'Form analysis', d: 'Submit a 30-second clip. Aithōs flags bar path, tempo and joint angles; your coach annotates and returns a verdict.' },
           ].map((f, i, arr) => (
             <div key={f.t} style={{ display: 'grid', gridTemplateColumns: '48px 1fr', gap: 22,
@@ -465,12 +465,12 @@ function CoachBand({ onGetStarted }) {
 
 function CommandCenter({ onGetStarted }) {
   const rows = [
-    { n: 'Alex Johnson', hrv: 74, sc: 78, st: 'primed', gr: 'A−', wk: 'Lower · Strength' },
-    { n: 'Marcus Cole', hrv: 51, sc: 62, st: 'fatigued', gr: 'C+', wk: 'Modified · light' },
-    { n: 'Priya Raman', hrv: 81, sc: 84, st: 'primed', gr: 'A', wk: 'Upper · Power' },
-    { n: 'Dakota Reynolds', hrv: 42, sc: 48, st: 'flagged', gr: 'D', wk: 'Rest · review' },
-    { n: 'Yuki Tanaka', hrv: 65, sc: 71, st: 'ready', gr: 'B+', wk: 'Z2 · Cardio' },
-    { n: 'Sam Levin', hrv: 76, sc: 80, st: 'primed', gr: 'A−', wk: 'Pull · Hypertrophy' },
+    { n: 'Alex Johnson', sl: '7.6', sc: 78, st: 'primed', gr: 'A−', wk: 'Lower · Strength' },
+    { n: 'Marcus Cole', sl: '6.1', sc: 62, st: 'fatigued', gr: 'C+', wk: 'Modified · light' },
+    { n: 'Priya Raman', sl: '8.0', sc: 84, st: 'primed', gr: 'A', wk: 'Upper · Power' },
+    { n: 'Dakota Reynolds', sl: '4.8', sc: 48, st: 'flagged', gr: 'D', wk: 'Rest · review' },
+    { n: 'Yuki Tanaka', sl: '7.1', sc: 71, st: 'ready', gr: 'B+', wk: 'Z2 · Cardio' },
+    { n: 'Sam Levin', sl: '7.8', sc: 80, st: 'primed', gr: 'A−', wk: 'Pull · Hypertrophy' },
   ];
   const col = s => s === 'primed' ? C.green : s === 'fatigued' ? C.amber : s === 'flagged' ? C.red : C.steel;
   return (
@@ -501,7 +501,7 @@ function CommandCenter({ onGetStarted }) {
           <div style={{ display: 'grid', gridTemplateColumns: '1.7fr 0.7fr 0.7fr 1.2fr 0.8fr', padding: '13px 22px',
             borderBottom: `1px solid ${C.line}`, fontFamily: FF.mono, fontSize: 10, color: C.t3,
             letterSpacing: '0.18em', textTransform: 'uppercase' }}>
-            <span>Athlete</span><span>Score</span><span>HRV</span><span>Assignment</span><span style={{ textAlign: 'right' }}>State</span>
+            <span>Athlete</span><span>Score</span><span>Sleep</span><span>Assignment</span><span style={{ textAlign: 'right' }}>State</span>
           </div>
           {rows.map((r, i) => (
             <div key={r.n} style={{ display: 'grid', gridTemplateColumns: '1.7fr 0.7fr 0.7fr 1.2fr 0.8fr',
@@ -515,7 +515,7 @@ function CommandCenter({ onGetStarted }) {
                 <span style={{ fontFamily: FF.sans, fontSize: 14, color: C.t1, fontWeight: 500 }}>{r.n}</span>
               </div>
               <span style={{ fontFamily: FF.mono, fontSize: 14, color: C.t1, fontWeight: 500 }}>{r.sc}</span>
-              <span style={{ fontFamily: FF.mono, fontSize: 13, color: C.t2 }}>{r.hrv}<span style={{ color: C.t3 }}>ms</span></span>
+              <span style={{ fontFamily: FF.mono, fontSize: 13, color: C.t2 }}>{r.sl}<span style={{ color: C.t3 }}>h</span></span>
               <span style={{ fontFamily: FF.sans, fontSize: 12.5, color: C.t2 }}>{r.wk}</span>
               <span style={{ fontFamily: FF.mono, fontSize: 10, color: col(r.st), letterSpacing: '0.16em',
                 textTransform: 'uppercase', textAlign: 'right', fontWeight: 500 }}>● {r.st}</span>
@@ -529,10 +529,10 @@ function CommandCenter({ onGetStarted }) {
             <div style={{ marginTop: 12, padding: 16, background: C.surf2, border: `1px solid ${C.red}30`, borderRadius: 4 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <span style={{ fontFamily: FF.sans, fontSize: 15, color: C.t1, fontWeight: 600 }}>Dakota Reynolds</span>
-                <Mono color={C.red} size={11}>HRV −38%</Mono>
+                <Mono color={C.red} size={11}>SLEEP 4.8 H</Mono>
               </div>
               <Body size={13} max={300} style={{ marginTop: 10, color: C.t2 }}>
-                Three nights of poor sleep and elevated strain. Aithōs auto-proposed a rest day; awaiting your sign-off.
+                Three short nights and high soreness. Aithōs proposed a rest day; awaiting your sign-off.
               </Body>
               <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
                 <Button variant="solid" size="sm" icon={null} onClick={onGetStarted}>Approve rest</Button>
@@ -585,12 +585,12 @@ function Systems() {
           </div>
         </Bento>
         <Bento span={2} rows={1} kicker="System 04" title="Coach review" dark>
-          <Body size={13} max={260} style={{ marginTop: 12 }}>Every AI decision is editable by a human coach. The diff is signed, dated, and permanent.</Body>
+          <Body size={13} max={260} style={{ marginTop: 12 }}>A coach can edit anything the AI drafts. Each change is dated and kept with who made it.</Body>
           <Mono color={C.green} size={10} style={{ marginTop: 'auto', letterSpacing: '0.16em' }}>↳ APPROVED 06:42 · BLK 4</Mono>
         </Bento>
-        <Bento span={2} rows={1} kicker="System 05" title="Wearable integrations">
+        <Bento span={2} rows={1} kicker="System 05" title="Daily check-in">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
-            {['APPLE HEALTH', 'GARMIN', 'WHOOP', 'OURA', 'WITHINGS', 'STRAVA', 'FITBIT'].map(t => (
+            {['SLEEP', 'STRESS', 'SORENESS', 'MOOD', 'ENERGY', 'PAIN'].map(t => (
               <span key={t} style={{ fontFamily: FF.mono, fontSize: 10, color: C.t2, letterSpacing: '0.12em',
                 padding: '5px 9px', border: `1px solid ${C.line}`, borderRadius: 3 }}>{t}</span>
             ))}
@@ -616,9 +616,9 @@ function Bento({ span, rows = 1, kicker, title, children, dark }) {
 // ─── EVIDENCE ───────────────────────────────────────────────────
 function Evidence() {
   const rows = [
-    { k: 'Median HRV (rMSSD)', a: '58 ms', b: '67 ms', d: '+12%' },
+    { k: 'Average sleep', a: '6.4 h', b: '7.3 h', d: '+0.9 h' },
     { k: 'Resting heart rate', a: '63 bpm', b: '56 bpm', d: '−11%' },
-    { k: 'Sleep efficiency', a: '82%', b: '91%', d: '+9 pts' },
+    { k: 'Morning soreness, out of 5', a: '3.4', b: '2.1', d: '−1.3' },
     { k: '1RM index · big-3', a: '100', b: '108.4', d: '+8.4%' },
     { k: 'Programmed sessions hit', a: '74%', b: '92%', d: '+18 pts' },
   ];
@@ -647,7 +647,7 @@ function Evidence() {
           <div style={{ padding: 30, background: C.surf, border: `1px solid ${C.line}`, borderRadius: 6 }}>
             <Kicker color={C.t3}>How it's measured</Kicker>
             <div style={{ fontFamily: FF.sans, fontSize: 20, color: C.t1, lineHeight: 1.4, marginTop: 16, fontWeight: 500, letterSpacing: '-0.01em' }}>
-              Every number comes from what the athlete logs or syncs — workouts, wearables, check-ins and food — compared with their own starting point. Nothing is estimated from a survey.
+              Every number comes from what the athlete logs: workouts, check-ins, sleep and food, compared with their own starting point.
             </div>
           </div>
           <div style={{ padding: 28, background: C.surf, border: `1px solid ${C.line}`, borderRadius: 6 }}>
@@ -666,10 +666,10 @@ function Evidence() {
 function Pricing({ onGetStarted }) {
   const tiers = [
     { k: 'Athlete', name: 'The Reading', price: '$7.99', per: 'from / month', sub: 'For the self-coached athlete. Start free; Starter, Pro and Elite add AI programming, deeper recovery and video form checks.',
-      f: ['Free plan to start', 'AI-authored programming', 'Composite recovery from your wearable', 'Form checks on every plan', 'Elite $29.99/mo · Lifetime $249'], cta: 'Start free' },
+      f: ['Free plan to start', 'AI-authored programming', 'Daily readiness from a 30-second check-in', 'Form checks on every plan', 'Elite $29.99/mo · Lifetime $249'], cta: 'Start free' },
     { k: 'Coach', name: 'The Command Center', price: '$39', per: 'from / month', feat: true,
       sub: 'For coaches and small practices. Solo $39, Studio $99, Pro $249, Agency $599.',
-      f: ['Roster triage and flags', 'AI-drafted plans you approve', 'Messaging, check-ins, scheduling', 'Client billing through Stripe', 'Signed revision history'], cta: 'Start coaching' },
+      f: ['Roster triage and flags', 'AI-drafted plans you approve', 'Messaging, check-ins, scheduling', 'Client billing through Stripe', 'Dated revision history'], cta: 'Start coaching' },
     { k: 'Your brand', name: 'White label', price: '$249', per: 'from / month', sub: 'On Pro and Agency: your own app name, colors and domain, sold at prices you set.',
       f: ['Your name, logo and colors', 'Your subdomain or domain', 'Pick which features clients see', 'You set prices, paid to you via Stripe'], cta: 'See coach plans' },
   ];
@@ -713,11 +713,11 @@ function Pricing({ onGetStarted }) {
 function FAQ() {
   const [open, setOpen] = useState(0);
   const items = [
-    { q: 'How is the recovery score computed?', a: 'A weighted composite of six vitals — HRV (rMSSD), resting heart rate, sleep efficiency, skin-temperature delta, 7-day strain, and an optional check-in. Weights personalize to your reference range, not population norms.' },
-    { q: 'Which wearables and labs do you support?', a: 'Apple Health, Garmin, WHOOP, Oura, Withings, Strava and Fitbit. Body-composition scans and lab results can be logged by hand.' },
+    { q: 'How is the recovery score computed?', a: 'It comes from your daily check-in: sleep counts for 30%, stress and soreness 20% each, mood and energy 15% each. A sharp jump in your training load can ease that day’s session too.' },
+    { q: 'Does it sync with my watch?', a: 'Not yet. You log sleep and how you feel in a 30-second check-in, and body-composition scans and lab results can be added by hand. Wearable syncing is planned for a later update.' },
     { q: 'Can coaches keep authoring blocks their own way?', a: 'Yes. Build blocks yourself, start from a template, or let the AI draft one for you to edit. The AI personalizes per athlete; the structure stays yours.' },
     { q: 'Is there a record of every change?', a: 'Yes. Every plan revision and coach sign-off is timestamped with who made it, and athletes can export their own data at any time.' },
-    { q: 'Can I bring my clients from another app?', a: 'Yes. Import your client list from a spreadsheet and invite them by email; they keep one login and you keep their history going forward.' },
+    { q: 'Can I bring my clients from another app?', a: 'Yes. Import your client list from a spreadsheet and invite them by text message or with a link you can send anywhere.' },
   ];
   return (
     <Section pad="140px 0" bg={C.bg2}>

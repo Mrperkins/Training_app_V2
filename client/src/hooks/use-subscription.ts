@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { PlanFeature } from "@shared/plan-access";
 
 export type AthleteTier = "free" | "starter" | "pro" | "elite" | "lifetime";
 
@@ -17,6 +18,10 @@ export interface SubscriptionData {
   formCheckCredits: number;
   nextCheckAvailable: string | null;
   canUseFormCheck: boolean;
+  /** Her coach's paid plan covers her, whatever her own tier says. */
+  coveredByCoach?: boolean;
+  /** Paid features she can use right now (shared/plan-access.ts). */
+  planFeatures?: PlanFeature[];
   features: {
     workoutLogging: boolean;
     restTimers: boolean;

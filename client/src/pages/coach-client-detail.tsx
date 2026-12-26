@@ -1,4 +1,5 @@
 import { CoachDataNotice } from "@/components/coach-data-notice";
+import { WEARABLES_ENABLED } from "@shared/features";
 import { GOAL_PROFILES, goalOfProfile, secondaryGoalOf } from "@shared/training-goals";
 import { getCoachPlanRestriction } from "@shared/coach-plan-status";
 import { loadChangeText } from "@shared/weight-entry";
@@ -1905,7 +1906,7 @@ export default function CoachClientDetail() {
         <ClientReadinessCard clientId={clientId} />
         <ClientTrainingEmphasisCard clientId={clientId} />
         <ClientBiometricsCard clientId={clientId} />
-        <ClientGhostModeCard clientId={clientId} />
+        {WEARABLES_ENABLED && <ClientGhostModeCard clientId={clientId} />}
         <ClientAnthropometryCard clientId={clientId} />
         <ClientHealthFlagsCard clientId={clientId} />
         <ClientAssessmentsSection clientId={clientId} />
@@ -4679,7 +4680,7 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
             <h4 className="text-xs font-bold uppercase tracking-wider">Biometrics</h4>
           </div>
           <p className="text-xs text-[var(--t4)]">
-            No wearable data yet. Ask this athlete to connect Garmin, WHOOP, or Apple Health on their Connections page.
+            {WEARABLES_ENABLED ? "No wearable data yet. Ask this athlete to connect Garmin, WHOOP, or Apple Health on their Connections page." : "No recovery numbers yet. They appear here when this athlete logs sleep or checks in."}
           </p>
         </div>
       </div>
@@ -4711,7 +4712,7 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
 
   // Per-provider sync status: latest sample timestamp per source so the coach
   // can spot a Garmin device that hasn't reported in days.
-  const providers = ["garmin", "whoop", "oura", "withings", "strava", "fitbit", "healthkit", "manual"] as const;
+  const providers = WEARABLES_ENABLED ? ["garmin", "whoop", "oura", "withings", "strava", "fitbit", "healthkit", "manual"] : ["manual"];
   const lastBySource = new Map<string, BiometricRow>();
   for (const r of rows) {
     if (!lastBySource.has(r.source)) lastBySource.set(r.source, r);
@@ -4730,7 +4731,7 @@ function ClientBiometricsCard({ clientId }: { clientId: string }) {
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-1.5">
             <Heart className="h-3.5 w-3.5" style={{ color: C.sapphire }} />
-            <h4 className="text-xs font-bold uppercase tracking-wider">Wearable Biometrics</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wider">{WEARABLES_ENABLED ? "Wearable Biometrics" : "Biometrics"}</h4>
           </div>
           <span className="text-[10px] text-[var(--t4)]" data-testid="text-biometrics-source">
             {latest.source} · {latest.recordedDate}
