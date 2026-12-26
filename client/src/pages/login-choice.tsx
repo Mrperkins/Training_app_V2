@@ -33,7 +33,7 @@ type Mode = "choose" | "login" | "register";
 type Intent = "athlete" | "coach";
 
 // ─── Local dark tokens (mirror of landing-aithos.tsx) ───────────────
-const C = {
+export const C = {
   bg:    "#06060A",
   surf:  "#101117",
   surf2: "#16171E",
@@ -48,7 +48,7 @@ const C = {
   green: "#82C79A",
   red:   "#D06F66",
 };
-const FF = {
+export const FF = {
   sans: '"Hanken Grotesk", -apple-system, system-ui, sans-serif',
   mono: '"IBM Plex Mono", ui-monospace, monospace',
 };
@@ -85,7 +85,7 @@ function Wordmark() {
   );
 }
 
-const inputStyle: CSSProperties = {
+export const inputStyle: CSSProperties = {
   width: "100%", boxSizing: "border-box",
   background: C.surf, border: `1px solid ${C.line}`,
   borderRadius: 4, padding: "12px 14px",
@@ -93,7 +93,7 @@ const inputStyle: CSSProperties = {
   fontFamily: FF.sans, transition: "border-color 0.15s",
 };
 
-const labelStyle: CSSProperties = {
+export const labelStyle: CSSProperties = {
   fontFamily: FF.mono, fontSize: 11, fontWeight: 500, color: C.t3,
   letterSpacing: "0.14em", textTransform: "uppercase",
   display: "block", marginBottom: 8,
@@ -113,18 +113,20 @@ function btnStyle(variant: "solid" | "ghost", extra: CSSProperties = {}): CSSPro
   return { ...base, ...v, ...extra };
 }
 
-function PasswordInput({
+export function PasswordInput({
   value,
   onChange,
   placeholder,
   id,
   testId,
+  autoComplete = "current-password",
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   id?: string;
   testId?: string;
+  autoComplete?: string;
 }) {
   const [show, setShow] = useState(false);
   return (
@@ -136,7 +138,7 @@ function PasswordInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder ?? "Password"}
         data-testid={testId}
-        autoComplete="current-password"
+        autoComplete={autoComplete}
         style={{ ...inputStyle, padding: "12px 44px 12px 14px" }}
         onFocus={(e) => (e.currentTarget.style.borderColor = C.hair)}
         onBlur={(e) => (e.currentTarget.style.borderColor = C.line)}
@@ -150,6 +152,7 @@ function PasswordInput({
           display: "flex", alignItems: "center",
         }}
         tabIndex={-1}
+        aria-label={show ? "Hide password" : "Show password"}
         data-testid="button-toggle-password"
       >
         {show ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -159,7 +162,7 @@ function PasswordInput({
 }
 
 // Shared dark chrome (nav + footer) so every view matches the landing.
-function Shell({ back, children }: { back: ReactNode; children: ReactNode }) {
+export function Shell({ back, children }: { back: ReactNode; children: ReactNode }) {
   const { tenant } = useTenant();
   return (
     <div style={{ minHeight: "100vh", background: C.bg, color: C.t1, fontFamily: FF.sans, display: "flex", flexDirection: "column" }}>
@@ -379,7 +382,13 @@ function AuthForm({
           onChange={setPassword}
           placeholder={isRegister ? "At least 8 characters" : "Your password"}
           testId="input-password"
+          autoComplete={isRegister ? "new-password" : "current-password"}
         />
+        {!isRegister && (
+          <div style={{ marginTop: 10, textAlign: "right" }}>
+            <a href="/forgot-password" data-testid="link-forgot-password" style={{ color: C.t2, fontSize: 13, fontFamily: FF.sans }}>Forgot your password?</a>
+          </div>
+        )}
       </div>
 
       {error && (

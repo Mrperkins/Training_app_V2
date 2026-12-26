@@ -178,7 +178,9 @@ steps:
         echo "Wiring secrets: $$SECRETS"
         # GCS object storage: only wire the driver when a bucket is configured
         # (empty GCS_BUCKET with driver=gcs would break uploads at runtime).
-        ENVVARS="NODE_ENV=production,CLOUD_SQL_INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_INSTANCE}"
+        # Links in emails and Stripe redirects use the app's own address. Set it
+        # here: --set-env-vars drops anything typed into the Cloud Run console.
+        ENVVARS="NODE_ENV=production,CLOUD_SQL_INSTANCE_CONNECTION_NAME=${_CLOUD_SQL_INSTANCE},APP_URL=https://aithos.fit,PUBLIC_APP_URL=https://aithos.fit"
         if [ -n "${_GCS_BUCKET}" ]; then
           ENVVARS="$$ENVVARS,OBJECT_STORAGE_DRIVER=gcs,GCS_BUCKET=${_GCS_BUCKET}"
         fi

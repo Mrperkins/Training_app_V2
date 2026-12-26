@@ -125,6 +125,7 @@ export async function setupAuth(app: Express) {
               firstName: profile.name?.givenName ?? null,
               lastName: profile.name?.familyName ?? null,
               profileImageUrl: photo,
+              ...(email ? { emailVerifiedAt: new Date() } : {}),
             });
             done(null, { claims: { sub: user.id }, authMethod: "google" });
           } catch (err) {

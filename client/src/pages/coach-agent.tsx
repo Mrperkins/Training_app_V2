@@ -287,7 +287,7 @@ export default function CoachAgentPage() {
   });
 
   return (
-    <div style={{ minHeight: "100vh", background: D.bg, color: D.t1, fontFamily: D.sans, display: "flex", flexDirection: "column", maxWidth: 760, margin: "0 auto" }} data-testid="page-coach-agent">
+    <div style={{ minHeight: "calc(100dvh - 57px - 80px)", background: D.bg, color: D.t1, fontFamily: D.sans, display: "flex", flexDirection: "column", maxWidth: 760, margin: "0 auto" }} data-testid="page-coach-agent">
       {/* Header */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "20px 16px 12px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -385,7 +385,7 @@ export default function CoachAgentPage() {
       )}
 
       {/* Composer */}
-      <div style={{ padding: "10px 16px 18px", borderTop: `1px solid ${D.border}` }}>
+      <div data-testid="composer" style={{ position: "sticky", bottom: "calc(58px + env(safe-area-inset-bottom, 0px))", zIndex: 20, background: D.bg, padding: "10px 16px 14px", borderTop: `1px solid ${D.border}` }}>
         {/* Attached-image thumbnail */}
         {attach && (
           <div data-testid="attach-thumb" style={{ position: "relative", display: "inline-block", marginBottom: 8 }}>
@@ -429,10 +429,10 @@ export default function CoachAgentPage() {
         )}
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input ref={fileRef} type="file" accept="image/*" capture="environment" style={{ display: "none" }} data-testid="input-coach-image" onChange={(e) => { onPickImage(e.target.files?.[0]); e.target.value = ""; }} />
-          <button onClick={() => fileRef.current?.click()} disabled={pending} data-testid="button-attach-image" title="Attach image" style={iconBtn(D)}>
+          <button onClick={() => fileRef.current?.click()} disabled={pending} data-testid="button-attach-image" aria-label="Attach image" title="Attach image" style={iconBtn(D)}>
             <ImagePlus size={18} />
           </button>
-          <button onClick={toggleMic} disabled={pending} data-testid="button-mic" title="Voice input" style={iconBtn(D, recording)}>
+          <button onClick={toggleMic} disabled={pending} data-testid="button-mic" aria-label="Voice input" title="Voice input" style={iconBtn(D, recording)}>
             {recording ? <Square size={16} /> : <Mic size={18} />}
           </button>
           {liveCap?.configured && (
@@ -446,9 +446,10 @@ export default function CoachAgentPage() {
             onKeyDown={(e) => { if (e.key === "Enter") send(draft); }}
             placeholder={recording ? "Listening…" : "Message your team…"}
             data-testid="input-coach-message"
-            style={{ flex: 1, padding: "11px 14px", borderRadius: 10, background: D.card, border: `1px solid ${D.border}`, color: D.t1, fontSize: 14 }}
+            aria-label="Message your team"
+            style={{ flex: 1, minWidth: 0, padding: "11px 14px", borderRadius: 10, background: D.card, border: `1px solid ${D.border}`, color: D.t1, fontSize: 14 }}
           />
-          <button onClick={() => send(draft)} disabled={pending || (!draft.trim() && !attach)} data-testid="button-send" style={{ padding: "0 16px", height: 42, borderRadius: 10, background: D.volt, color: C.ink, border: "none", fontWeight: 800, cursor: "pointer", opacity: pending || (!draft.trim() && !attach) ? 0.5 : 1 }}>
+          <button onClick={() => send(draft)} disabled={pending || (!draft.trim() && !attach)} data-testid="button-send" aria-label="Send" style={{ flexShrink: 0, padding: "0 14px", height: 42, borderRadius: 10, background: D.volt, color: C.ink, border: "none", fontWeight: 800, cursor: "pointer", opacity: pending || (!draft.trim() && !attach) ? 0.5 : 1 }}>
             <Send size={17} />
           </button>
         </div>

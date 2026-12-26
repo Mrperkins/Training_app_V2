@@ -23,7 +23,6 @@ import {
   CheckCircle2,
   Lock,
   BarChart2,
-  Camera,
   Trophy,
   Target,
   User,
@@ -53,7 +52,6 @@ import { asDate } from "@/lib/dates";
 type VisibilitySettings = {
   showWeight: boolean;
   showWorkoutHistory: boolean;
-  showProgressPhotos: boolean;
   showPersonalRecords: boolean;
   showGoals: boolean;
 };
@@ -81,14 +79,14 @@ type PublicProgressData = {
   };
   bodyComposition?: {
     bodyFatPercent: number | null;
-    leanMassLb: number | null;
+    leanMass: number | null;
   };
   workoutHistory?: {
     totalSessions: number;
-    recentSessions: Array<{ date: string; name: string; duration: number }>;
+    recentSessions: Array<{ date: string; name: string; duration: number | null }>;
   };
   personalRecords?: Array<{ exercise: string; weight: number; unit: string; date: string }>;
-  goals?: Array<{ name: string; targetValue: number; currentValue: number; unit: string; percent: number }>;
+  goals?: Array<{ name: string; percent: number }>;
   expiresAt: string | null;
 };
 
@@ -145,12 +143,6 @@ const VISIBILITY_FIELDS: Array<{
     icon: <Calendar size={14} color={C.volt} />,
   },
   {
-    key: "showProgressPhotos",
-    label: "Progress Photos",
-    description: "Your logged before / after photos",
-    icon: <Camera size={14} color={C.amber} />,
-  },
-  {
     key: "showPersonalRecords",
     label: "Personal Records",
     description: "Best lifts and PRs across all tracked exercises",
@@ -175,7 +167,6 @@ const DEFAULT_VISIBILITY: VisibilitySettings = {
   showWeight: false,
   showWorkoutHistory: true,
   showPersonalRecords: true,
-  showProgressPhotos: false,
   showGoals: true,
 };
 
@@ -435,6 +426,9 @@ function CreateShareDialog({
           border: `1px solid ${C.seam}`,
           color: C.t1,
           maxWidth: 480,
+          width: "calc(100vw - 32px)",
+          maxHeight: "calc(100dvh - 32px)",
+          overflowY: "auto",
         }}
       >
         <DialogHeader>
@@ -573,6 +567,7 @@ function CreateShareDialog({
           </Button>
           <Button
             onClick={() => createMut.mutate()}
+            data-testid="button-create-share-link"
             disabled={createMut.isPending}
             style={{
               background: C.volt,
@@ -618,6 +613,7 @@ function CreatedDialog({
           border: `1px solid ${C.seam}`,
           color: C.t1,
           maxWidth: 440,
+          width: "calc(100vw - 32px)",
           textAlign: "center",
         }}
       >
@@ -1086,7 +1082,7 @@ export function ProgressSharePublicView() {
                 lineHeight: 1,
               }}
             >
-              {athlete.firstName} {athlete.lastInitial}.
+              {athlete.firstName}{athlete.lastInitial ? ` ${athlete.lastInitial}.` : ""}
             </div>
             <div style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)", marginTop: 3 }}>
               Athlete progress — read only view
@@ -1181,7 +1177,7 @@ export function ProgressSharePublicView() {
                 </div>
               </div>
             )}
-            {data.bodyComposition?.leanMassLb != null && (
+            {data.bodyComposition?.leanMass != null && (
               <div
                 style={{
                   background: C.ink3,
@@ -1202,8 +1198,8 @@ export function ProgressSharePublicView() {
                     fontFamily: "var(--font-display)",
                   }}
                 >
-                  {data.bodyComposition.leanMassLb.toFixed(1)}
-                  <span style={{ fontSize: 13, color: C.t4, marginLeft: 3 }}>lb</span>
+                  {data.bodyComposition.leanMass.toFixed(1)}
+                  <span style={{ fontSize: 13, color: C.t4, marginLeft: 3 }}>{data.weight.unit}</span>
                 </div>
               </div>
             )}
@@ -1268,7 +1264,7 @@ export function ProgressSharePublicView() {
                     </div>
                   </div>
                   <div style={{ color: C.t4, fontSize: 12, fontFamily: "var(--font-sans)" }}>
-                    {s.duration} min
+                    {s.duration != null ? `${s.duration} min` : ""}
                   </div>
                 </div>
               ))}
@@ -1345,9 +1341,6 @@ export function ProgressSharePublicView() {
                   <div style={{ color: C.t2, fontSize: 13, fontWeight: 600, fontFamily: "var(--font-sans)" }}>
                     {g.name}
                   </div>
-                  <div style={{ color: C.t4, fontSize: 11, fontFamily: "var(--font-sans)" }}>
-                    {g.currentValue} / {g.targetValue} {g.unit}
-                  </div>
                 </div>
                 <div
                   style={{
@@ -1380,19 +1373,6 @@ export function ProgressSharePublicView() {
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {/* ── Progress Photos notice ── */}
-      {visibility.showProgressPhotos && (
-        <div style={card} data-testid="public-section-photos">
-          <div style={sectionTitle}>
-            <Camera size={15} color={C.amber} />
-            Progress Photos
-          </div>
-          <div style={{ color: C.t4, fontSize: 13, fontFamily: "var(--font-sans)" }}>
-            Progress photo sharing is available in the {brandName()} mobile app.
           </div>
         </div>
       )}

@@ -11,6 +11,7 @@
  */
 export type Rule = "delete" | "clear" | "keep";
 export const USER_COLUMNS: Record<string, Record<string, Rule>> = {
+  account_tokens: { user_id: "delete" },
   acl_test_results: { user_id: "delete", coach_user_id: "clear" },
   affiliates: { user_id: "keep" },
   ai_credit_balances: { user_id: "delete" },

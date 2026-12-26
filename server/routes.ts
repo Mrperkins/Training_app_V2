@@ -5335,7 +5335,13 @@ export async function registerRoutes(
         lastName: parsed.data.lastName === undefined ? current.lastName : parsed.data.lastName,
         profileImageUrl: current.profileImageUrl,
         passwordHash: current.passwordHash,
+        // A new address hasn't been confirmed by anyone yet.
+        ...(parsed.data.email && parsed.data.email !== current.email ? { emailVerifiedAt: null } : {}),
       });
+      if (updated.email && updated.email !== current.email) {
+        const { sendVerification } = await import("./account-email");
+        void sendVerification(req, userId).catch((e) => console.error("Verification email failed:", e));
+      }
       res.json(toPublicUser(updated));
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -5347,7 +5353,7 @@ export async function registerRoutes(
       const userId = getUserId(req);
       const Schema = z.object({
         currentPassword: z.string().min(1),
-        newPassword: z.string().min(8, "Password must be at least 8 characters"),
+        newPassword: z.string(),
       });
       const parsed = Schema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid input" });
@@ -5362,6 +5368,9 @@ export async function registerRoutes(
       }
       const ok = await bcrypt.compare(parsed.data.currentPassword, user.passwordHash);
       if (!ok) return res.status(401).json({ message: "Current password is incorrect" });
+      const { passwordProblem } = await import("@shared/password");
+      const weak = passwordProblem(parsed.data.newPassword, user.email);
+      if (weak) return res.status(400).json({ message: weak });
       const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
       await authStorage.upsertUser({
         id: userId,
@@ -5371,6 +5380,8 @@ export async function registerRoutes(
         profileImageUrl: user.profileImageUrl,
         passwordHash: newHash,
       });
+      const { endOtherSessions } = await import("./account-email");
+      await endOtherSessions(userId, req.sessionID);
       res.json({ ok: true });
     } catch (e: any) {
       res.status(500).json({ message: e.message });
@@ -23657,23 +23668,24 @@ async function registerWearableAndBillingRoutes(
   app.post("/api/progress-share/tokens", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
+      // The same names the page uses. The server used to expect others, fell
+      // back to its own defaults, and ignored what the athlete had switched off.
       const schema = z.object({
-        label: z.string().max(100).optional(),
+        label: z.string().max(100).nullish(),
         visibilitySettings: z.object({
-          showWeight: z.boolean().default(true),
-          showWorkouts: z.boolean().default(true),
-          showPhotos: z.boolean().default(false),
-          showPRs: z.boolean().default(true),
-          showGoals: z.boolean().default(false),
-        }).default({}),
-        expiresAt: z.string().datetime().optional(),
+          showWeight: z.boolean(),
+          showWorkoutHistory: z.boolean(),
+          showPersonalRecords: z.boolean(),
+          showGoals: z.boolean(),
+        }),
+        expiresAt: z.string().datetime().nullish(),
       });
       const data = schema.parse(req.body);
       const token = crypto.randomBytes(16).toString("hex");
       const row = await storage.createProgressShareToken({
         userId,
         token,
-        label: data.label,
+        label: data.label ?? null,
         visibilitySettings: data.visibilitySettings,
         expiresAt: data.expiresAt ? new Date(data.expiresAt) : undefined,
       });
@@ -23699,32 +23711,69 @@ async function registerWearableAndBillingRoutes(
         return res.status(410).json({ message: "This share link has expired" });
       }
       await storage.incrementProgressShareViewCount(String(req.params.token));
-      const vis = (tokenRow.visibilitySettings || {}) as Record<string, boolean>;
-      const profile = await storage.getUserProfile(tokenRow.userId);
-      const result: Record<string, unknown> = {
-        athleteName: profile ? `${(profile.name || "Athlete").split(" ")[0]} ${((profile.name || "").split(" ")[1] || "").charAt(0)}.` : "Athlete",
-        sport: profile?.pathway || "fitness",
+      res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+      const saved = (tokenRow.visibilitySettings || {}) as Record<string, unknown>;
+      // Only what was switched on. A link made before 2026-12-25 doesn't hold
+      // the athlete's real choices beyond weight, so it shows nothing else.
+      const visibility = {
+        showWeight: saved.showWeight === true,
+        showWorkoutHistory: saved.showWorkoutHistory === true,
+        showPersonalRecords: saved.showPersonalRecords === true,
+        showGoals: saved.showGoals === true,
       };
-      if (vis.showWeight) {
-        const bio = await storage.getBodyCompositionEntries(tokenRow.userId).catch(() => []);
-        result.bodyComposition = bio.slice(0, 10);
+      const owner = tokenRow.userId;
+      const profile = await storage.getUserProfile(owner);
+      if (!profile || profile.accountDeletedAt) return res.status(404).json({ message: "Share link not found or expired" });
+      const [first, ...rest] = (profile.name || "Athlete").trim().split(/\s+/);
+      const unit = profile.unitWeight === "kg" ? "kg" : "lb";
+      const inUnit = (lb: number) => Math.round((unit === "kg" ? lb / 2.20462262 : lb) * 10) / 10;
+      const day = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
+      const result: Record<string, unknown> = {
+        athlete: { firstName: first, lastInitial: (rest[rest.length - 1] ?? "").charAt(0) },
+        visibility,
+        expiresAt: day(tokenRow.expiresAt),
+      };
+      if (visibility.showWeight) {
+        const body = await storage.getBodyCompositionEntries(owner);
+        const latest = <K extends "weight" | "bodyFatPercent" | "leanMassLb">(k: K) => body.find((b) => b[k] != null)?.[k] ?? null;
+        const w = latest("weight") ?? profile.currentWeightLb ?? null;
+        const lean = latest("leanMassLb");
+        result.weight = {
+          current: w == null ? null : inUnit(w), unit,
+          trend: body.filter((b) => b.weight != null).slice(0, 10).reverse().map((b) => ({ date: day(b.recordedAt), value: inUnit(b.weight!) })),
+        };
+        result.bodyComposition = { bodyFatPercent: latest("bodyFatPercent"), leanMass: lean == null ? null : inUnit(lean) };
       }
-      if (vis.showWorkouts) {
-        const logs = await storage.getAllWorkoutLogs(tokenRow.userId).catch(() => []);
-        result.recentWorkouts = logs.slice(0, 10).map(l => ({ date: l.completedAt, name: "Workout" }));
+      const logs = visibility.showWorkoutHistory || visibility.showPersonalRecords
+        ? (await storage.getAllWorkoutLogs(owner)).filter((l) => l.completedAt) : [];
+      if (visibility.showWorkoutHistory) {
+        result.workoutHistory = {
+          totalSessions: logs.length,
+          recentSessions: await Promise.all(logs.slice(0, 10).map(async (l) => ({
+            date: day(l.completedAt),
+            name: (l.programWorkoutId ? (await storage.getProgramWorkout(l.programWorkoutId))?.dayLabel : null) || "Workout",
+            // Older rows hold seconds, newer ones minutes.
+            duration: l.duration == null ? null : l.duration > 600 ? Math.round(l.duration / 60) : l.duration,
+          }))),
+        };
       }
-      if (vis.showPRs) {
-        const allSets = await storage.getAllSetLogs(tokenRow.userId).catch(() => []);
-        const allWl = await storage.getAllWorkoutLogs(tokenRow.userId).catch(() => []);
-        const wlIds = new Set(allWl.map(w => w.id));
-        const bestByEx = new Map<number, { exerciseId: number; e1rm: number; weight: number; reps: number }>();
-        for (const s of allSets) {
-          if (!s.completed || !s.weight || !s.reps || !wlIds.has(s.workoutLogId)) continue;
+      if (visibility.showPersonalRecords) {
+        const when = new Map(logs.map((l) => [l.id, l.completedAt]));
+        const names = new Map((await storage.getExercises()).map((e) => [e.id, e.name]));
+        const best = new Map<number, { e1rm: number; weight: number; date: string | null }>();
+        for (const s of await storage.getAllSetLogs(owner)) {
+          if (!s.completed || !s.weight || !s.reps || !when.has(s.workoutLogId)) continue;
           const e1rm = s.weight * (1 + s.reps / 30);
-          const ex = bestByEx.get(s.exerciseId);
-          if (!ex || e1rm > ex.e1rm) bestByEx.set(s.exerciseId, { exerciseId: s.exerciseId, e1rm, weight: s.weight, reps: s.reps });
+          if (e1rm > (best.get(s.exerciseId)?.e1rm ?? 0)) best.set(s.exerciseId, { e1rm, weight: s.weight, date: day(when.get(s.workoutLogId)) });
         }
-        result.personalRecords = Array.from(bestByEx.values()).sort((a, b) => b.e1rm - a.e1rm).slice(0, 10);
+        result.personalRecords = Array.from(best).sort((a, b) => b[1].e1rm - a[1].e1rm).slice(0, 10)
+          .map(([id, r]) => ({ exercise: names.get(id) ?? "Lift", weight: inUnit(r.weight), unit, date: r.date }));
+      }
+      if (visibility.showGoals) {
+        const { readProgressForUser } = await import("./goal-tracker");
+        result.goals = (await readProgressForUser(owner)).filter((g) => g.goal.status === "active").map((g) => ({
+          name: g.goal.title, percent: Math.round(g.percent * 100),
+        }));
       }
       res.json(result);
     } catch (e: any) { res.status(500).json({ message: e.message }); }
