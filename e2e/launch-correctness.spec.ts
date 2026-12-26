@@ -10,7 +10,7 @@ async function coachAndAthlete(page: Page, browser: import("@playwright/test").B
 }
 
 test("an invite asks first, says what the coach will see, and she can leave", async ({ page, browser }) => {
-  await athleteWithProgram(page, uniqueEmail("linvite"));
+  await athleteWithProgram(page);
   const { coach, token } = await coachAndAthlete(page, browser);
   await page.goto(`/join/${token}`);
   await expect(page.getByTestId("list-invite-sharing")).toContainText("pain reports", { timeout: 20_000 });
@@ -29,7 +29,7 @@ test("an invite asks first, says what the coach will see, and she can leave", as
 });
 
 test("a coach's check-in reaches the athlete's Home and she can answer it", async ({ page, browser }) => {
-  await athleteWithProgram(page, uniqueEmail("lcheck"));
+  await athleteWithProgram(page);
   const { coach, token } = await coachAndAthlete(page, browser);
   expect((await page.request.post(`/api/coach/invite/${token}/accept`)).ok()).toBeTruthy();
   const [c] = await json<{ clientUserId: string }[]>(coach.request, "/api/coach/clients");
@@ -43,7 +43,7 @@ test("a coach's check-in reaches the athlete's Home and she can answer it", asyn
 });
 
 test("opening a workout isn't a session; a weigh-in is her weight", async ({ page }) => {
-  await athleteWithProgram(page, uniqueEmail("lopen"));
+  await athleteWithProgram(page);
   const up = await json<{ id: number }>(page.request, "/api/user-program/active").catch(() => null);
   if (up?.id) await page.request.post("/api/workout-logs", { data: { userProgramId: up.id } });
   expect((await json<{ totalWorkouts: number }>(page.request, "/api/adherence")).totalWorkouts).toBe(0);
@@ -73,7 +73,7 @@ test("sign-up needs the terms and age box", async ({ page }) => {
 });
 
 test("a competition plan shows its intensity, in her units", async ({ page }) => {
-  await athleteWithProgram(page, uniqueEmail("lcomp"));
+  await athleteWithProgram(page);
   const date = new Date(Date.now() + 100 * 86_400_000).toISOString().slice(0, 10);
   const r = await page.request.post("/api/competition-goals", { data: { name: "Meet", competitionDate: date, sport: "powerlifting", targetTotalKg: 500 } });
   expect(r.ok(), await r.text()).toBeTruthy();

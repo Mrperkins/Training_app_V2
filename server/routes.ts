@@ -19812,6 +19812,7 @@ Rules:
         duration: Math.round(input.durationSeconds / 60),
         notes: [input.notes ?? `Quick workout: ${planName ?? session.intent}`, ...performedLines].join("\n").slice(0, 4000),
         sessionType: "micro",
+        isFinished: true, // recorded once she finishes it
       });
       const workoutLogId = log.id;
 
