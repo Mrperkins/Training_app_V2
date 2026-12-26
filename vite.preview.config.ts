@@ -14,7 +14,7 @@ export default defineConfig(mergeConfig(normal, {
     name: "preview-public-asset-paths",
     enforce: "pre" as const,
     transform(code: string, id: string) {
-      if (!id.includes("/client/src/") || !/\.(tsx?|jsx?|css)$/.test(id)) return;
+      if (!/\/(client\/src|shared)\//.test(id) || !/\.(tsx?|jsx?|css)$/.test(id)) return;
       return code.replace(/(["'`(])\/(?!\/)/g, (match, prefix, offset) => {
         const rest = code.slice(offset + match.length);
         return assetNames.some(n => rest.startsWith(n) && (n.endsWith("/") || /["'`?#)]/.test(rest[n.length] || "")))

@@ -92,7 +92,7 @@ let state: State = (() => {
 })();
 const save = () => { try { sessionStorage.setItem(key + ":state", JSON.stringify(state)); } catch { /* quota */ } };
 
-let prefs: Record<string, string> = { skinPreference: "signature", themePreference: "dark", unitWeight: "lb", unitDistance: "mi", timeFormat: "12h" };
+let prefs: Record<string, string> = { skinPreference: "signature", themePreference: "dark", unitWeight: "lb", unitDistance: "mi", timeFormat: "12h", language: "en" };
 try { prefs = { ...prefs, ...JSON.parse(sessionStorage.getItem(key + ":prefs") || "{}") }; } catch { /* ignore */ }
 let meals = [{ id: 1, mealType: "breakfast", foodName: "Greek yogurt and oats", calories: 430, proteinG: 32, carbsG: 52, fatG: 10 }, { id: 2, mealType: "lunch", foodName: "Chicken and rice bowl", calories: 610, proteinG: 48, carbsG: 70, fatG: 16 }];
 let hydration = [{ id: 1, amountMl: 500 }, { id: 2, amountMl: 750 }];
