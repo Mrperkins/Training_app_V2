@@ -4,11 +4,10 @@
  * Generates and adjusts rehab programs based on pain reports + DRA flags + clearance status.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import { askClaude, claudeConfigured } from "./claude";
 import { z } from "zod";
 import type { ExtractedProgram } from "./program-document-extractor";
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 /**
  * Rehab Intake — clinically-validated screening instruments combined for a
@@ -231,8 +230,7 @@ Relieving factors per region: ${review.intake.painRegions.map(p => `${p.region}:
 
 Return the Program JSON only.`;
 
-  const response = await anthropic.messages.create({
-    model: "claude-sonnet-4-5",
+  const response = await askClaude({
     max_tokens: 4500,
     system: REHAB_SYSTEM_PROMPT,
     messages: [{ role: "user", content: userMsg }],

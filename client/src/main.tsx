@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { installErrorReporting } from "./lib/monitor";
 import "./index.css";
 import { migrateLegacyStorage } from "./lib/storage-migration";
 import { installAiLimitInterceptor } from "./lib/ai-limit";
@@ -12,6 +13,7 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
   if (viewport) viewport.content += ", maximum-scale=1";
 }
 
+installErrorReporting();
 migrateLegacyStorage();
 installAiLimitInterceptor();
 

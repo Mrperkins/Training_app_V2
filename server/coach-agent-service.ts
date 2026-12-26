@@ -3,7 +3,7 @@
 // proposed (unexecuted) action. Writes are never performed here — the client
 // confirms and calls the existing gated endpoints.
 
-import Anthropic from "@anthropic-ai/sdk";
+import { askClaude, claudeConfigured } from "./claude";
 import { storage } from "./storage";
 import {
   PROPOSE_ACTION_TOOL, TEAM_CHAT_TOOL_RULES, validateProposedAction,
@@ -12,12 +12,7 @@ import {
 import { buildTeamBrief, buildTeamSystemPrompt, routeSpecialist, TEAM_ROLES, type TeamRole } from "./team-brain";
 import { normalizeTurns } from "@shared/team";
 
-const anthropic = new Anthropic({
-  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
-  baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL,
-});
 
-const COACH_MODEL = "claude-sonnet-4-6";
 
 /** The shared team brief (memory, live signals, today's plan, team log). */
 async function buildAthleteContext(userId: string): Promise<string> {
@@ -114,8 +109,7 @@ export async function runCoachAgentTurn(
   let action: CoachAction | null = null;
   let degraded = false;
   try {
-    const resp = await anthropic.messages.create({
-      model: COACH_MODEL,
+    const resp = await askClaude({
       max_tokens: 700,
       system,
       tools: [PROPOSE_ACTION_TOOL as any],

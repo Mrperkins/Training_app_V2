@@ -4,7 +4,7 @@
  * Parses uploaded lab PDFs/images into structured biomarker values. Per-lab-type parsers all return a `LabParsedValues` union.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import { askClaude, claudeConfigured } from "./claude";
 import type { LabReportType } from "@shared/schema";
 
 // pdf-parse has no proper ESM default export. Lazy-load it via dynamic import()
@@ -22,12 +22,6 @@ async function pdfParse(buf: Buffer): Promise<{ text: string }> {
 // Prefer the Replit-managed AI integration credentials when present (their
 // gateway proxies through `AI_INTEGRATIONS_ANTHROPIC_BASE_URL`); fall back to
 // a raw `ANTHROPIC_API_KEY` for local/CI runs that don't use the integration.
-const anthropic = new Anthropic({
-  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY,
-  ...(process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL
-    ? { baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL }
-    : {}),
-});
 
 // ── Field shapes per report type ─────────────────────────────────────────
 // All fields are nullable. The AI is instructed to return null (not a
@@ -262,8 +256,7 @@ export async function extractLabReport(opts: {
     ];
   }
 
-  const response = await anthropic.messages.create({
-    model: "claude-sonnet-4-5",
+  const response = await askClaude({
     max_tokens: 2000,
     system: SYSTEM_PROMPT,
     messages: [{ role: "user", content: userContent }],

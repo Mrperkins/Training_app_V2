@@ -1,5 +1,6 @@
 import { Component, ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { reportClientError } from '@/lib/monitor';
 import { Button } from '@/components/ui/button';
 
 interface Props {
@@ -29,6 +30,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error) {
     console.error('Error caught by boundary:', error);
+    reportClientError(error);
   }
 
   handleReload = () => {

@@ -13,7 +13,7 @@ test("integrationStatus reports each integration as configured per env", () => {
   const status = integrationStatus(env);
   const by = Object.fromEntries(status.map((s) => [s.name, s.configured]));
   assert.equal(by["Database"], true);
-  assert.equal(by["Anthropic (AI)"], true);
+  assert.equal(by["Claude (AI)"], true);
   assert.equal(by["Twilio (SMS)"], false);       // missing auth token
   assert.equal(by["Web Push (VAPID)"], false);    // not set
   assert.equal(by["Stripe (billing)"], false);

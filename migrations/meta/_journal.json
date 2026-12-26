@@ -169,6 +169,13 @@
       "when": 1798265568774,
       "tag": "0023_terms_accepted",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798267818385,
+      "tag": "0024_site_stats",
+      "breakpoints": true
     }
   ]
 }

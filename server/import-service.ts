@@ -8,10 +8,9 @@ import * as XLSX from "xlsx";
 import Papa from "papaparse";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import Anthropic from "@anthropic-ai/sdk";
+import { askClaude, claudeConfigured } from "./claude";
 import { CLIENT_IMPORT_FIELDS, type ClientImportField } from "@shared/schema";
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const JWT_SECRET: string = (() => {
   const s = process.env.SESSION_SECRET ?? process.env.MAGIC_LINK_SECRET;
@@ -125,10 +124,9 @@ export async function aiMapColumns(
   sampleRows: Record<string, string>[],
 ): Promise<ImportMapping> {
   if (headers.length === 0) return {};
-  if (!process.env.ANTHROPIC_API_KEY) return heuristicMap(headers);
+  if (!claudeConfigured()) return heuristicMap(headers);
   try {
-    const completion = await anthropic.messages.create({
-      model: "claude-sonnet-4-6",
+    const completion = await askClaude({
       max_tokens: 800,
       messages: [
         {
@@ -185,10 +183,9 @@ export interface TranslatedProgram {
 }
 export async function translateHistoricalProgram(text: string): Promise<TranslatedProgram | null> {
   if (!text || !text.trim()) return null;
-  if (!process.env.ANTHROPIC_API_KEY) return null;
+  if (!claudeConfigured()) return null;
   try {
-    const completion = await anthropic.messages.create({
-      model: "claude-sonnet-4-6",
+    const completion = await askClaude({
       max_tokens: 1500,
       messages: [{
         role: "user",

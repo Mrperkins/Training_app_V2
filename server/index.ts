@@ -8,6 +8,7 @@ import { WEARABLES_ENABLED } from "@shared/features";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import compression from "compression";
+import { reportError } from "./error-report";
 import { applyHardening } from "./hardening";
 import { serveStatic } from "./static";
 import { createServer } from "http";
@@ -85,10 +86,23 @@ app.use((req, res, next) => {
       }
 
       log(logLine);
+      // 503 is the app saying "not set up" or "starting", not a fault.
+      if (res.statusCode >= 500 && res.statusCode !== 503) {
+        const route = typeof req.route?.path === "string" ? req.route.path : path;
+        const said = typeof capturedJsonResponse?.message === "string" ? capturedJsonResponse.message : `HTTP ${res.statusCode}`;
+        reportError(new Error(said), { service: "server", at: `${req.method} ${route}` });
+      }
     }
   });
 
   next();
+});
+
+process.on("unhandledRejection", (e) => { reportError(e, { service: "server", at: "unhandled rejection" }); });
+process.on("uncaughtException", (e) => {
+  reportError(e, { service: "server", at: "uncaught exception" });
+  // State is unknown after this: exit, and Cloud Run starts a clean copy.
+  setTimeout(() => process.exit(1), 200);
 });
 
 (async () => {

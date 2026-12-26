@@ -30,6 +30,7 @@ import { CoachSlideMenu, CoachDesktopSidebar } from "@/components/coach-slide-me
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
 import { resolveUiMode } from "@shared/ui-mode";
 import { C, Ic, Dots, tint } from "@/lib/volt";
+import { track } from "@/lib/monitor";
 import { lazyPage } from "@/lib/lazy-page";
 
 // Each page is its own download: a visitor reading the landing page used to
@@ -1013,6 +1014,11 @@ function AppLayout() {
     try { localStorage.removeItem("aithos_return_to"); } catch {}
     window.location.href = returnTo;
   }, [user, roleLoading, location]);
+
+  // Signed out on the front page: a visit to count.
+  useEffect(() => {
+    if (!isLoading && !user && !onCoachHost && window.location.pathname === "/") track("landing_view");
+  }, [isLoading, !!user, onCoachHost]);
 
   const { data: affFlag, isSuccess: affFlagLoaded } = useQuery<{ enabled: boolean }>({
     queryKey: ["/api/affiliate/feature-flag"],

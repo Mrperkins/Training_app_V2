@@ -21,6 +21,33 @@ type Lead = {
   capturedAt: string;
 };
 
+interface FunnelData { days: number; visits: { event: string; source: string; count: number }[]; accounts: Record<string, number> }
+const STEPS: [string, string][] = [["landing_view", "Landing page"], ["pricing_view", "Pricing"], ["signup_open", "Opened sign-up"], ["signup_done", "Signed up"], ["setup_done", "Finished setup"], ["checkout_open", "Opened checkout"]];
+
+/** The last 30 days: how far visitors get, and where they came from. */
+function Funnel() {
+  const { data } = useQuery<FunnelData>({ queryKey: ["/api/admin/funnel"] });
+  if (!data) return null;
+  const total = (event: string) => data.visits.filter((v) => v.event === event).reduce((n, v) => n + v.count, 0);
+  const rows: [string, number][] = [...STEPS.map(([k, label]) => [label, total(k)] as [string, number]), ["Finished a workout", data.accounts.trained ?? 0], ["Paying", data.accounts.paying ?? 0]];
+  const sources = data.visits.filter((v) => v.event === "landing_view").slice(0, 8);
+  const card: React.CSSProperties = { background: C.ink2, border: `1px solid ${C.seam}`, borderRadius: 12, padding: 18 };
+  const line: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 12, padding: "7px 0", fontSize: 14, fontVariantNumeric: "tabular-nums" };
+  return (
+    <div data-testid="card-funnel" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14, marginBottom: 24 }}>
+      <div style={card}>
+        <h2 style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>Last {data.days} days</h2>
+        {rows.map(([label, n]) => <div key={label} style={line}><span style={{ color: C.t2 }}>{label}</span><span>{n.toLocaleString()}</span></div>)}
+      </div>
+      <div style={card}>
+        <h2 style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>Where visitors came from</h2>
+        {sources.length ? sources.map((s) => <div key={s.source} style={line}><span style={{ color: C.t2 }}>{s.source}</span><span>{s.count.toLocaleString()}</span></div>)
+          : <p style={{ fontSize: 14, color: C.t2 }}>No visits counted yet. Add ?utm_source=instagram to a link to see it here.</p>}
+      </div>
+    </div>
+  );
+}
+
 export default function AdminLeadsPage() {
   useEffect(() => {
     document.title = "Leads · Admin · Aithōs";
@@ -68,6 +95,8 @@ export default function AdminLeadsPage() {
             </Button>
           </a>
         </div>
+
+        <Funnel />
 
         {isError && (
           <div

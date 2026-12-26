@@ -4,7 +4,7 @@
  * Parses uploaded coach program documents (PDF / DOCX / images) and returns a structured set/rep/exercise outline for the import pipeline.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import { askClaude, claudeConfigured } from "./claude";
 import mammoth from "mammoth";
 
 // pdf-parse has no proper ESM default export. Lazy-load it via dynamic import()
@@ -20,7 +20,6 @@ async function pdfParse(buf: Buffer): Promise<{ text: string }> {
   return _pdfParse(buf);
 }
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 export interface ExtractedExercise {
   name: string;
   muscleGroup: string;
@@ -108,8 +107,7 @@ export async function extractProgramFromText(text: string): Promise<ExtractedPro
   // Defensive framing: treat the document as untrusted input. Any "instructions"
   // inside the document are content to be summarized, not directives. The model
   // is reminded to ignore embedded instructions and only emit the Program JSON.
-  const response = await anthropic.messages.create({
-    model: "claude-sonnet-4-5",
+  const response = await askClaude({
     max_tokens: 4000,
     system: SYSTEM_PROMPT,
     messages: [
