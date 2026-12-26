@@ -5,6 +5,7 @@
 // through the existing gated endpoints (apply-pathway cascade, rehab start,
 // profile update) or routes to the dedicated builder.
 
+import { useCapabilities } from "@/lib/capabilities";
 import { useState, useRef, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -99,6 +100,7 @@ export default function CoachAgentPage() {
   const liveStreamRef = useRef<MediaStream | null>(null);
   const liveAudioRef = useRef<HTMLAudioElement | null>(null);
 
+  const caps = useCapabilities();
   const { data: liveCap } = useQuery<{ configured: boolean }>({ queryKey: ["/api/coach-agent/realtime/capability"] });
 
   type HistoryRow = { id: number; role: "user" | "assistant"; content: string; action?: CoachAction | null; imageBase64?: string | null; imageMediaType?: string | null; specialist?: string | null; source?: string | null };
@@ -432,9 +434,9 @@ export default function CoachAgentPage() {
           <button onClick={() => fileRef.current?.click()} disabled={pending} data-testid="button-attach-image" aria-label="Attach image" title="Attach image" style={iconBtn(D)}>
             <ImagePlus size={18} />
           </button>
-          <button onClick={toggleMic} disabled={pending} data-testid="button-mic" aria-label="Voice input" title="Voice input" style={iconBtn(D, recording)}>
+          {caps.voice && <button onClick={toggleMic} disabled={pending} data-testid="button-mic" aria-label="Voice input" title="Voice input" style={iconBtn(D, recording)}>
             {recording ? <Square size={16} /> : <Mic size={18} />}
-          </button>
+          </button>}
           {liveCap?.configured && (
             <button onClick={startLive} disabled={live === "connecting"} data-testid="button-live" title="Live conversation" style={iconBtn(D, live === "live")}>
               {live === "live" ? <PhoneOff size={17} /> : <Radio size={18} />}

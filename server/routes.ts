@@ -18025,6 +18025,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
   app.get("/api/capabilities", (_req, res) => {
     res.json({
       ai: claudeConfigured(),
+      voice: !!(process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY),
       billing: !!process.env.STRIPE_SECRET_KEY,
     });
   });

@@ -3,11 +3,11 @@
 // configured deployment.
 import { useQuery } from "@tanstack/react-query";
 
-export interface Capabilities { ai: boolean; billing: boolean }
+export interface Capabilities { ai: boolean; voice: boolean; billing: boolean }
 
 export function useCapabilities(): Capabilities {
   const { data } = useQuery<Capabilities>({ queryKey: ["/api/capabilities"], staleTime: 10 * 60_000 });
-  return data ?? { ai: true, billing: true };
+  return data ?? { ai: true, voice: false, billing: true };
 }
 
 /** Routes that only work with an AI model configured. */
