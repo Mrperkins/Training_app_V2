@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { Title } from "@/components/community-ui";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -122,7 +123,7 @@ function ExerciseSearchDialog({
             />
           </div>
           <Select value={muscleFilter} onValueChange={setMuscleFilter}>
-            <SelectTrigger data-testid="select-muscle-filter">
+            <SelectTrigger aria-label="Muscle filter" data-testid="select-muscle-filter">
               <SelectValue placeholder="All Muscle Groups" />
             </SelectTrigger>
             <SelectContent>
@@ -230,18 +231,17 @@ function DayCard({
 
   return (
     <Card
-      className="border-0 bg-[var(--ink-2)]"
+      className="rounded-[20px] border border-[var(--seam)] bg-[var(--ink-2)]"
       data-testid={`card-day-${day.dayNumber}`}
     >
       <CardContent className="p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">
-            <Layers className="h-4 w-4 text-purple-400 shrink-0" />
             <Input
               value={day.dayLabel}
               onChange={(e) => onUpdate({ ...day, dayLabel: e.target.value })}
               className="bg-transparent border-0 p-0 h-auto text-sm font-bold focus-visible:ring-0 focus-visible:ring-offset-0"
-              data-testid={`input-day-label-${day.dayNumber}`}
+              aria-label={`Name of day ${day.dayNumber}`} data-testid={`input-day-label-${day.dayNumber}`}
             />
           </div>
           <div className="flex items-center gap-1">
@@ -299,7 +299,7 @@ function DayCard({
                   </div>
                 </div>
                 <div className="flex items-center gap-0.5">
-                  <Button
+                  <Button aria-label="Move up"
                     variant="ghost"
                     size="icon"
                     onClick={() => moveExercise(idx, "up")}
@@ -308,7 +308,7 @@ function DayCard({
                   >
                     <ChevronUp className="h-4 w-4" />
                   </Button>
-                  <Button
+                  <Button aria-label="Move down"
                     variant="ghost"
                     size="icon"
                     onClick={() => moveExercise(idx, "down")}
@@ -317,7 +317,7 @@ function DayCard({
                   >
                     <ChevronDown className="h-4 w-4" />
                   </Button>
-                  <Button
+                  <Button aria-label="Remove exercise"
                     variant="ghost"
                     size="icon"
                     onClick={() => removeExercise(idx)}
@@ -339,7 +339,7 @@ function DayCard({
                       updateExercise(idx, { sets: parseInt(v) })
                     }
                   >
-                    <SelectTrigger
+                    <SelectTrigger aria-label="Sets"
                       data-testid={`select-sets-${day.dayNumber}-${idx}`}
                     >
                       <SelectValue />
@@ -376,7 +376,7 @@ function DayCard({
                       updateExercise(idx, { rpe: parseFloat(v) })
                     }
                   >
-                    <SelectTrigger
+                    <SelectTrigger aria-label="Effort (RPE)"
                       data-testid={`select-rpe-${day.dayNumber}-${idx}`}
                     >
                       <SelectValue />
@@ -417,7 +417,7 @@ function DayCard({
                       updateExercise(idx, { progressionMode: v as ProgressionMode })
                     }
                   >
-                    <SelectTrigger
+                    <SelectTrigger aria-label="Progression mode"
                       data-testid={`select-progression-mode-${day.dayNumber}-${idx}`}
                     >
                       <SelectValue />
@@ -586,8 +586,8 @@ export default function ProgramBuilder() {
 
   return (
     <div className="max-w-lg mx-auto p-4 pb-24 space-y-4">
-      <div className="flex items-center gap-3">
-        <Button
+      <div className="grid justify-items-start gap-2">
+        <Button aria-label="Back"
           variant="ghost"
           size="icon"
           onClick={() => setLocation("/programs")}
@@ -595,24 +595,16 @@ export default function ProgramBuilder() {
         >
           <ArrowLeft className="h-5 w-5" />
         </Button>
-        <div>
-          <h1
-            className="text-lg font-black tracking-tight"
-            data-testid="text-page-title"
-          >
-            Program Builder
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            Create your custom training program
-          </p>
+        <div data-testid="text-page-title">
+          <Title sub="Lay out your week, then add the lifts.">Build a program</Title>
         </div>
       </div>
 
-      <Card className="border-0 bg-[var(--ink-2)]">
+      <Card className="rounded-[20px] border border-[var(--seam)] bg-[var(--ink-2)]">
         <CardContent className="p-4 space-y-4">
           <div>
-            <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider">
-              Program Name
+            <label className="text-[13px] font-medium text-[var(--t2)]">
+              Program name
             </label>
             <Input
               value={programName}
@@ -623,7 +615,7 @@ export default function ProgramBuilder() {
             />
           </div>
           <div>
-            <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider">
+            <label className="text-[13px] font-medium text-[var(--t2)]">
               Description (optional)
             </label>
             <Input
@@ -636,14 +628,14 @@ export default function ProgramBuilder() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider">
-                Days / Week
+              <label className="text-[13px] font-medium text-[var(--t2)]">
+                Days a week
               </label>
               <Select
                 value={String(daysPerWeek)}
                 onValueChange={(v) => updateDaysPerWeek(parseInt(v))}
               >
-                <SelectTrigger
+                <SelectTrigger aria-label="Days per week"
                   className="bg-white/5 border-[var(--ink-5)] mt-1"
                   data-testid="select-days-per-week"
                 >
@@ -659,14 +651,14 @@ export default function ProgramBuilder() {
               </Select>
             </div>
             <div>
-              <label className="text-[10px] text-[var(--t3)] uppercase tracking-wider">
-                Total Weeks
+              <label className="text-[13px] font-medium text-[var(--t2)]">
+                Weeks
               </label>
               <Select
                 value={String(totalWeeks)}
                 onValueChange={(v) => setTotalWeeks(parseInt(v))}
               >
-                <SelectTrigger
+                <SelectTrigger aria-label="Total weeks"
                   className="bg-white/5 border-[var(--ink-5)] mt-1"
                   data-testid="select-total-weeks"
                 >
@@ -689,10 +681,10 @@ export default function ProgramBuilder() {
         {days.map((day, idx) => (
           <button
             key={day.dayNumber}
-            className={`px-3 py-2 rounded-md text-xs font-bold whitespace-nowrap transition-all ${
+            className={`px-4 min-h-[40px] rounded-full text-[13px] font-semibold whitespace-nowrap transition-all ${
               activeDay === idx
-                ? "bg-purple-500/20 border border-purple-500/50 text-purple-300"
-                : "bg-white/5 border border-border text-muted-foreground"
+                ? "bg-[var(--cta)] border border-transparent text-[var(--on-cta)]"
+                : "border border-[var(--seam-b)] text-[var(--t2)]"
             }`}
             onClick={() => setActiveDay(idx)}
             data-testid={`button-tab-day-${day.dayNumber}`}
@@ -723,7 +715,7 @@ export default function ProgramBuilder() {
           {daysPerWeek} day{daysPerWeek !== 1 ? "s" : ""}
         </div>
         <Button
-          className="bg-[var(--ink-2)] text-foreground font-bold gap-2"
+          className="border-0 bg-[var(--cta)] text-[var(--on-cta)] font-bold gap-2 rounded-2xl min-h-[48px] px-6 hover:bg-[var(--cta)]"
           onClick={handleSave}
           disabled={saveMutation.isPending}
           data-testid="button-save-program"

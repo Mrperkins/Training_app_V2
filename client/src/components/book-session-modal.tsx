@@ -401,7 +401,7 @@ export function BookSessionModal({
                 </p>
               )}
             </div>
-            <button
+            <button aria-label="Close book modal"
               type="button"
               onClick={onClose}
               style={{ background: "none", border: "none", cursor: "pointer", padding: 4 }}
@@ -455,7 +455,7 @@ export function BookSessionModal({
                   padding: "4px 2px",
                 }}
               >
-                <button
+                <button aria-label="Previous week"
                   type="button"
                   onClick={() => canPrevWeek && goToWeek(addDays(weekStart, -7))}
                   disabled={!canPrevWeek}
@@ -487,7 +487,7 @@ export function BookSessionModal({
                 >
                   {MONTH_NAMES[weekStart.getMonth()]} {weekStart.getDate()} – {MONTH_NAMES[addDays(weekStart, 6).getMonth()]} {addDays(weekStart, 6).getDate()}
                 </span>
-                <button
+                <button aria-label="Next week"
                   type="button"
                   onClick={() => canNextWeek && goToWeek(addDays(weekStart, 7))}
                   disabled={!canNextWeek}
@@ -747,7 +747,7 @@ export function BookSessionModal({
                     {" · You pay $"}{(appliedDiscount.finalCents / 100).toFixed(2)}
                   </div>
                 </div>
-                <button
+                <button aria-label="Remove discount code"
                   type="button"
                   onClick={() => { setAppliedDiscount(null); setDiscountInput(""); }}
                   data-testid="button-discount-clear"

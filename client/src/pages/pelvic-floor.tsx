@@ -492,7 +492,7 @@ export default function PelvicFloor() {
               style={{
                 width: "100%", padding: "13px 14px", borderRadius: 10,
                 background: logMutation.isPending ? tint(C.orchid, 50) : C.orchid,
-                color: "#fff", border: "none",
+                color: "var(--on-volt)", border: "none",
                 fontWeight: 700, fontSize: 13, letterSpacing: 0.6,
                 textTransform: "uppercase", cursor: logMutation.isPending ? "default" : "pointer",
               }}

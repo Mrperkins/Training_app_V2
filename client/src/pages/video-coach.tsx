@@ -1664,7 +1664,7 @@ export default function VideoCoach() {
               </Button>
             }
           />
-          <Button
+          <Button aria-label="Stop camera"
             variant="ghost"
             size="icon"
             className="bg-black/50 text-white rounded-full h-9 w-9 backdrop-blur-sm"
@@ -1697,7 +1697,7 @@ export default function VideoCoach() {
         ) : (
           <div className="flex items-center gap-3">
             <Select value={selectedExercise} onValueChange={setSelectedExercise} data-testid="select-exercise">
-              <SelectTrigger className="flex-1 h-11 rounded-xl font-medium" data-testid="trigger-exercise-select">
+              <SelectTrigger aria-label="Exercise" className="flex-1 h-11 rounded-xl font-medium" data-testid="trigger-exercise-select">
                 <SelectValue placeholder="Select exercise" />
               </SelectTrigger>
               <SelectContent className="max-h-60">
@@ -1804,7 +1804,7 @@ export default function VideoCoach() {
             </Button>
           )}
           {!guidedMode && (
-            <Button
+            <Button aria-label="Reset session"
               variant="outline"
               size="icon"
               className="h-12 w-12 rounded-xl"

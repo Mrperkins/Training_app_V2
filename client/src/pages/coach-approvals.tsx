@@ -205,7 +205,7 @@ export default function CoachApprovals() {
           gap: 12,
         }}
       >
-        <button
+        <button aria-label="Back"
           onClick={() => setLocation("/coach")}
           data-testid="button-back"
           className="hover-elevate"
@@ -560,7 +560,7 @@ export default function CoachApprovals() {
                         Edit
                       </span>
                     </button>
-                    <button
+                    <button aria-label="Dismiss"
                       onClick={() => dismissOne.mutate(s.id)}
                       disabled={dismissOne.isPending}
                       data-testid={`button-dismiss-${s.id}`}

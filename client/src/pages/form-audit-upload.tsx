@@ -315,7 +315,7 @@ export default function FormAuditUpload() {
           <div>
             <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-1.5 block">Exercise</Label>
             <Select value={exerciseName} onValueChange={setExerciseName}>
-              <SelectTrigger className="h-11 rounded-xl" data-testid="select-exercise">
+              <SelectTrigger aria-label="Exercise" className="h-11 rounded-xl" data-testid="select-exercise">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="max-h-60">
@@ -338,7 +338,7 @@ export default function FormAuditUpload() {
                 value={reps}
                 onChange={e => setReps(e.target.value)}
                 className="h-11 rounded-xl text-center font-bold"
-                data-testid="input-reps"
+                aria-label="Reps" data-testid="input-reps"
               />
             </div>
             <div>

@@ -1740,7 +1740,7 @@ export default function CoachClientDetail() {
   return (
     <div className="p-4 pb-24 space-y-5 max-w-lg mx-auto">
       <div className="flex items-center gap-3 pt-2">
-        <IconBtn onClick={() => setLocation("/coach")} data-testid="button-back-coach">
+        <IconBtn aria-label="Back" onClick={() => setLocation("/coach")} data-testid="button-back-coach">
           <ArrowLeft className="h-5 w-5" strokeWidth={1.6} />
         </IconBtn>
         <div className="w-10 h-10 rounded-full bg-[color-mix(in_srgb,var(--volt)_10%,transparent)] flex items-center justify-center shrink-0 overflow-hidden">
@@ -2963,7 +2963,7 @@ export default function CoachClientDetail() {
                       )}
                       <p className="text-[9px] text-[var(--t4)] mt-1">Assigned {formatDate(a.assignedAt)}</p>
                     </div>
-                    <IconBtn
+                    <IconBtn aria-label="Remove assignment"
                       style={{ width: 28, height: 28, color: C.t4 }}
                       onClick={() => deactivateMutation.mutate(a.id)}
                       disabled={deactivateMutation.isPending}
@@ -3593,7 +3593,7 @@ export default function CoachClientDetail() {
                   <div className="flex items-center justify-between">
                     <FormLabel className="text-xs font-bold">Exercise {i + 1}</FormLabel>
                     {customExercises.length > 1 && (
-                      <IconBtn
+                      <IconBtn aria-label="Remove exercise"
                         style={{ width: 24, height: 24, color: C.t4 }}
                         onClick={() => setCustomExercises(prev => prev.filter((_, idx) => idx !== i))}
                         data-testid={`button-remove-exercise-${i}`}
@@ -4061,7 +4061,7 @@ function ClientAutoProgression({ clientUserId }: { clientUserId: string }) {
                     >
                       <Check className="h-3 w-3" /> Approve
                     </button>
-                    <button
+                    <button aria-label="Dismiss"
                       onClick={() => dismiss.mutate(s.id)}
                       disabled={dismiss.isPending}
                       data-testid={`button-client-dismiss-${s.id}`}

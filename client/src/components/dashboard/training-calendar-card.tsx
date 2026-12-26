@@ -182,7 +182,7 @@ function ExpandedMonth({
   return (
     <div style={{ padding: "0 14px 14px", borderTop: `1px solid ${V.border}` }} data-testid="expanded-month">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0 10px" }}>
-        <button type="button" data-testid="card-button-prev-month"
+        <button aria-label="Previous month" type="button" data-testid="card-button-prev-month"
           onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))}
           style={{ background: "transparent", border: "none", cursor: "pointer", padding: 4 }}>
           <Ico d="M15 18l-6-6 6-6" size={12} color={V.soft} sw={2.5} />
@@ -190,7 +190,7 @@ function ExpandedMonth({
         <div style={{ fontFamily: V.disp, fontSize: 16, color: V.white, letterSpacing: 0.5 }}>
           {MONTH_NAMES[viewDate.getMonth()]} {viewDate.getFullYear()}
         </div>
-        <button type="button" data-testid="card-button-next-month"
+        <button aria-label="Next month" type="button" data-testid="card-button-next-month"
           onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))}
           style={{ background: "transparent", border: "none", cursor: "pointer", padding: 4 }}>
           <Ico d="M9 18l6-6-6-6" size={12} color={V.soft} sw={2.5} />

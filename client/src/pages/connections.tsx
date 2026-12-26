@@ -658,7 +658,7 @@ export default function ConnectionsPage() {
           </DialogHeader>
           <div className="py-2">
             <Select value={pickerProvider} onValueChange={setPickerProvider}>
-              <SelectTrigger data-testid="select-source-provider">
+              <SelectTrigger aria-label="Source provider" data-testid="select-source-provider">
                 <SelectValue placeholder="Select a provider" />
               </SelectTrigger>
               <SelectContent>

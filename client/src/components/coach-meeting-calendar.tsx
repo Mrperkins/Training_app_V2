@@ -232,7 +232,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
         {/* Month navigation (calendar view only) */}
         {view === "calendar" && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <button
+            <button aria-label="Previous month"
               type="button"
               onClick={() => setCursor(addMonths(cursor, -1))}
               data-testid="button-prev-month"
@@ -253,7 +253,7 @@ export default function CoachMeetingCalendar({ embedded = false }: { embedded?: 
             >
               {fmtMonth(cursor)}
             </div>
-            <button
+            <button aria-label="Next month"
               type="button"
               onClick={() => setCursor(addMonths(cursor, 1))}
               data-testid="button-next-month"
@@ -605,7 +605,7 @@ function SessionDetailModal({
             >
               {statusLabel}
             </span>
-            <button
+            <button aria-label="Close"
               type="button"
               onClick={onClose}
               data-testid="button-close-detail"

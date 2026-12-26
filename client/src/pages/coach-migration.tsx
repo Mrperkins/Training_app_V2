@@ -326,7 +326,7 @@ function ImportListView({
                   <span style={{ color: C.t4, fontSize: 10 }}>{imp.totalRows} rows</span>
                 </div>
               </div>
-              <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); onDelete(imp.id); }} data-testid={`button-delete-${imp.id}`}>
+              <Button aria-label="Delete" variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); onDelete(imp.id); }} data-testid={`button-delete-${imp.id}`}>
                 <Trash2 className="h-4 w-4" style={{ color: C.crimson }} />
               </Button>
             </div>
@@ -500,7 +500,7 @@ function MappingStep({ detail, onBack, onNext }: { detail: ImportDetail; onBack:
                   </p>
                 </div>
                 <Select value={cur?.sourceColumn ?? "__none__"} onValueChange={(v) => setField(f.key, v === "__none__" ? null : v)}>
-                  <SelectTrigger className="flex-1 h-9 text-xs" style={panelStyle} data-testid={`select-mapping-${f.key}`}>
+                  <SelectTrigger aria-label="Spreadsheet column" className="flex-1 h-9 text-xs" style={panelStyle} data-testid={`select-mapping-${f.key}`}>
                     <SelectValue placeholder="(unmapped)" />
                   </SelectTrigger>
                   <SelectContent>

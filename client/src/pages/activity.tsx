@@ -286,7 +286,7 @@ function WorkoutCalendar({ workouts }: { workouts: ActivityWorkout[] }) {
     <Card data-testid="card-workout-calendar">
       <CardContent className="p-4">
         <div className="flex items-center justify-between gap-2 mb-3">
-          <Button
+          <Button aria-label="Previous month"
             size="icon"
             variant="ghost"
             onClick={prevMonth}
@@ -295,7 +295,7 @@ function WorkoutCalendar({ workouts }: { workouts: ActivityWorkout[] }) {
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="text-sm font-bold" data-testid="text-calendar-month">{monthLabel}</span>
-          <Button
+          <Button aria-label="Next month"
             size="icon"
             variant="ghost"
             onClick={nextMonth}
@@ -314,7 +314,7 @@ function WorkoutCalendar({ workouts }: { workouts: ActivityWorkout[] }) {
             if (!cell.inMonth) {
               return (
                 <div key={i} className="flex items-center justify-center h-8">
-                  <span className="text-xs tabular-nums text-muted-foreground/40">{cell.day}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">{cell.day}</span>
                 </div>
               );
             }

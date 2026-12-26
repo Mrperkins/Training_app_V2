@@ -324,7 +324,7 @@ export default function LabUploadsPage() {
                         value={val ?? ""}
                         onValueChange={(v) => setReviewValues((s) => ({ ...s, [f.key]: v || null }))}
                       >
-                        <SelectTrigger id={id} data-testid={`input-${f.key}`}>
+                        <SelectTrigger aria-label="Unit" id={id} data-testid={`input-${f.key}`}>
                           <SelectValue placeholder="Select…" />
                         </SelectTrigger>
                         <SelectContent>
@@ -480,7 +480,7 @@ function HistoryRow({
           {report.status !== "confirmed" && (
             <Button size="sm" variant="outline" onClick={onResume} data-testid={`button-resume-${report.id}`}>Resume</Button>
           )}
-          <Button size="icon" variant="ghost" onClick={() => { if (confirm("Delete this lab upload? Downstream records (body comp, VO₂ test, biomarker panel) will be kept.")) onDelete(); }} data-testid={`button-delete-${report.id}`}>
+          <Button aria-label="Delete" size="icon" variant="ghost" onClick={() => { if (confirm("Delete this lab upload? Downstream records (body comp, VO₂ test, biomarker panel) will be kept.")) onDelete(); }} data-testid={`button-delete-${report.id}`}>
             <Trash2 className="size-4" />
           </Button>
         </div>

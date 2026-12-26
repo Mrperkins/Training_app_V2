@@ -5,7 +5,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "wouter";
-import { signUpThen } from "@/pages/discover";
+import { signUpThen } from "@/lib/return-to";
 import { Page, Kicker, Title, Btn } from "@/components/community-ui";
 
 export function InviteSignedOut({ kind }: { kind: "buddy" | "friend" }) {

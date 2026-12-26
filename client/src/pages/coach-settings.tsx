@@ -489,7 +489,7 @@ export default function CoachSettings() {
                             <Input {...field} className="border-0 focus-visible:ring-0" placeholder="your-brand" data-testid="input-slug" style={{ background: "transparent", border: "none" }} />
                           </div>
                           {watchedSlug && (
-                            <button type="button" style={{ ...ghostStyle, padding: 8, width: 36, height: 36 }} onClick={copySlugLink} data-testid="button-copy-slug">
+                            <button aria-label="Copy link" type="button" style={{ ...ghostStyle, padding: 8, width: 36, height: 36 }} onClick={copySlugLink} data-testid="button-copy-slug">
                               <Ic n={copiedSlug ? "check" : "arrow"} sz={16} col={copiedSlug ? C.emerald : C.t3} />
                             </button>
                           )}
@@ -532,7 +532,7 @@ export default function CoachSettings() {
                           <Ic n="arrow" sz={14} col={C.t3} sx={{ transform: "rotate(-90deg)" }} />
                           Upload Logo
                         </button>
-                        <input ref={logoInputRef} type="file" accept="image/*" className="sr-only" onChange={handleLogoUpload} data-testid="input-logo-file" />
+                        <input ref={logoInputRef} type="file" accept="image/*" className="sr-only" onChange={handleLogoUpload} aria-label="Upload a logo" data-testid="input-logo-file" />
                         <FormField control={brandForm.control} name="logoUrl" render={({ field }) => (
                           <FormItem>
                             <FormControl>
@@ -554,7 +554,7 @@ export default function CoachSettings() {
                           type="button"
                           style={{ width: 32, height: 32, borderRadius: "50%", background: color, border: `2px solid ${watchedColor === color ? C.t1 : "transparent"}` }}
                           onClick={() => onColorChange(color, "brandColorHex")}
-                          data-testid={`button-color-${color.replace("#", "")}`}
+                          aria-label={`App color ${color}`} data-testid={`button-color-${color.replace("#", "")}`}
                         />
                       ))}
                       <label style={{ width: 32, height: 32, borderRadius: "50%", border: `2px dashed ${C.t5}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
@@ -581,7 +581,7 @@ export default function CoachSettings() {
                           type="button"
                           style={{ width: 32, height: 32, borderRadius: "50%", background: color, border: `2px solid ${watchedAccent === color ? C.t1 : "transparent"}` }}
                           onClick={() => onColorChange(color, "accentColorHex")}
-                          data-testid={`button-accent-${color.replace("#", "")}`}
+                          aria-label={`Accent color ${color}`} data-testid={`button-accent-${color.replace("#", "")}`}
                         />
                       ))}
                       <label style={{ width: 32, height: 32, borderRadius: "50%", border: `2px dashed ${C.t5}`, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
@@ -679,7 +679,7 @@ export default function CoachSettings() {
                       {isPubliclyListed ? "You appear in the Find a Coach directory." : "Hidden — only reachable by your invite link."}
                     </p>
                   </div>
-                  <button
+                  <button aria-label="Show in marketplace"
                     type="button"
                     onClick={() => marketplaceForm.setValue("isPubliclyListed", !isPubliclyListed)}
                     style={{
@@ -871,7 +871,7 @@ export default function CoachSettings() {
                   return (
                     <div key={day} data-testid={`availability-row-${i}`}>
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                        <button
+                        <button aria-label="Available this day"
                           type="button"
                           onClick={() => {
                             const next = [...daySlots];

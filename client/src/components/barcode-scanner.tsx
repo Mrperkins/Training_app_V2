@@ -307,7 +307,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
               SCAN BARCODE
             </span>
           </div>
-          <button
+          <button aria-label="Close scanner"
             onClick={onClose}
             style={{
               background: "transparent",

@@ -444,7 +444,7 @@ function EquipmentSwapDialog({
                           )}
                         </p>
                         {rec.reasons.length > 0 && (
-                          <p className="text-[10px] text-muted-foreground/80 mt-1">{rec.reasons.join(" · ")}</p>
+                          <p className="text-[10px] text-muted-foreground mt-1">{rec.reasons.join(" · ")}</p>
                         )}
                       </div>
                       <Button
@@ -3647,7 +3647,7 @@ export default function Workout() {
                   style={{
                     display: "flex", alignItems: "center", gap: 8,
                     background: C.ink2, border: `1px solid ${C.seam}`, borderLeft: `2px solid ${C.t5}`,
-                    padding: "10px 12px", opacity: 0.5,
+                    padding: "10px 12px",
                   }}
                   data-testid={`row-pending-set-${currentPE.id}-${si}`}
                 >
@@ -4662,7 +4662,7 @@ function WorkoutChatBar({
             {exerciseContext.name} · Set {sessionContext.currentSet}
           </p>
         </div>
-        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onOpenChange(false)} data-testid="button-close-chat">
+        <Button aria-label="Close chat" variant="ghost" size="icon" className="h-8 w-8" onClick={() => onOpenChange(false)} data-testid="button-close-chat">
           <Ic n="chevD" sz={16} />
         </Button>
       </div>
@@ -4768,7 +4768,7 @@ function WorkoutChatBar({
           data-testid="input-chat"
           disabled={isStreaming}
         />
-        <Button type="submit" size="icon" className="h-9 w-9" disabled={!input.trim() || isStreaming} data-testid="button-send-chat">
+        <Button aria-label="Send chat" type="submit" size="icon" className="h-9 w-9" disabled={!input.trim() || isStreaming} data-testid="button-send-chat">
           <Ic n="arrow" sz={16} />
         </Button>
       </form>
@@ -5707,7 +5707,7 @@ function ComprehensiveWorkoutSummary(props: {
                   data-testid="textarea-feedback"
                 />
                 {hasSpeech && (
-                  <button
+                  <button aria-label="Voice feedback"
                     type="button"
                     onClick={toggleVoice}
                     data-testid="button-voice-feedback"

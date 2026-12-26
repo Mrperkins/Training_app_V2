@@ -7,6 +7,7 @@
 import { WEARABLES_ENABLED } from "@shared/features";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import compression from "compression";
 import { applyHardening } from "./hardening";
 import { serveStatic } from "./static";
 import { createServer } from "http";
@@ -29,6 +30,12 @@ declare module "http" {
     rawBody: unknown;
   }
 }
+
+// Text responses go out compressed (the app's code is about a quarter of the
+// size). Live streams are left alone: compression would hold their events back.
+app.use(compression({
+  filter: (req, res) => !String(res.getHeader("Content-Type") ?? "").includes("event-stream") && compression.filter(req, res),
+}));
 
 app.use(
   express.json({

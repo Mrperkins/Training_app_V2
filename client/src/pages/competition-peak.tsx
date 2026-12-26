@@ -510,7 +510,7 @@ function CreateGoalForm({ onSuccess }: { onSuccess: () => void }) {
           value={form.sport}
           onValueChange={(v) => setForm(p => ({ ...p, sport: v as Sport }))}
         >
-          <SelectTrigger
+          <SelectTrigger aria-label="Sport"
             data-testid="select-sport"
             style={{ background: "#111", border: `1px solid ${D.border}`, color: D.white, fontFamily: D.sans }}
           >

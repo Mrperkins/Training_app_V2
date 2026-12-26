@@ -164,7 +164,7 @@ function CoachCardComponent({
             </div>
           )}
         </div>
-        <button
+        <button aria-label="Favorite"
           type="button"
           onClick={(e) => { e.stopPropagation(); onToggleSave(coach.coachUserId, coach.isSaved); }}
           style={{
@@ -540,7 +540,7 @@ export default function CoachesPage() {
                   border: pronounsFilter ? "none" : `1px solid ${C.seam}`,
                   cursor: "pointer", appearance: "none",
                 }}
-                data-testid="filter-pronouns"
+                aria-label="Coach pronouns" data-testid="filter-pronouns"
               >
                 <option value="">Pronouns</option>
                 {PRONOUNS_OPTIONS.map((p) => (

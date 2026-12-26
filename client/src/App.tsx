@@ -11,121 +11,131 @@ import { TenantProvider, useTenant, useTabVisible } from "@/lib/tenant";
 import { useAuth } from "@/hooks/use-auth";
 import { ErrorBoundary } from "@/components/error-boundary";
 import NotFound from "@/pages/not-found";
-import Landing from "@/pages/landing";
-import LandingAithos from "@/pages/landing-aithos";
-import Dashboard from "@/pages/dashboard";
-import Programs from "@/pages/programs";
-import ProgramDetail from "@/pages/program-detail";
-import Workout from "@/pages/workout";
-import BodyCompositionPage from "@/pages/body-composition";
-import ActivityPage from "@/pages/activity";
-import Recovery from "@/pages/recovery";
-import Volume from "@/pages/volume";
-import Cardio from "@/pages/cardio";
-import CreatinePage from "@/pages/creatine";
-import ProfilePage from "@/pages/profile";
-import AffiliatePage from "@/pages/affiliate";
-import AffiliateAdminPage from "@/pages/affiliate-admin";
-import AffiliateProgramPage from "@/pages/affiliate-program";
-import AdminLeadsPage from "@/pages/admin-leads";
-import RecompQuest from "@/pages/recomp";
-import LabUploadsPage from "@/pages/lab-uploads";
-import AIProgramBuilder from "@/pages/ai-program";
-import Analytics from "@/pages/analytics";
-import ShareCard from "@/pages/share-card";
-import MicroSession from "@/pages/micro-session";
-import RecordsPage from "@/pages/records";
-import GoalsPage from "@/pages/goals";
-import CommitmentContractPage from "@/pages/commitment-contract";
-import NutritionPage from "@/pages/nutrition";
-import TodayPage from "@/pages/today";
 import { AIcon } from "@/components/aithos/atoms";
-import { AithosScreen } from "@/aithos/screens";
 import { AiLimitSheet } from "@/components/ai-usage";
-import ReportCardPage from "@/pages/report-card";
-import ProposedUpdatesPage from "@/pages/proposed-updates";
 import {
   BarChart3, Zap, User, Loader2,
   Settings, BookOpen, Users, Briefcase, Inbox, Megaphone, Home, Apple, Heart, HeartPulse, Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import VideoCoach from "@/pages/video-coach";
-import ProgramBuilder from "@/pages/program-builder";
-import RecoveryScore from "@/pages/recovery-score";
-import RecoveryHub from "@/pages/recovery-hub";
-import Sleep from "@/pages/sleep";
-import Healthspan from "@/pages/healthspan";
-import Challenges from "@/pages/challenges";
-import WorkoutMusic from "@/pages/workout-music";
-import FormAuditUpload from "@/pages/form-audit-upload";
-import CoachFormAudits from "@/pages/coach-form-audits";
-import CoachFeedback from "@/pages/coach-feedback";
-import ImportProgram from "@/pages/import-program";
-import RehabIntake from "@/pages/rehab-intake";
-import PainReport from "@/pages/pain-report";
-import RecoveryCoach from "@/pages/recovery-coach";
-import CoachAgent from "@/pages/coach-agent";
-import CoachHub from "@/pages/coach-hub";
-import Privacy from "@/pages/privacy";
-import Terms from "@/pages/terms";
-import Pricing from "@/pages/pricing";
-import CustomizePlan from "@/pages/customize-plan";
 import { PWAInstallPrompt } from "@/components/pwa-install-prompt";
-import CoachDashboard from "@/pages/coach-dashboard";
-import CoachCommandCenter from "@/pages/coach-command-center";
-import CoachTriage from "@/pages/coach-triage";
-import CoachApprovals from "@/pages/coach-approvals";
-import CoachBroadcast from "@/pages/coach-broadcast";
-import CoachClientDetail from "@/pages/coach-client-detail";
-import CoachCueLibraryPage from "@/pages/coach-cue-library";
-import CoachAiReport from "@/pages/coach-ai-report";
-import CoachSettings from "@/pages/coach-settings";
-import CoachExerciseTagsPage from "@/pages/coach-exercise-tags";
-import CoachProfilePage from "@/pages/coach-profile";
-import ConnectionsPage from "@/pages/connections";
-import SettingsPage from "@/pages/settings";
-import CoachBillingPage from "@/pages/coach-billing";
-import CoachAiUsage from "@/pages/coach-ai-usage";
-import RevenuePage from "@/pages/revenue";
-import CoachLanding from "@/pages/coach-landing";
-import CoachesPage from "@/pages/coaches";
-import BuddiesPage, { BuddyJoin } from "@/pages/buddies";
-import { TrainWithChannel, PublicChannel } from "@/pages/train-with";
-import DiscoverPage, { NEXT_KEY } from "@/pages/discover";
-import CreatorStudio from "@/pages/creator-studio";
-import MessagesPage from "@/pages/messages";
-import InboxPage from "@/pages/inbox";
-import SessionsPage from "@/pages/sessions";
-import AthleteSchedulePage from "@/pages/athlete-schedule";
-import JoinInvite from "@/pages/join-invite";
-import LoginChoice from "@/pages/login-choice";
-import TenantLanding from "@/pages/tenant-landing";
-import CoachWhiteLabel from "@/pages/coach-white-label";
+import { NEXT_KEY } from "@/lib/return-to";
 import { TenantPlansPage, PENDING_PLAN_KEY, startPlanCheckout } from "@/components/tenant-plans";
-import AssessmentsPage from "@/pages/assessments";
-import SupplementsPrintPage from "@/pages/supplements-print";
-import CoachMigration from "@/pages/coach-migration";
-import MigrateLanding from "@/pages/migrate-landing";
-import CoachOnboarding from "@/pages/coach-onboarding";
-import CoachSchedulePage from "@/pages/coach-schedule";
-import MentalPerformancePage from "@/pages/mental-performance";
-import CompetitionPeakPage from "@/pages/competition-peak";
-import AchievementsPage from "@/pages/achievements";
-import PelvicFloorPage from "@/pages/pelvic-floor";
-import ProgressSharePage, { ProgressSharePublicView } from "@/pages/progress-share";
-import CoachGroupsPage from "@/pages/coach-groups";
-import PowerProfilePage from "@/pages/power-profile";
-import CleanSportPage from "@/pages/clean-sport";
 import { BrandingProvider } from "@/lib/branding";
 import { MedicalGate } from "@/components/medical-gate";
 import { PlanGate } from "@/components/plan-lock";
 import { InviteSignedOut, SignInToOpen } from "@/components/invite-link";
-import { ConfirmEmail, ForgotPassword, ResetPassword } from "@/pages/account-links";
-import { useEffect, ElementType, useState } from "react";
+import { useEffect, ElementType, useState, Suspense } from "react";
 import { CoachSlideMenu, CoachDesktopSidebar } from "@/components/coach-slide-menu";
 import { VoltClientHeader, VoltSlideMenu, AFFILIATE_NAV_GROUPS } from "@/components/volt-client-shell";
 import { resolveUiMode } from "@shared/ui-mode";
 import { C, Ic, Dots, tint } from "@/lib/volt";
+import { lazyPage } from "@/lib/lazy-page";
+
+// Each page is its own download: a visitor reading the landing page used to
+// fetch the whole app (3.8 MB) first.
+const Landing = lazyPage(() => import("@/pages/landing"));
+const AithosScreen = lazyPage(() => import("@/aithos/screens").then((m) => ({ default: m.AithosScreen })));
+const LandingAithos = lazyPage(() => import("@/pages/landing-aithos"));
+const Dashboard = lazyPage(() => import("@/pages/dashboard"));
+const Programs = lazyPage(() => import("@/pages/programs"));
+const ProgramDetail = lazyPage(() => import("@/pages/program-detail"));
+const Workout = lazyPage(() => import("@/pages/workout"));
+const BodyCompositionPage = lazyPage(() => import("@/pages/body-composition"));
+const ActivityPage = lazyPage(() => import("@/pages/activity"));
+const Recovery = lazyPage(() => import("@/pages/recovery"));
+const Volume = lazyPage(() => import("@/pages/volume"));
+const Cardio = lazyPage(() => import("@/pages/cardio"));
+const CreatinePage = lazyPage(() => import("@/pages/creatine"));
+const ProfilePage = lazyPage(() => import("@/pages/profile"));
+const AffiliatePage = lazyPage(() => import("@/pages/affiliate"));
+const AffiliateAdminPage = lazyPage(() => import("@/pages/affiliate-admin"));
+const AffiliateProgramPage = lazyPage(() => import("@/pages/affiliate-program"));
+const AdminLeadsPage = lazyPage(() => import("@/pages/admin-leads"));
+const RecompQuest = lazyPage(() => import("@/pages/recomp"));
+const LabUploadsPage = lazyPage(() => import("@/pages/lab-uploads"));
+const AIProgramBuilder = lazyPage(() => import("@/pages/ai-program"));
+const Analytics = lazyPage(() => import("@/pages/analytics"));
+const ShareCard = lazyPage(() => import("@/pages/share-card"));
+const MicroSession = lazyPage(() => import("@/pages/micro-session"));
+const RecordsPage = lazyPage(() => import("@/pages/records"));
+const GoalsPage = lazyPage(() => import("@/pages/goals"));
+const CommitmentContractPage = lazyPage(() => import("@/pages/commitment-contract"));
+const NutritionPage = lazyPage(() => import("@/pages/nutrition"));
+const TodayPage = lazyPage(() => import("@/pages/today"));
+const ReportCardPage = lazyPage(() => import("@/pages/report-card"));
+const ProposedUpdatesPage = lazyPage(() => import("@/pages/proposed-updates"));
+const VideoCoach = lazyPage(() => import("@/pages/video-coach"));
+const ProgramBuilder = lazyPage(() => import("@/pages/program-builder"));
+const RecoveryScore = lazyPage(() => import("@/pages/recovery-score"));
+const RecoveryHub = lazyPage(() => import("@/pages/recovery-hub"));
+const Sleep = lazyPage(() => import("@/pages/sleep"));
+const Healthspan = lazyPage(() => import("@/pages/healthspan"));
+const Challenges = lazyPage(() => import("@/pages/challenges"));
+const WorkoutMusic = lazyPage(() => import("@/pages/workout-music"));
+const FormAuditUpload = lazyPage(() => import("@/pages/form-audit-upload"));
+const CoachFormAudits = lazyPage(() => import("@/pages/coach-form-audits"));
+const CoachFeedback = lazyPage(() => import("@/pages/coach-feedback"));
+const ImportProgram = lazyPage(() => import("@/pages/import-program"));
+const RehabIntake = lazyPage(() => import("@/pages/rehab-intake"));
+const PainReport = lazyPage(() => import("@/pages/pain-report"));
+const RecoveryCoach = lazyPage(() => import("@/pages/recovery-coach"));
+const CoachAgent = lazyPage(() => import("@/pages/coach-agent"));
+const CoachHub = lazyPage(() => import("@/pages/coach-hub"));
+const Privacy = lazyPage(() => import("@/pages/privacy"));
+const Terms = lazyPage(() => import("@/pages/terms"));
+const Pricing = lazyPage(() => import("@/pages/pricing"));
+const CustomizePlan = lazyPage(() => import("@/pages/customize-plan"));
+const CoachDashboard = lazyPage(() => import("@/pages/coach-dashboard"));
+const CoachCommandCenter = lazyPage(() => import("@/pages/coach-command-center"));
+const CoachTriage = lazyPage(() => import("@/pages/coach-triage"));
+const CoachApprovals = lazyPage(() => import("@/pages/coach-approvals"));
+const CoachBroadcast = lazyPage(() => import("@/pages/coach-broadcast"));
+const CoachClientDetail = lazyPage(() => import("@/pages/coach-client-detail"));
+const CoachCueLibraryPage = lazyPage(() => import("@/pages/coach-cue-library"));
+const CoachAiReport = lazyPage(() => import("@/pages/coach-ai-report"));
+const CoachSettings = lazyPage(() => import("@/pages/coach-settings"));
+const CoachExerciseTagsPage = lazyPage(() => import("@/pages/coach-exercise-tags"));
+const CoachProfilePage = lazyPage(() => import("@/pages/coach-profile"));
+const ConnectionsPage = lazyPage(() => import("@/pages/connections"));
+const SettingsPage = lazyPage(() => import("@/pages/settings"));
+const CoachBillingPage = lazyPage(() => import("@/pages/coach-billing"));
+const CoachAiUsage = lazyPage(() => import("@/pages/coach-ai-usage"));
+const RevenuePage = lazyPage(() => import("@/pages/revenue"));
+const CoachLanding = lazyPage(() => import("@/pages/coach-landing"));
+const CoachesPage = lazyPage(() => import("@/pages/coaches"));
+const BuddiesPage = lazyPage(() => import("@/pages/buddies"));
+const BuddyJoin = lazyPage(() => import("@/pages/buddies").then((m) => ({ default: m.BuddyJoin })));
+const TrainWithChannel = lazyPage(() => import("@/pages/train-with").then((m) => ({ default: m.TrainWithChannel })));
+const PublicChannel = lazyPage(() => import("@/pages/train-with").then((m) => ({ default: m.PublicChannel })));
+const DiscoverPage = lazyPage(() => import("@/pages/discover"));
+const CreatorStudio = lazyPage(() => import("@/pages/creator-studio"));
+const MessagesPage = lazyPage(() => import("@/pages/messages"));
+const InboxPage = lazyPage(() => import("@/pages/inbox"));
+const SessionsPage = lazyPage(() => import("@/pages/sessions"));
+const AthleteSchedulePage = lazyPage(() => import("@/pages/athlete-schedule"));
+const JoinInvite = lazyPage(() => import("@/pages/join-invite"));
+const LoginChoice = lazyPage(() => import("@/pages/login-choice"));
+const TenantLanding = lazyPage(() => import("@/pages/tenant-landing"));
+const CoachWhiteLabel = lazyPage(() => import("@/pages/coach-white-label"));
+const AssessmentsPage = lazyPage(() => import("@/pages/assessments"));
+const SupplementsPrintPage = lazyPage(() => import("@/pages/supplements-print"));
+const CoachMigration = lazyPage(() => import("@/pages/coach-migration"));
+const MigrateLanding = lazyPage(() => import("@/pages/migrate-landing"));
+const CoachOnboarding = lazyPage(() => import("@/pages/coach-onboarding"));
+const CoachSchedulePage = lazyPage(() => import("@/pages/coach-schedule"));
+const MentalPerformancePage = lazyPage(() => import("@/pages/mental-performance"));
+const CompetitionPeakPage = lazyPage(() => import("@/pages/competition-peak"));
+const AchievementsPage = lazyPage(() => import("@/pages/achievements"));
+const PelvicFloorPage = lazyPage(() => import("@/pages/pelvic-floor"));
+const ProgressSharePage = lazyPage(() => import("@/pages/progress-share"));
+const ProgressSharePublicView = lazyPage(() => import("@/pages/progress-share").then((m) => ({ default: m.ProgressSharePublicView })));
+const CoachGroupsPage = lazyPage(() => import("@/pages/coach-groups"));
+const PowerProfilePage = lazyPage(() => import("@/pages/power-profile"));
+const CleanSportPage = lazyPage(() => import("@/pages/clean-sport"));
+const ConfirmEmail = lazyPage(() => import("@/pages/account-links").then((m) => ({ default: m.ConfirmEmail })));
+const ForgotPassword = lazyPage(() => import("@/pages/account-links").then((m) => ({ default: m.ForgotPassword })));
+const ResetPassword = lazyPage(() => import("@/pages/account-links").then((m) => ({ default: m.ResetPassword })));
 
 // Home routing — the pixel-perfect "Today" screen from the design handoff
 // (per-direction implementation picked by the user's skin). The legacy
@@ -331,6 +341,11 @@ function Router() {
   );
 }
 
+/** While a page's code arrives: the header and tabs stay where they are. */
+function PageLoading() {
+  return <div role="status" aria-label="Loading" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center" }}><Dots /></div>;
+}
+
 function LoadingScreen() {
   return (
     <div
@@ -507,7 +522,7 @@ function CoachHeader({
       style={{ padding: "13px 20px" }}
     >
       <div className="flex items-center" style={{ gap: 10 }}>
-        <button
+        <button aria-label="Open menu"
           data-testid="button-coach-open-menu"
           onClick={onMenu}
           className="flex items-center justify-center lg:hidden"
@@ -559,7 +574,7 @@ function CoachHeader({
           </div>
         </Link>
       </div>
-      <Link href="/coach/profile">
+      <Link href="/coach/profile" aria-label="Coach profile">
         <div
           data-testid="link-coach-profile-avatar"
           style={{
@@ -656,7 +671,7 @@ function CoachAppShell({
         )}
         <main className={hideNav ? "" : "pb-20 lg:pb-8"}>
           <ErrorBoundary>
-            <Router />
+            <Suspense fallback={<PageLoading />}><Router /></Suspense>
           </ErrorBoundary>
         </main>
       </div>
@@ -804,7 +819,7 @@ function ClientAppShell({
         )}
         <main className={`aithos-shell ${hideNav ? "" : "pb-20"}`}>
           <ErrorBoundary>
-            {isEnabled(location) ? <Router /> : <FeatureOff />}
+            {isEnabled(location) ? <Suspense fallback={<PageLoading />}><Router /></Suspense> : <FeatureOff />}
           </ErrorBoundary>
         </main>
         {!hideNav && (affiliateOnly ? <AffiliateBottomNav /> : <ClientBottomNav />)}
@@ -939,6 +954,14 @@ function AppLayout() {
       post("/api/affiliate/connect", {}).then((d) => d?.url && (window.location.href = d.url));
     }
   }, [user]);
+
+  // Fetch the workout logger while she's still on Home: gyms have poor signal,
+  // and the first tap on "Begin session" shouldn't wait for a download.
+  useEffect(() => {
+    if (!user) return;
+    const t = setTimeout(() => { void import("@/pages/workout").catch(() => {}); void import("@/pages/programs").catch(() => {}); }, 4000);
+    return () => clearTimeout(t);
+  }, [!!user]);
 
   const { data: roleData, isLoading: roleLoading } = useQuery<{ role: string }>({
     queryKey: ["/api/me/role"],
@@ -1164,7 +1187,7 @@ export default function App() {
         <TenantProvider>
         <SkinProvider>
           <TooltipProvider>
-            <AppLayout />
+            <Suspense fallback={<LoadingScreen />}><AppLayout /></Suspense>
             <Toaster />
             <AiLimitSheet />
             {import.meta.env.DEV && <DevRoleSwitcher />}

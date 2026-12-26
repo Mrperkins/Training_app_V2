@@ -684,7 +684,7 @@ export default function Creatine() {
                         </span>
                       </div>
                     </div>
-                    <Button
+                    <Button aria-label="Delete log"
                       variant="ghost"
                       size="icon"
                       onClick={() => deleteMutation.mutate(log.id)}

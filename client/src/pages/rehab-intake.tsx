@@ -343,7 +343,7 @@ export default function RehabIntake() {
             <div>
               <Label className="text-xs">Primary painful region</Label>
               <Select value={state.primaryRegion} onValueChange={(v) => setState((s) => ({ ...s, primaryRegion: v as Region }))}>
-                <SelectTrigger className="mt-1" data-testid="select-primary-region"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="Primary region" className="mt-1" data-testid="select-primary-region"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {(Object.keys(REGION_LABELS) as Region[]).map((r) => (
                     <SelectItem key={r} value={r}>{REGION_LABELS[r]}</SelectItem>
@@ -360,7 +360,7 @@ export default function RehabIntake() {
                   <div className="flex-1">
                     <Label className="text-xs">Region</Label>
                     <Select value={p.region} onValueChange={(v) => setPainRegion(idx, { region: v as Region })}>
-                      <SelectTrigger className="mt-1" data-testid={`select-region-${idx}`}><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-label="Body region" className="mt-1" data-testid={`select-region-${idx}`}><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {(Object.keys(REGION_LABELS) as Region[]).map((r) => (
                           <SelectItem key={r} value={r}>{REGION_LABELS[r]}</SelectItem>
@@ -378,12 +378,12 @@ export default function RehabIntake() {
                     <Label className="text-xs">Pain right now</Label>
                     <span className="text-xs font-mono" data-testid={`text-nprs-${idx}`}>{p.nprs}/10</span>
                   </div>
-                  <Slider min={0} max={10} step={1} value={[p.nprs]} onValueChange={(v) => setPainRegion(idx, { nprs: v[0] ?? 0 })} className="mt-2" data-testid={`slider-nprs-${idx}`} />
+                  <Slider min={0} max={10} step={1} value={[p.nprs]} onValueChange={(v) => setPainRegion(idx, { nprs: v[0] ?? 0 })} className="mt-2" aria-label="Pain from 0 to 10" data-testid={`slider-nprs-${idx}`} />
                 </div>
 
                 <div>
                   <Label className="text-xs">Onset (weeks ago)</Label>
-                  <Input type="number" min={0} max={520} value={p.onsetWeeks} onChange={(e) => setPainRegion(idx, { onsetWeeks: Math.max(0, parseInt(e.target.value || "0", 10)) })} className="mt-1" data-testid={`input-onset-${idx}`} />
+                  <Input type="number" min={0} max={520} value={p.onsetWeeks} onChange={(e) => setPainRegion(idx, { onsetWeeks: Math.max(0, parseInt(e.target.value || "0", 10)) })} className="mt-1" aria-label="Weeks since it started" data-testid={`input-onset-${idx}`} />
                 </div>
 
                 <div>
@@ -412,7 +412,7 @@ export default function RehabIntake() {
               <div key={it.key}>
                 <Label className="text-xs">{it.label}</Label>
                 <Select value={String(state.odi[it.key])} onValueChange={(v) => setState((s) => ({ ...s, odi: { ...s.odi, [it.key]: parseInt(v, 10) } }))}>
-                  <SelectTrigger className="mt-1" data-testid={`select-odi-${it.key}`}><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Answer" className="mt-1" data-testid={`select-odi-${it.key}`}><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {ODI_OPTIONS.map((o) => <SelectItem key={o.v} value={String(o.v)}>{o.l}</SelectItem>)}
                   </SelectContent>
@@ -432,7 +432,7 @@ export default function RehabIntake() {
               <div key={it.key}>
                 <Label className="text-xs">{it.label}</Label>
                 <Select value={String(state.movement[it.key])} onValueChange={(v) => setState((s) => ({ ...s, movement: { ...s.movement, [it.key]: parseInt(v, 10) } }))}>
-                  <SelectTrigger className="mt-1" data-testid={`select-movement-${it.key}`}><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Movement" className="mt-1" data-testid={`select-movement-${it.key}`}><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {MOVEMENT_OPTIONS.map((o) => <SelectItem key={o.v} value={String(o.v)}>{o.l}</SelectItem>)}
                   </SelectContent>
@@ -454,7 +454,7 @@ export default function RehabIntake() {
               <div>
                 <Label className="text-xs">Training experience</Label>
                 <Select value={state.trainingExperience} onValueChange={(v) => setState((s) => ({ ...s, trainingExperience: v as IntakeState["trainingExperience"] }))}>
-                  <SelectTrigger className="mt-1" data-testid="select-experience"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Training experience" className="mt-1" data-testid="select-experience"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
                     <SelectItem value="beginner">Beginner</SelectItem>
@@ -466,7 +466,7 @@ export default function RehabIntake() {
               <div>
                 <Label className="text-xs">Days per week</Label>
                 <Select value={String(state.daysPerWeek)} onValueChange={(v) => setState((s) => ({ ...s, daysPerWeek: parseInt(v, 10) }))}>
-                  <SelectTrigger className="mt-1" data-testid="select-days"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Days per week" className="mt-1" data-testid="select-days"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {[2, 3, 4, 5].map((d) => <SelectItem key={d} value={String(d)}>{d}</SelectItem>)}
                   </SelectContent>

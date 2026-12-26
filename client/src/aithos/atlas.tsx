@@ -13,15 +13,15 @@ const atlasTokens = (mode) => {
   if (mode === 'light') return {
     bg: '#F2F4F7', surface: '#FFFFFF', surface2: '#F7F8FA',
     line: 'rgba(11,19,32,0.08)', line2: 'rgba(11,19,32,0.04)',
-    t1: '#0B1320', t2: '#5D6776', t3: '#8E96A4',
+    t1: '#0B1320', t2: '#4B5360', t3: '#636973',
     accent: '#3C6FA8', accent2: '#7AA0CC',
-    pos: '#3F8F69', warn: '#B5862E', alert: '#C45653',
+    pos: '#367B5A', warn: '#8B6723', alert: '#B24E4C',
     chip: 'rgba(11,19,32,0.05)',
   };
   return {
     bg: '#0A0E15', surface: '#101620', surface2: '#161D29',
     line: 'rgba(232,236,243,0.07)', line2: 'rgba(232,236,243,0.04)',
-    t1: '#E8ECF3', t2: '#94A0B2', t3: '#5C6878',
+    t1: '#E8ECF3', t2: '#9DA8B8', t3: '#858E9A',
     accent: '#82A9D6', accent2: '#A6C5E3',
     pos: '#62B894', warn: '#D9B070', alert: '#D87979',
     chip: 'rgba(232,236,243,0.06)',

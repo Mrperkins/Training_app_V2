@@ -13,15 +13,15 @@ const emberTokens = (mode) => {
   if (mode === 'light') return {
     bg: '#F6F1E8', surface: '#FFFCF6', surface2: '#F0E9DC',
     line: 'rgba(26,20,16,0.10)', line2: 'rgba(26,20,16,0.05)',
-    t1: '#1A1410', t2: '#5A4E40', t3: '#8C7E6C',
-    accent: '#C24A1F', accent2: '#E07A4F', gold: '#9B7A3F',
-    pos: '#5E7A4F', warn: '#B5862E', alert: '#A8392A',
+    t1: '#1A1410', t2: '#564B3D', t3: '#6C6153',
+    accent: '#B2441D', accent2: '#E07A4F', gold: '#9B7A3F',
+    pos: '#566F48', warn: '#846222', alert: '#A8392A',
     chip: 'rgba(26,20,16,0.06)',
   };
   return {
     bg: '#0B0907', surface: '#15110C', surface2: '#1E1813',
     line: 'rgba(240,228,206,0.08)', line2: 'rgba(240,228,206,0.04)',
-    t1: '#F0E4CE', t2: '#B5A78F', t3: '#6E6353',
+    t1: '#F0E4CE', t2: '#B5A78F', t3: '#91887C',
     accent: '#E55A2B', accent2: '#F08B5C', gold: '#C9A96E',
     pos: '#94B07A', warn: '#D9B070', alert: '#D87063',
     chip: 'rgba(240,228,206,0.06)',

@@ -659,7 +659,7 @@ export default function Recovery() {
                       )}
                     </div>
                   </div>
-                  <Button
+                  <Button aria-label="Delete check-in"
                     variant="ghost"
                     size="icon"
                     onClick={() => deleteMutation.mutate(ci.id)}

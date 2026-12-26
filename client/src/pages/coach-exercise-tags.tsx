@@ -144,7 +144,7 @@ export default function CoachExerciseTagsPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
           <Link
             href="/coach/settings"
-            data-testid="link-back-to-settings"
+            aria-label="Back to settings" data-testid="link-back-to-settings"
             style={{
               width: 32, height: 32, borderRadius: 8,
               border: `1px solid ${C.seam}`, background: C.ink2,
