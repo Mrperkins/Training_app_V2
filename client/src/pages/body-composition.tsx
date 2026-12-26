@@ -12,7 +12,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useUnits } from "@/hooks/use-units";
-import { lbToKg } from "@/lib/units";
+import { kgToLb, lbToKg } from "@/lib/units";
 import { C, Ic, Arc, Num, Label, ThinBar, Rule, tint } from "@/lib/volt";
 import type { BodyComposition, InsertBodyComposition, UserProfile, UserProgram, Program } from "@shared/schema";
 
@@ -56,6 +56,16 @@ const toNum = (s: string): number | null => {
   const n = parseFloat(s);
   return Number.isFinite(n) ? n : null;
 };
+/**
+ * Weights are stored in pounds. The weigh-in field is in her unit, so a kg
+ * athlete's "80" is 80 kg (176.4 lb), not 80 lb.
+ */
+const typedWeightLb = (s: string, unit: string): number | null => {
+  const n = toNum(s);
+  if (n == null) return null;
+  return unit === "kg" ? Math.round(kgToLb(n) * 100) / 100 : n;
+};
+
 const fmt = (v: number | null | undefined, digits = 1): string =>
   v == null || !Number.isFinite(v) ? "—" : v.toFixed(digits);
 const fmtSign = (v: number | null | undefined, digits = 1): string => {
@@ -579,7 +589,7 @@ export default function BodyCompositionPage() {
   const submitMut = useMutation({
     mutationFn: async () => {
       const payload: Partial<InsertBodyComposition> = {
-        weight: toNum(weight),
+        weight: typedWeightLb(weight, weightUnit),
         waistInches: toNum(waist),
         chestInches: toNum(chest),
         hipInches: toNum(hips),
@@ -1139,7 +1149,7 @@ function CheckinFlow(props: {
     onSubmit, submitting, canSubmit,
   } = props;
 
-  const w = toNum(weight);
+  const w = typedWeightLb(weight, weightUnit);
   const wDelta = w != null && prev?.weight != null ? w - prev.weight : null;
   const sixAgo = series.length >= 6 ? series[series.length - 6] : series[0];
   const sixDelta = w != null && sixAgo?.weight != null && sixAgo.id !== prev?.id

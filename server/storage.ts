@@ -199,8 +199,10 @@ export interface IStorage {
   getExercise(id: number): Promise<Exercise | undefined>;
   createExercise(exercise: InsertExercise): Promise<Exercise>;
   updateExercise(id: number, data: Partial<Exercise>): Promise<Exercise>;
-  /** The shared library plus the moves this account brought in itself (nobody else's). */
+  /** The shared library, the moves this account brought in itself, and the moves in programs she trains (or, for a coach, her clients train). */
   getExercisesFor(userId: string | null): Promise<Exercise[]>;
+  /** One move, if `getExercisesFor` would list it for this viewer. */
+  getExerciseFor(userId: string | null, id: number): Promise<Exercise | undefined>;
   /** A move of the shared library by its exact name. */
   getExerciseByName(name: string): Promise<Exercise | undefined>;
   /** The library's move of that name (any case), or this account's own. */
@@ -1188,10 +1190,34 @@ export class DatabaseStorage implements IStorage {
     return exercise;
   }
 
-  async getExercisesFor(userId: string | null): Promise<Exercise[]> {
-    return db.select().from(exercises).where(
-      userId ? or(isNull(exercises.ownerUserId), eq(exercises.ownerUserId, userId)) : isNull(exercises.ownerUserId),
+  /**
+   * Which moves a viewer may read: the shared library, her own imports, and
+   * any move in a program she is (or was) enrolled on — a coach's imported
+   * move reaches the client the program was assigned to. A coach also reads
+   * the moves in her clients' programs. Signed out: the library only.
+   */
+  private exerciseVisibleTo(userId: string | null) {
+    if (!userId) return isNull(exercises.ownerUserId);
+    return or(
+      isNull(exercises.ownerUserId),
+      eq(exercises.ownerUserId, userId),
+      sql`${exercises.id} IN (
+        SELECT pe.exercise_id FROM program_exercises pe
+          JOIN program_workouts pw ON pw.id = pe.program_workout_id
+          JOIN user_programs up ON up.program_id = pw.program_id
+         WHERE up.user_id = ${userId}
+            OR up.user_id IN (SELECT cc.client_user_id FROM coach_clients cc WHERE cc.coach_user_id = ${userId}))`,
     );
+  }
+
+  async getExercisesFor(userId: string | null): Promise<Exercise[]> {
+    return db.select().from(exercises).where(this.exerciseVisibleTo(userId));
+  }
+
+  async getExerciseFor(userId: string | null, id: number): Promise<Exercise | undefined> {
+    if (!Number.isInteger(id)) return undefined;
+    const [exercise] = await db.select().from(exercises).where(and(eq(exercises.id, id), this.exerciseVisibleTo(userId)));
+    return exercise;
   }
 
   async findExerciseFor(userId: string, name: string): Promise<Exercise | undefined> {
