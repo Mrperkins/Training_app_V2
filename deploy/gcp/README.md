@@ -65,7 +65,7 @@ you're ready.
    The bucket is private — the app mints signed URLs on demand
    (`getSignedReadUrl` in `server/object-storage.ts`).
 6. **Background timers and webhooks are still inside the Cloud Run
-   container.** `min-instances=1` keeps one instance always-warm so the
+   container.** From launch on, `min-instances=1` keeps one instance always-warm so the
    schedulers in `server/index.ts` (alert engine, readiness, dunning,
    etc) actually run on the cadence they advertise. If we ever need to
    move them off the request path, Cloud Scheduler can hit a dedicated

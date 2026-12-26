@@ -20,6 +20,14 @@ substitutions:
   _RUN_SERVICE_ACCOUNT: ""
   _VPC_CONNECTOR: ""
   _GCS_BUCKET: ""
+  # Before launch: the server sleeps when nobody visits. AT LAUNCH SET THIS TO
+  # "1": reminders, failed-payment checks and account erasure run inside the
+  # server, so they only happen while a copy is awake.
+  _MIN_INSTANCES: "0"
+  # Most copies that can ever run at once, so a traffic spike can't multiply
+  # the bill. Each copy opens up to 10 database connections (server/db.ts):
+  # check the database's limit before raising it.
+  _MAX_INSTANCES: "2"
 
 # Global build timeout — the default (10m) is too tight for a full docker
 # build + npm install in the migrate step on the default worker.
@@ -196,7 +204,8 @@ steps:
           --port=8080 \
           --set-env-vars="$$ENVVARS" \
           --update-secrets="$$SECRETS" \
-          --min-instances=1
+          --min-instances=${_MIN_INSTANCES} \
+          --max-instances=${_MAX_INSTANCES}
 
   # 5 — Smoke test /readyz on the candidate revision.
   #     Tagged URL format: https://TAG---SERVICE_DOMAIN
