@@ -2569,7 +2569,9 @@ export async function registerRoutes(
   });
 
   app.get("/api/exercises/:id", async (req, res) => {
-    const exercise = await storage.getExercise(Number(String(req.params.id)));
+    // Same rule as the list: a private import is its owner's (and the
+    // programs it was assigned in), not anyone's who guesses the id.
+    const exercise = await storage.getExerciseFor(signedInUserId(req), Number(String(req.params.id)));
     if (!exercise) return res.status(404).json({ message: "Exercise not found" });
     res.json(exercise);
   });
@@ -2588,7 +2590,7 @@ export async function registerRoutes(
     const id = Number(String(req.params.id));
     if (isNaN(id)) return res.status(400).json({ gifUrl: null });
 
-    const exercise = await storage.getExercise(id);
+    const exercise = await storage.getExerciseFor(signedInUserId(req), id);
     if (!exercise) return res.status(404).json({ gifUrl: null });
 
     if (exercise.gifUrl) {
