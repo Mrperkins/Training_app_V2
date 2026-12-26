@@ -72,7 +72,7 @@ export function PWAInstallPrompt() {
         <Button size="sm" className="gradient-primary text-primary-foreground shrink-0" onClick={handleInstall} data-testid="button-pwa-install">
           Install
         </Button>
-        <Button variant="ghost" size="icon" className="shrink-0 h-8 w-8 rounded-full" onClick={handleDismiss} data-testid="button-pwa-dismiss">
+        <Button aria-label="Dismiss" variant="ghost" size="icon" className="shrink-0 h-8 w-8 rounded-full" onClick={handleDismiss} data-testid="button-pwa-dismiss">
           <X className="h-4 w-4" />
         </Button>
       </div>

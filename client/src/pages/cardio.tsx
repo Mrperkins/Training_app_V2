@@ -500,7 +500,7 @@ function PrescribeWidget({ profile, healthFlags }: {
               <div className="space-y-1.5">
                 <Label className="text-xs text-muted-foreground">Modality</Label>
                 <Select value={effectiveModality} onValueChange={setModalityId}>
-                  <SelectTrigger className="h-9" data-testid="select-prescribe-modality">
+                  <SelectTrigger aria-label="Type of cardio" className="h-9" data-testid="select-prescribe-modality">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -741,7 +741,7 @@ function PlanSection() {
       {!plan && (
         <Card className="border-dashed">
           <CardContent className="p-6 text-center space-y-3">
-            <Zap className="h-8 w-8 mx-auto text-muted-foreground/50" />
+            <Zap className="h-8 w-8 mx-auto text-muted-foreground" />
             <p className="text-sm text-muted-foreground">Generate a personalized cardio plan based on your profile</p>
             <Button
               onClick={() => generateMutation.mutate()}
@@ -877,7 +877,7 @@ function TestsSection() {
                   <Label className="text-xs">{INPUT_LABELS[inputKey] || inputKey}</Label>
                   {inputKey === "sex" ? (
                     <Select value={inputs[inputKey] || ""} onValueChange={v => setInputs(prev => ({ ...prev, [inputKey]: v }))}>
-                      <SelectTrigger data-testid={`select-test-${inputKey}`}>
+                      <SelectTrigger aria-label="Test type" data-testid={`select-test-${inputKey}`}>
                         <SelectValue placeholder="--" />
                       </SelectTrigger>
                       <SelectContent>
@@ -1107,7 +1107,7 @@ function SettingsSection() {
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground">Preferred Modality</Label>
               <Select value={preferredModality} onValueChange={setPreferredModality}>
-                <SelectTrigger className="h-9" data-testid="select-preferred-modality">
+                <SelectTrigger aria-label="Preferred cardio" className="h-9" data-testid="select-preferred-modality">
                   <SelectValue placeholder="Auto-select best option" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1151,7 +1151,7 @@ function SettingsSection() {
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground">Sex</Label>
               <Select value={sex} onValueChange={setSex}>
-                <SelectTrigger className="h-9" data-testid="select-sex">
+                <SelectTrigger aria-label="Sex" className="h-9" data-testid="select-sex">
                   <SelectValue placeholder="--" />
                 </SelectTrigger>
                 <SelectContent>

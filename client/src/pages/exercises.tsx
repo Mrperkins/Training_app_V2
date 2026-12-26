@@ -620,7 +620,7 @@ function DetailView({
             }}
           >{exercise.name}</div>
         </div>
-        <button
+        <button aria-label="Close sheet"
           onClick={onClose}
           data-testid="button-close-sheet"
           style={{
@@ -810,7 +810,7 @@ function VariationsView({
           </svg>
           Back
         </button>
-        <button
+        <button aria-label="Close variations"
           onClick={onClose}
           data-testid="button-close-sheet-variations"
           style={{
@@ -1297,7 +1297,7 @@ export default function ExercisesPage() {
             }}
           />
           {search && (
-            <button
+            <button aria-label="Clear search"
               onClick={() => setSearch("")}
               data-testid="button-clear-search"
               style={{

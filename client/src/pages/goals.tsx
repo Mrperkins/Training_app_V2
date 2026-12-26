@@ -211,7 +211,7 @@ function CreateGoalDialog({ onClose }: { onClose: () => void }) {
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
           <h2 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>New Goal</h2>
-          <button onClick={onClose} data-testid="button-close-dialog" style={{ background: "transparent", border: "none", color: V.muted, cursor: "pointer" }}>
+          <button aria-label="Close dialog" onClick={onClose} data-testid="button-close-dialog" style={{ background: "transparent", border: "none", color: V.muted, cursor: "pointer" }}>
             <X size={18} />
           </button>
         </div>
@@ -332,7 +332,7 @@ export default function GoalsPage() {
         display: "flex", alignItems: "center", padding: "14px 16px",
         borderBottom: `1px solid ${V.border}`, position: "sticky", top: 0, background: V.bg, zIndex: 10,
       }}>
-        <Link href="/" data-testid="link-back-home" style={{ color: V.white, marginRight: 8 }}>
+        <Link href="/" aria-label="Back to Today" data-testid="link-back-home" style={{ color: V.white, marginRight: 8 }}>
           <ArrowLeft size={20} />
         </Link>
         <h1 style={{ fontSize: 18, fontWeight: 800, margin: 0, flex: 1 }}>Goals</h1>

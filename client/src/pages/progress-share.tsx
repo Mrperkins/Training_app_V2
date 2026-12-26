@@ -504,7 +504,7 @@ function CreateShareDialog({
                       </div>
                     </div>
                   </div>
-                  <Switch
+                  <Switch aria-label="Show this section"
                     checked={visibility[f.key]}
                     onCheckedChange={() => toggleVisibility(f.key)}
                     data-testid={`vis-toggle-${f.key}`}

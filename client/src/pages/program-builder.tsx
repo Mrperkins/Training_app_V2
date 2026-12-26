@@ -122,7 +122,7 @@ function ExerciseSearchDialog({
             />
           </div>
           <Select value={muscleFilter} onValueChange={setMuscleFilter}>
-            <SelectTrigger data-testid="select-muscle-filter">
+            <SelectTrigger aria-label="Muscle filter" data-testid="select-muscle-filter">
               <SelectValue placeholder="All Muscle Groups" />
             </SelectTrigger>
             <SelectContent>
@@ -299,7 +299,7 @@ function DayCard({
                   </div>
                 </div>
                 <div className="flex items-center gap-0.5">
-                  <Button
+                  <Button aria-label="Move up"
                     variant="ghost"
                     size="icon"
                     onClick={() => moveExercise(idx, "up")}
@@ -308,7 +308,7 @@ function DayCard({
                   >
                     <ChevronUp className="h-4 w-4" />
                   </Button>
-                  <Button
+                  <Button aria-label="Move down"
                     variant="ghost"
                     size="icon"
                     onClick={() => moveExercise(idx, "down")}
@@ -317,7 +317,7 @@ function DayCard({
                   >
                     <ChevronDown className="h-4 w-4" />
                   </Button>
-                  <Button
+                  <Button aria-label="Remove exercise"
                     variant="ghost"
                     size="icon"
                     onClick={() => removeExercise(idx)}
@@ -339,7 +339,7 @@ function DayCard({
                       updateExercise(idx, { sets: parseInt(v) })
                     }
                   >
-                    <SelectTrigger
+                    <SelectTrigger aria-label="Sets"
                       data-testid={`select-sets-${day.dayNumber}-${idx}`}
                     >
                       <SelectValue />
@@ -376,7 +376,7 @@ function DayCard({
                       updateExercise(idx, { rpe: parseFloat(v) })
                     }
                   >
-                    <SelectTrigger
+                    <SelectTrigger aria-label="Effort (RPE)"
                       data-testid={`select-rpe-${day.dayNumber}-${idx}`}
                     >
                       <SelectValue />
@@ -417,7 +417,7 @@ function DayCard({
                       updateExercise(idx, { progressionMode: v as ProgressionMode })
                     }
                   >
-                    <SelectTrigger
+                    <SelectTrigger aria-label="Progression mode"
                       data-testid={`select-progression-mode-${day.dayNumber}-${idx}`}
                     >
                       <SelectValue />
@@ -587,7 +587,7 @@ export default function ProgramBuilder() {
   return (
     <div className="max-w-lg mx-auto p-4 pb-24 space-y-4">
       <div className="flex items-center gap-3">
-        <Button
+        <Button aria-label="Back"
           variant="ghost"
           size="icon"
           onClick={() => setLocation("/programs")}
@@ -643,7 +643,7 @@ export default function ProgramBuilder() {
                 value={String(daysPerWeek)}
                 onValueChange={(v) => updateDaysPerWeek(parseInt(v))}
               >
-                <SelectTrigger
+                <SelectTrigger aria-label="Days per week"
                   className="bg-white/5 border-[var(--ink-5)] mt-1"
                   data-testid="select-days-per-week"
                 >
@@ -666,7 +666,7 @@ export default function ProgramBuilder() {
                 value={String(totalWeeks)}
                 onValueChange={(v) => setTotalWeeks(parseInt(v))}
               >
-                <SelectTrigger
+                <SelectTrigger aria-label="Total weeks"
                   className="bg-white/5 border-[var(--ink-5)] mt-1"
                   data-testid="select-total-weeks"
                 >

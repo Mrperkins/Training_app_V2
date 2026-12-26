@@ -1,4 +1,4 @@
-const CACHE_NAME = 'volt-v1';
+const CACHE_NAME = 'aithos-v2';
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -66,10 +66,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put('/', responseClone);
-          });
+          // An error page must not become the offline copy of the app.
+          if (response.ok) {
+            const responseClone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/', responseClone));
+          }
           return response;
         })
         .catch(() => {
@@ -78,6 +79,20 @@ self.addEventListener('fetch', (event) => {
             return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/html' } });
           });
         })
+    );
+    return;
+  }
+
+  // Hashed files never change: use the saved copy straight away.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(event.request).then((saved) => saved || fetch(event.request).then((response) => {
+        if (response.ok && response.status === 200) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      }))
     );
     return;
   }

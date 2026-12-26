@@ -412,7 +412,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
   return (
     <div className="p-4 pb-24 max-w-lg mx-auto">
       <div className="flex items-center gap-3 mb-6 pt-2">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-home">
+        <Button aria-label="Back" variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-home">
           <Ic n="chevR" sz={18} col={C.t1} sx={{ transform: "rotate(180deg)" }} />
         </Button>
         <div>
@@ -569,7 +569,7 @@ function OnboardingFlow({ existingProfile, programs }: { existingProfile: UserPr
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mb-1">{def.tagline}</p>
-                  <p className="text-[10px] text-muted-foreground/80">{def.idealFor}</p>
+                  <p className="text-[10px] text-muted-foreground">{def.idealFor}</p>
                   {isActive && def.contraindications.length > 0 && (
                     <p className="text-[10px] mt-1.5" style={{ color: C.amber }}>
                       Avoids: {def.contraindications.join(", ")}.
@@ -876,7 +876,7 @@ function ShiftScheduleCard() {
     >
       <VLabel style={{ marginBottom: 10 }}>Default Shift Schedule</VLabel>
       <Select value={picked || "none"} onValueChange={(v) => setPicked(v === "none" ? "" : v)}>
-        <SelectTrigger data-testid="select-shift-schedule" style={{ background: C.ink, color: C.t1, border: `1px solid ${C.seamB}` }}>
+        <SelectTrigger aria-label="Work schedule" data-testid="select-shift-schedule" style={{ background: C.ink, color: C.t1, border: `1px solid ${C.seamB}` }}>
           <SelectValue placeholder="Choose a rotation…" />
         </SelectTrigger>
         <SelectContent>
@@ -1847,8 +1847,8 @@ function ChangePathwaySheet({
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground mb-1">{def.tagline}</p>
-                    <p className="text-[11px] text-muted-foreground/80">{def.description}</p>
-                    <p className="text-[10px] text-muted-foreground/70 mt-1">{def.idealFor}</p>
+                    <p className="text-[11px] text-muted-foreground">{def.description}</p>
+                    <p className="text-[10px] text-muted-foreground mt-1">{def.idealFor}</p>
                     {isActive && def.contraindications.length > 0 && (
                       <p className="text-[10px] mt-2" style={{ color: C.amber }} data-testid={`text-contraindications-${key}`}>
                         Avoids: {def.contraindications.join(", ")}.
@@ -1896,7 +1896,7 @@ function ChangePathwaySheet({
                             {dueDateError}
                           </p>
                         )}
-                        <p className="text-[10px] text-muted-foreground/70">
+                        <p className="text-[10px] text-muted-foreground">
                           Requires PAR-Q+ medical readiness on file.
                         </p>
                       </div>
@@ -1933,13 +1933,13 @@ function ChangePathwaySheet({
                             aria-pressed={isBreastfeeding}
                           >{isBreastfeeding ? "Yes" : "No"}</button>
                         </div>
-                        <p className="text-[10px] text-muted-foreground/70">
+                        <p className="text-[10px] text-muted-foreground">
                           Requires PAR-Q+ medical readiness on file.
                         </p>
                       </div>
                     )}
                     {isActive && key === "rehab" && (
-                      <p className="text-[10px] text-muted-foreground/70 mt-2">
+                      <p className="text-[10px] text-muted-foreground mt-2">
                         Requires the rehab clinical intake on file.
                       </p>
                     )}
@@ -3022,7 +3022,7 @@ function ProfileDashboard({ profile, programs }: { profile: UserProfile; program
           <div style={{ position: "relative", padding: "16px 20px 22px" }}>
             {/* Top action row — back arrow + edit button */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-              <button
+              <button aria-label="Back"
                 onClick={() => setLocation("/")}
                 data-testid="button-back-dashboard"
                 style={{

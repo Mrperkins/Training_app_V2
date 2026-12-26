@@ -657,7 +657,7 @@ function FriendsTab() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
-          <Button size="icon" variant="ghost" onClick={() => setShowPrivacyDialog(true)} data-testid="button-open-privacy">
+          <Button aria-label="Privacy settings" size="icon" variant="ghost" onClick={() => setShowPrivacyDialog(true)} data-testid="button-open-privacy">
             <Lock className="h-4 w-4" />
           </Button>
         </div>
@@ -733,7 +733,7 @@ function FriendsTab() {
                     {r.from.username && <p className="text-xs text-muted-foreground truncate">@{r.from.username}</p>}
                   </div>
                   <Button size="sm" onClick={() => acceptReq.mutate(r.id)} data-testid={`button-accept-${r.id}`}>Accept</Button>
-                  <Button size="sm" variant="ghost" onClick={() => declineReq.mutate(r.id)} data-testid={`button-decline-${r.id}`}>
+                  <Button aria-label="Decline" size="sm" variant="ghost" onClick={() => declineReq.mutate(r.id)} data-testid={`button-decline-${r.id}`}>
                     <X className="h-4 w-4" />
                   </Button>
                 </CardContent>
@@ -789,7 +789,7 @@ function FriendsTab() {
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-bold uppercase tracking-wider">Leaderboards</h3>
           <Select value={groupId} onValueChange={setGroupId}>
-            <SelectTrigger className="w-40 h-8" data-testid="select-leaderboard-group">
+            <SelectTrigger aria-label="Leaderboard group" className="w-40 h-8" data-testid="select-leaderboard-group">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -887,7 +887,7 @@ function FriendActions({ friend, onRemove, onBlock }: { friend: FriendCard; onRe
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="icon" variant="ghost" data-testid={`button-friend-actions-${friend.id}`}>
+        <Button aria-label="More options" size="icon" variant="ghost" data-testid={`button-friend-actions-${friend.id}`}>
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DialogTrigger>
@@ -1039,7 +1039,7 @@ function NewChallengeForm({ groups, onClose }: { groups: GroupRow[]; onClose: ()
         <div>
           <Label>Group</Label>
           <Select value={groupId} onValueChange={setGroupId}>
-            <SelectTrigger data-testid="select-challenge-group"><SelectValue placeholder="Pick a group" /></SelectTrigger>
+            <SelectTrigger aria-label="Challenge group" data-testid="select-challenge-group"><SelectValue placeholder="Pick a group" /></SelectTrigger>
             <SelectContent>
               {groups.map(g => <SelectItem key={g.id} value={String(g.id)}>{g.name}</SelectItem>)}
             </SelectContent>
@@ -1053,7 +1053,7 @@ function NewChallengeForm({ groups, onClose }: { groups: GroupRow[]; onClose: ()
           <div>
             <Label>Type</Label>
             <Select value={type} onValueChange={(v) => setType(v as any)}>
-              <SelectTrigger data-testid="select-challenge-type"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="Challenge type" data-testid="select-challenge-type"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="streak">Streak (days)</SelectItem>
                 <SelectItem value="sessions">Sessions</SelectItem>

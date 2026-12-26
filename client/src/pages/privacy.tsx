@@ -20,8 +20,8 @@ export default function PrivacyPage() {
       <div className="max-w-2xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center gap-3 mb-8">
-          <Link href="/">
-            <Button variant="ghost" size="icon" data-testid="button-back-privacy">
+          <Link href="/" aria-label="Home">
+            <Button aria-label="Back" variant="ghost" size="icon" data-testid="button-back-privacy">
               <ArrowLeft className="h-5 w-5" />
             </Button>
           </Link>

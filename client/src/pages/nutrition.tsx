@@ -1238,7 +1238,7 @@ function DietitianTab({
           className="min-h-[40px] resize-none border-0 bg-transparent text-sm focus-visible:ring-0"
           data-testid="input-chat"
         />
-        <Button
+        <Button aria-label="Send"
           size="icon"
           onClick={() => handleSend()}
           disabled={!chatInput.trim() || sendMutation.isPending}
@@ -1688,7 +1688,7 @@ function MealPlanTab({
                   >
                     <ArrowLeftRight className="h-3 w-3" />
                   </Button>
-                  <Button
+                  <Button aria-label="Remove"
                     size="icon"
                     variant="ghost"
                     onClick={() => removeItem(mi, ii)}
@@ -3554,14 +3554,14 @@ export default function NutritionPage() {
               padding: "4px 6px",
             }}
           >
-            <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, -1))} data-testid="button-prev-day">
+            <Button aria-label="Previous day" variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, -1))} data-testid="button-prev-day">
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <div className="text-xs font-medium" data-testid="text-selected-date" style={{ color: C.t1 }}>
               {selectedDate === getTodayStr() ? "Today" :
                 new Date(selectedDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
             </div>
-            <Button variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, 1))} data-testid="button-next-day">
+            <Button aria-label="Next day" variant="ghost" size="icon" onClick={() => setSelectedDate(shiftDate(selectedDate, 1))} data-testid="button-next-day">
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
@@ -3740,7 +3740,7 @@ export default function NutritionPage() {
                                   {l.calories} cal · {Math.round(l.proteinG ?? 0)}p / {Math.round(l.carbsG ?? 0)}c / {Math.round(l.fatG ?? 0)}f
                                 </div>
                               </div>
-                              <Button size="icon" variant="ghost" onClick={() => deleteMutation.mutate(l.id)} data-testid={`button-delete-meal-${l.id}`}>
+                              <Button aria-label="Delete meal" size="icon" variant="ghost" onClick={() => deleteMutation.mutate(l.id)} data-testid={`button-delete-meal-${l.id}`}>
                                 <Trash2 className="h-3.5 w-3.5" style={{ color: C.t4 }} />
                               </Button>
                             </div>
@@ -3981,7 +3981,7 @@ export default function NutritionPage() {
                 </div>
                 {photoResult.context && <div className="text-xs text-muted-foreground">{photoResult.context}</div>}
                 <Select value={photoMealType} onValueChange={setPhotoMealType}>
-                  <SelectTrigger data-testid="select-photo-meal"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Meal" data-testid="select-photo-meal"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {MEAL_ORDER.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
                   </SelectContent>
@@ -4026,7 +4026,7 @@ export default function NutritionPage() {
               <div><Label htmlFor="m-cal">Calories</Label><Input id="m-cal" type="number" value={calories} onChange={(e) => setCalories(e.target.value)} data-testid="input-manual-calories" /></div>
               <div><Label htmlFor="m-meal">Meal</Label>
                 <Select value={mealType} onValueChange={setMealType}>
-                  <SelectTrigger id="m-meal" data-testid="select-manual-meal"><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Meal" id="m-meal" data-testid="select-manual-meal"><SelectValue /></SelectTrigger>
                   <SelectContent>{MEAL_ORDER.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
                 </Select>
               </div>

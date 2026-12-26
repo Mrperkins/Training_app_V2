@@ -3,6 +3,7 @@
 // the right next step: watch / open (members), join and pay (signed in),
 // or sign up first (signed out). Works signed out, so creators and coaches
 // can share it. Server: GET /api/discover (server/train-with.ts).
+import { signUpThen } from "@/lib/return-to";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -27,12 +28,6 @@ interface CoachItem {
 interface DiscoverData { signedIn: boolean; creators: CreatorItem[]; coaches: CoachItem[] }
 type Filter = "all" | "creators" | "coaches" | "live";
 
-export const NEXT_KEY = "aithos_next";
-/** Remember where to come back to after sign-up, then go sign up. */
-export function signUpThen(path: string) {
-  try { localStorage.setItem(NEXT_KEY, path); } catch { /* optional */ }
-  window.location.href = "/login-choice";
-}
 function errText(e: unknown) {
   const m = (e as Error)?.message ?? "";
   try { return JSON.parse(m.replace(/^\d+:\s*/, "")).message ?? m; } catch { return m.replace(/^\d+:\s*/, ""); }

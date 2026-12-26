@@ -194,7 +194,7 @@ export function VoiceSettingsSheet({ contextKeys, pageLabel, trigger }: VoiceSet
                   onValueChange={(v) => updatePrefs.mutate({ tacticalVerbosity: v })}
                   disabled={!prefs.enabled || !prefs.tacticalAudioEnabled}
                 >
-                  <SelectTrigger data-testid="select-tactical-verbosity">
+                  <SelectTrigger aria-label="How much it says" data-testid="select-tactical-verbosity">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -216,7 +216,7 @@ export function VoiceSettingsSheet({ contextKeys, pageLabel, trigger }: VoiceSet
             <section className="space-y-3">
               <h4 className="text-sm font-medium">Voice</h4>
               <Select value={prefs.voice} onValueChange={(v) => updatePrefs.mutate({ voice: v })}>
-                <SelectTrigger data-testid="select-voice-name">
+                <SelectTrigger aria-label="Voice" data-testid="select-voice-name">
                   <SelectValue placeholder="Pick a voice" />
                 </SelectTrigger>
                 <SelectContent>
@@ -295,6 +295,7 @@ function ToggleRow({
         checked={checked}
         onCheckedChange={onChange}
         disabled={disabled}
+        aria-label={label}
         data-testid={testId}
       />
     </div>
@@ -431,7 +432,7 @@ function AddCustomCueRow({
       <div className="flex items-center gap-2">
         <Label className="text-xs">When:</Label>
         <Select value={trigger} onValueChange={setTrigger}>
-          <SelectTrigger className="h-8 text-xs flex-1"
+          <SelectTrigger aria-label="Add cue" className="h-8 text-xs flex-1"
                          data-testid={`select-cue-add-trigger-${contextKey}`}>
             <SelectValue />
           </SelectTrigger>
@@ -445,7 +446,7 @@ function AddCustomCueRow({
           </SelectContent>
         </Select>
         <Select value={channel} onValueChange={(v) => setChannel(v as CueChannel)}>
-          <SelectTrigger className="h-8 text-xs w-28"
+          <SelectTrigger aria-label="Cue channel" className="h-8 text-xs w-28"
                          data-testid={`select-cue-add-channel-${contextKey}`}>
             <SelectValue />
           </SelectTrigger>
@@ -564,7 +565,7 @@ function CueLineEditor({
           {slot.user ? <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">You</Badge> : null}
         </div>
         <div className="flex items-center gap-1">
-          <Switch
+          <Switch aria-label="Cue on"
             checked={baselineEnabled}
             onCheckedChange={(v) => persist({ enabled: v })}
             data-testid={`switch-cue-enabled-${slot.contextKey}-${slot.trigger}-${slot.sequence}`}

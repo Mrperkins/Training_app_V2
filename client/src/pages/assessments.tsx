@@ -471,7 +471,7 @@ function AssessmentHero({
         background: `linear-gradient(180deg, transparent, ${meta.color}, transparent)`,
       }} />
       <div style={{ position: "relative", display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
-        <button
+        <button aria-label="Back"
           type="button"
           data-testid="button-back"
           onClick={onBack}

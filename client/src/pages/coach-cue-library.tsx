@@ -295,7 +295,7 @@ export default function CoachCueLibraryPage() {
         <div style={{ display: "grid", gap: 6 }}>
           <Label htmlFor="cue-context-picker">Context</Label>
           <Select value={contextOpt} onValueChange={setContextOpt}>
-            <SelectTrigger id="cue-context-picker" data-testid="select-cue-context">
+            <SelectTrigger aria-label="Cue context" id="cue-context-picker" data-testid="select-cue-context">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -484,7 +484,7 @@ function CueLineRow({
           {line.channel === "ai" ? "AI voice" : "Browser TTS"} · seq {line.sequence}
           {override && <span style={{ color: C.volt, marginLeft: 6 }}>· coach override</span>}
         </span>
-        <Switch
+        <Switch aria-label="Cue on"
           checked={enabled}
           onCheckedChange={setEnabled}
           data-testid={`switch-cue-enabled-${line.id}`}
@@ -554,7 +554,7 @@ function CustomCueLineRow({
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Select value={channel} onValueChange={(v) => setChannel(v as "browser" | "ai")}>
-            <SelectTrigger className="w-[120px] h-8" data-testid={`select-channel-custom-${row.id}`}>
+            <SelectTrigger aria-label="Cue channel" className="w-[120px] h-8" data-testid={`select-channel-custom-${row.id}`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -562,7 +562,7 @@ function CustomCueLineRow({
               <SelectItem value="browser">Browser TTS</SelectItem>
             </SelectContent>
           </Select>
-          <Switch
+          <Switch aria-label="Cue on"
             checked={enabled}
             onCheckedChange={setEnabled}
             data-testid={`switch-cue-custom-enabled-${row.id}`}
@@ -619,7 +619,7 @@ function NewCueLineRow({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span style={{ fontSize: 11, color: C.t3 }}>Add a custom line</span>
         <Select value={channel} onValueChange={(v) => setChannel(v as "browser" | "ai")}>
-          <SelectTrigger className="w-[140px] h-8" data-testid={`select-channel-${trigger}`}>
+          <SelectTrigger aria-label="Channel" className="w-[140px] h-8" data-testid={`select-channel-${trigger}`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

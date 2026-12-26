@@ -171,7 +171,7 @@ export default function CustomizePlan() {
     return (
       <div className="flex flex-col h-full">
         <div className="px-4 py-3 border-b border-border flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-customize"><ArrowLeft className="h-5 w-5" /></Button>
+          <Button aria-label="Back" variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-customize"><ArrowLeft className="h-5 w-5" /></Button>
           <h1 className="text-lg font-bold">Customize Plan</h1>
         </div>
         <div className="p-4 space-y-3">
@@ -187,7 +187,7 @@ export default function CustomizePlan() {
     return (
       <div className="flex flex-col h-full">
         <div className="px-4 py-3 border-b border-border flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-customize"><ArrowLeft className="h-5 w-5" /></Button>
+          <Button aria-label="Back" variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-customize"><ArrowLeft className="h-5 w-5" /></Button>
           <h1 className="text-lg font-bold">Customize Plan</h1>
         </div>
         <div className="flex-1 flex items-center justify-center p-8">
@@ -204,7 +204,7 @@ export default function CustomizePlan() {
   return (
     <div className="flex flex-col h-full" data-testid="page-customize-plan">
       <div className="px-4 py-3 border-b border-border flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-customize">
+        <Button aria-label="Back" variant="ghost" size="icon" onClick={() => setLocation("/")} data-testid="button-back-customize">
           <ArrowLeft className="h-5 w-5" />
         </Button>
         <div className="min-w-0">
@@ -329,7 +329,7 @@ export default function CustomizePlan() {
                                         {pe.sets}x{pe.reps} {pe.rpe ? `@ RPE ${pe.rpe}` : ""}
                                       </p>
                                       {isSwapped && (
-                                        <p className="text-[10px] text-muted-foreground/70 truncate">
+                                        <p className="text-[10px] text-muted-foreground truncate">
                                           was: {originalExercise.name}
                                         </p>
                                       )}
@@ -354,7 +354,7 @@ export default function CustomizePlan() {
                                       />
                                     )}
                                     {isSwapped && (
-                                      <Button
+                                      <Button aria-label="Undo swap"
                                         variant="ghost"
                                         size="sm"
                                         className="text-xs gap-1 text-muted-foreground hover:text-foreground"

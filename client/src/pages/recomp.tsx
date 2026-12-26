@@ -420,7 +420,7 @@ function PhotoUpload({ onUpload }: { onUpload: (data: string, poseType: string, 
           <div className="space-y-3">
             <div className="relative rounded-xl overflow-hidden">
               <img src={preview} alt="Preview" className="w-full h-48 object-cover" data-testid="img-photo-preview" />
-              <button
+              <button aria-label="Clear preview"
                 className="absolute top-2 right-2 bg-black/60 rounded-full p-1.5"
                 onClick={() => { setPreview(null); if (fileRef.current) fileRef.current.value = ""; }}
                 data-testid="button-clear-preview"
@@ -580,7 +580,7 @@ function PhotoGallery({ photos, onAnalyze, analyzingId }: {
                   <Eye className="h-3 w-3 mr-1" /> Compare
                 </Button>
               )}
-              <Button
+              <Button aria-label="Delete photo"
                 variant="outline"
                 size="sm"
                 className="text-xs"

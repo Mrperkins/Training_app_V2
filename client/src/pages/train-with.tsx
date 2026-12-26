@@ -12,7 +12,7 @@ import { useUnits } from "@/hooks/use-units";
 import { formatCents } from "@shared/train-with";
 import { Page, Kicker, Title, Card, Btn, Pill, Avatar, Bar, Toggle, Empty, timeAgo } from "@/components/community-ui";
 import { ChannelLiveCard, LivePill, LiveAvatar, useLiveStream } from "@/components/live-control";
-import { signUpThen } from "@/pages/discover";
+import { signUpThen } from "@/lib/return-to";
 import { photoFor, displayType, serifLine } from "@/components/community-ui";
 import { useEffect } from "react";
 

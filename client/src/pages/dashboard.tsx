@@ -1356,7 +1356,7 @@ export default function Dashboard() {
               </button>
               <div style={{ minWidth: 0 }}>
                 <div data-testid="text-greeting" style={{
-                  fontSize: 11, fontWeight: 600, color: "#444",
+                  fontSize: 11, fontWeight: 600, color: "var(--t3)",
                   letterSpacing: 1.8, textTransform: "uppercase",
                 }}>
                   {greeting} · {dateLabel}
@@ -1429,7 +1429,7 @@ export default function Dashboard() {
                   ].map(([v, l, tid]) => (
                     <div key={l} data-testid={tid}>
                       <div style={{ fontFamily: V.display, fontSize: 24, color: V.white, lineHeight: 1 }}>{v}</div>
-                      <div style={{ fontSize: 9, fontWeight: 700, color: "#444", letterSpacing: 1, textTransform: "uppercase" }}>{l}</div>
+                      <div style={{ fontSize: 9, fontWeight: 700, color: "var(--t3)", letterSpacing: 1, textTransform: "uppercase" }}>{l}</div>
                     </div>
                   ))}
                 </div>

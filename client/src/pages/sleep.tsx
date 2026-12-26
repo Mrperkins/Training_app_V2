@@ -327,7 +327,7 @@ export default function Sleep() {
     <div style={{ paddingBottom: 96, maxWidth: 480, margin: "0 auto", color: C.t1 }}>
       {/* Header */}
       <div style={{ padding: "16px 16px 0", display: "flex", alignItems: "center", gap: 10 }}>
-        <button
+        <button aria-label="Back"
           data-testid="button-sleep-back"
           onClick={() => navigate("/recovery-hub")}
           style={{

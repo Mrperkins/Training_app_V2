@@ -442,7 +442,7 @@ export default function MentalPerformance() {
         top: 0,
         zIndex: 10,
       }}>
-        <button
+        <button aria-label="Back"
           type="button"
           data-testid="btn-back"
           onClick={() => navigate(-1 as never)}

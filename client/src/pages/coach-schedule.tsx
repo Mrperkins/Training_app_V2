@@ -473,7 +473,7 @@ export default function CoachSchedulePage() {
 
         {/* Month nav */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <button
+          <button aria-label="Previous month"
             type="button"
             onClick={handlePrevMonth}
             data-testid="button-prev-month"
@@ -499,7 +499,7 @@ export default function CoachSchedulePage() {
           >
             {monthLabel}
           </button>
-          <button
+          <button aria-label="Next month"
             type="button"
             onClick={handleNextMonth}
             data-testid="button-next-month"
@@ -1482,7 +1482,7 @@ function SessionDetailModal({
               </span>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
             data-testid="button-close-detail"
@@ -2166,7 +2166,7 @@ function CreateEventModal({
           >
             New Event
           </h2>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
             data-testid="button-close-create"
@@ -2236,7 +2236,7 @@ function CreateEventModal({
                   <FormLabel style={formLabelStyle()}>Client</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
-                      <SelectTrigger data-testid="select-athlete">
+                      <SelectTrigger aria-label="Athlete" data-testid="select-athlete">
                         <SelectValue placeholder={clientsQ.isLoading ? "Loading…" : "Pick a client"} />
                       </SelectTrigger>
                     </FormControl>
@@ -2549,7 +2549,7 @@ function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
               YOUR AVAILABILITY
             </h2>
           </div>
-          <button
+          <button aria-label="Close settings"
             type="button"
             onClick={onClose}
             data-testid="button-close-settings"
@@ -2620,7 +2620,7 @@ function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
                             value={String(w.startHour)}
                             onValueChange={(v) => updateWindow(idx, { startHour: parseInt(v, 10) })}
                           >
-                            <SelectTrigger
+                            <SelectTrigger aria-label="Start hour"
                               data-testid={`select-start-hour-${idx}`}
                               style={{ flex: 1, background: C.ink, border: `1px solid ${C.seam}`, color: C.t2 }}
                             >
@@ -2637,7 +2637,7 @@ function ScheduleSettingsSheet({ onClose }: { onClose: () => void }) {
                             value={String(w.endHour)}
                             onValueChange={(v) => updateWindow(idx, { endHour: parseInt(v, 10) })}
                           >
-                            <SelectTrigger
+                            <SelectTrigger aria-label="End hour"
                               data-testid={`select-end-hour-${idx}`}
                               style={{ flex: 1, background: C.ink, border: `1px solid ${C.seam}`, color: C.t2 }}
                             >

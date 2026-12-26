@@ -252,7 +252,7 @@ export function VoltSlideMenu({
               }}
             >{tenant?.appName ?? "Aithōs"}</span>
           </div>
-          <button
+          <button aria-label="Close menu"
             data-testid="button-menu-close"
             onClick={onClose}
             style={{
@@ -396,7 +396,7 @@ export function VoltClientHeader({
             <Ic n="back" sz={14} col={C.t3} />
           </button>
         ) : (
-          <button
+          <button aria-label="Open menu"
             data-testid="button-open-menu"
             onClick={onMenu}
             style={{
@@ -430,7 +430,7 @@ export function VoltClientHeader({
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <InboxBell />
-      <Link href="/profile">
+      <Link href="/profile" aria-label="Profile">
         <div
           data-testid="link-profile-avatar"
           style={{
@@ -473,7 +473,7 @@ function InboxBell() {
   });
   const count = data?.count ?? 0;
   return (
-    <Link href="/inbox">
+    <Link href="/inbox" aria-label="Inbox">
       <div
         data-testid="link-inbox-bell"
         style={{
