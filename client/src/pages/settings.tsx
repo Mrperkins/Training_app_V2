@@ -71,6 +71,37 @@ function SectionCard({
   );
 }
 
+function YourCoach() {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const { data } = useQuery<{ coachProfile: { businessName: string | null } | null } | null>({ queryKey: ["/api/me/coach"] });
+  const leave = useMutation({
+    mutationFn: () => apiRequest("DELETE", "/api/me/coach"),
+    // The menu, plan and branding all depend on having a coach.
+    onSuccess: () => { queryClient.clear(); window.location.href = "/"; },
+    onError: (e: any) => { setOpen(false); toast({ title: "You're still with your coach", description: e.message, variant: "destructive" }); },
+  });
+  if (!data) return null;
+  const name = data.coachProfile?.businessName || "your coach";
+  return (
+    <SectionCard icon={UserCog} title="Your coach" description={`${name.charAt(0).toUpperCase()}${name.slice(1)} can see your training, food, body and health entries.`} testId="card-settings-coach">
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger asChild><Button variant="outline" data-testid="button-leave-coach">Leave {name}</Button></DialogTrigger>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Leave {name}?</DialogTitle>
+            <DialogDescription>They stop seeing your data right away. Your program and everything you logged stay with you. To come back you'll need a new invite.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setOpen(false)}>Stay</Button>
+            <Button variant="destructive" onClick={() => leave.mutate()} disabled={leave.isPending} data-testid="button-confirm-leave-coach">{leave.isPending ? "Leaving…" : "Leave coach"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </SectionCard>
+  );
+}
+
 function UnitsAndDisplay({ prefs }: { prefs: UserPreferences }) {
   const tenantSkinLocked = !!useTenant().tenant?.skin;
   const { toast } = useToast();
@@ -591,6 +622,7 @@ export default function SettingsPage() {
           </SectionCard>
           <NotificationsSection prefs={prefs} />
           {WEARABLES_ENABLED && <ConnectionsSection />}
+          <YourCoach />
           <AccountSection />
           <DataSection />
           {tenant ? (

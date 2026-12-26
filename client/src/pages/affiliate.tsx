@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { friendlyError } from "@/lib/errors";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useMemo, useState, useEffect, useCallback, useRef, type CSSProperties } from "react";
 import { Link } from "wouter";
@@ -325,7 +326,7 @@ export default function AffiliatePage() {
       <div style={{ minHeight: "100vh", background: C.ink, color: C.t2, padding: 24, fontFamily: "var(--font-sans)" }} data-testid="state-error">
         <h1 style={{ fontFamily: "var(--font-display)", fontSize: 22, color: C.t1, margin: "0 0 6px" }}>Affiliate dashboard unavailable</h1>
         <div style={{ color: C.t3, fontSize: 13, marginBottom: 12 }}>
-          {(dashQuery.error as Error)?.message || "Something went wrong loading your dashboard."}
+          {friendlyError(dashQuery.error)}
         </div>
         <button data-testid="button-retry-dashboard" style={voltCta} onClick={() => dashQuery.refetch()}>
           Retry
@@ -1795,7 +1796,7 @@ function PayoutsTab({ data, a }: { data: DashboardData; a: Affiliate }) {
     },
     onSuccess: (r) => {
       if (r?.url) { window.location.href = r.url; return; }
-      toast({ title: "Connect unavailable", description: r?.error || "Stripe not configured", variant: "destructive" });
+      toast({ title: "Connect unavailable", description: r?.error || "Payouts aren't switched on yet. Try again soon.", variant: "destructive" });
     },
     onError: (e) => toast({ title: "Connect failed", description: (e as Error).message, variant: "destructive" }),
   });

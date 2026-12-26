@@ -3111,7 +3111,7 @@ export default function Workout() {
         <div className="flex-1 overflow-y-auto">
           {/* Session-level: what today's Daily Synthesis changed and why —
               first thing in the session, before the warm-up. */}
-          {currentPE?.sessionAdjustment && !focusMode && (
+          {currentPE?.sessionAdjustment && !focusMode && currentExerciseIndex === 0 && (
             <SessionBanner
               tone="warning"
               testid="banner-session-adjusted"
@@ -3775,6 +3775,7 @@ export default function Workout() {
                 exerciseIndex: currentExerciseIndex,
                 totalExercises: sorted.length,
                 setsCompleted: Object.values(sets).flat().filter(s => s.completed).length,
+                currentSet: Math.min(completedSetsCount + 1, Math.max(1, currentSets.length)),
                 elapsed: formatElapsed(elapsed),
                 sessionLabel: todayWorkout?.dayLabel,
                 pathway: activeProgram?.pathway || undefined,
@@ -4381,6 +4382,8 @@ interface ChatSessionContext {
   exerciseIndex: number;
   totalExercises: number;
   setsCompleted: number;
+  /** The set she is on in the open exercise. setsCompleted counts the whole session. */
+  currentSet: number;
   elapsed: string;
   sessionLabel?: string;
   pathway?: string;
@@ -4656,7 +4659,7 @@ function WorkoutChatBar({
             <span data-testid="text-chat-title">{brandName()} AI Coach</span>
           </Label>
           <p style={{ color: C.t4, fontSize: 10, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {exerciseContext.name} · Set {sessionContext.setsCompleted + 1}
+            {exerciseContext.name} · Set {sessionContext.currentSet}
           </p>
         </div>
         <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onOpenChange(false)} data-testid="button-close-chat">

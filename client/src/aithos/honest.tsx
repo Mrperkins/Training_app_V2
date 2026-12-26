@@ -6,6 +6,7 @@
 // this module supplies the five screens once, so all skins show identical,
 // truthful content: real data or an honest empty state — never prototype
 // values — and native logging sheets instead of detours to legacy pages.
+import { friendlyError } from "@/lib/errors";
 import { WEARABLES_ENABLED } from "@shared/features";
 import { useClearancePending } from "@/components/medical-gate";
 import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
@@ -88,7 +89,7 @@ function Btn({ children, onClick, primary, disabled, style, testId }) {
 }
 // Actions pointing at a feature the coach switched off for their app are hidden.
 function teamRosterLine(hasFeature) {
-  const r = ["Head Coach", ...(hasFeature("nutrition") ? ["Nutritionist"] : []), ...(hasFeature("recovery") ? ["Recovery Coach", "Physical Therapist"] : [])];
+  const r = ["Head Coach", ...(hasFeature("nutrition") ? ["Nutritionist"] : []), ...(hasFeature("recovery") ? ["Recovery Coach", "Rehab Coach"] : [])];
   return `Your ${r.length > 1 ? `${r.slice(0, -1).join(", ")} and ${r[r.length - 1]}` : r[0]}`;
 }
 
@@ -320,7 +321,7 @@ function LogMealSheet({ open, onClose }) {
   const submit = async (m) => {
     setErr("");
     try { await D.logMeal({ mealType, ...m }); onClose(); }
-    catch (e) { setErr(e?.message || "Couldn't save that meal."); }
+    catch (e) { setErr(friendlyError(e)); }
   };
   const num = (s) => (s === "" ? 0 : Number(s));
   const manualOk = f.name.trim() && f.kcal !== "" && [f.kcal, f.p, f.c, f.fat].every(v => v === "" || (Number(v) >= 0 && Number.isFinite(Number(v))));
@@ -401,7 +402,7 @@ function AddSupplementSheet({ open, onClose }) {
     queryFn: async () => { const r = await fetch("/api/supplements/catalog", { credentials: "include" }); if (!r.ok) throw new Error(); return r.json(); },
   });
   const have = new Set(D.supplements.map(s => (s.name || "").toLowerCase()));
-  const add = async (p) => { setErr(""); try { await D.addSupplement(p); setName(""); setDose(""); onClose(); } catch (e) { setErr(e?.message || "Couldn't add that."); } };
+  const add = async (p) => { setErr(""); try { await D.addSupplement(p); setName(""); setDose(""); onClose(); } catch (e) { setErr(friendlyError(e) || "Couldn't add that."); } };
   return (
     <Sheet open={open} onClose={onClose} title="Add a supplement">
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -688,7 +689,7 @@ export function HomeScreen() {
         <Panel>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 12 }}>
             <Label>This week</Label>
-            <Body size={12}>{D.sessionsThisWeek} session{D.sessionsThisWeek === 1 ? "" : "s"}{D.streak > 1 ? ` · ${D.streak}-day streak` : ""}</Body>
+            <Body size={12}>{D.sessionsThisWeek} session{D.sessionsThisWeek === 1 ? "" : "s"}{D.streak > 1 ? ` · ${D.streak}-week streak` : ""}</Body>
           </div>
           <WeekStrip done={D.weekDone} />
         </Panel>
@@ -892,7 +893,7 @@ export function ProgressScreen() {
           <Label>Consistency</Label>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginTop: 12 }}>
             <Metric label="Sessions" value={D.totalWorkouts} />
-            <Metric label="Streak" value={D.streak} unit="d" />
+            <Metric label="Streak" value={D.streak} unit="wk" />
             <Metric label="This week" value={D.sessionsThisWeek} />
           </div>
         </Panel>

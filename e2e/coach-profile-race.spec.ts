@@ -14,7 +14,7 @@ test("coach profile: concurrent first load and first save never 500", async ({ b
   const one = async (i: number) => {
     const r = await fetch(`${baseURL}/api/auth/register`, {
       method: "POST", headers,
-      body: JSON.stringify({ email: uniqueEmail("cprace"), password: PASSWORD, firstName: "Cole", intent: "coach" }),
+      body: JSON.stringify({ email: uniqueEmail("cprace"), password: PASSWORD, firstName: "Cole", intent: "coach", acceptedTerms: true }),
     });
     if (!r.ok) return `register ${r.status}`;
     const cookie = r.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");

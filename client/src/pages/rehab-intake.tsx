@@ -253,7 +253,7 @@ export default function RehabIntake() {
           <Stethoscope className="h-6 w-6" /> Rehab Intake
         </h1>
         <p className="text-sm text-muted-foreground" data-testid="text-rehab-subtitle">
-          Clinically-validated screening for trainers and physical therapists. Generates a conservative, pain-gated rehab plan tailored to your needs.
+          A few screening questions, then a conservative plan that pauses when pain rises. It isn't a diagnosis and doesn't replace a physical therapist.
         </p>
         <p className="text-[11px] text-muted-foreground pt-1">
           Built on PAR-Q+ (CSEP 2017), NPRS (Hawker 2011), Modified Oswestry (Fairbank 2000), and SFMA-style self-report (Cook et al. 2014). This is a screening tool, not a diagnosis.

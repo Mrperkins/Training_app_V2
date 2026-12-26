@@ -6,11 +6,11 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
-import { useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation, useParams } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { friendlyError } from "@/lib/errors";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { Briefcase, Users, CheckCircle2, AlertCircle } from "lucide-react";
@@ -100,11 +100,6 @@ export default function JoinInvite() {
     onError: (e: Error) => toast({ title: e.message || "Failed to accept invite", variant: "destructive" }),
   });
 
-  useEffect(() => {
-    if (user && data && !data.invite.usedAt && !acceptMutation.isPending && !acceptMutation.isSuccess && !acceptMutation.isError) {
-      acceptMutation.mutate();
-    }
-  }, [user, data]);
 
   if (isLoading) {
     return (
@@ -124,7 +119,7 @@ export default function JoinInvite() {
           <AlertCircle style={{ width: 48, height: 48, color: C.crimson, margin: "0 auto 16px", strokeWidth: 1.6 }} />
           <h2 style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 20, color: C.t1, marginBottom: 8, textTransform: "uppercase" }}>Invite Not Valid</h2>
           <p style={{ fontSize: 14, color: C.t3, marginBottom: 16 }}>
-            {(error as Error)?.message || "This invite link is invalid, expired, or has already been used."}
+            {(error ? friendlyError(error) : "") || "This invite link is invalid, expired, or has already been used."}
           </p>
           <button style={voltCta} onClick={() => setLocation("/")} data-testid="button-go-home">Go to App</button>
         </div>
@@ -168,9 +163,15 @@ export default function JoinInvite() {
 
           <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
             <Users style={{ width: 16, height: 16, color: C.orchid, marginTop: 2, flexShrink: 0, strokeWidth: 1.6 }} />
-            <p style={{ fontSize: 13, color: C.t2, lineHeight: 1.55 }}>
-              Joining <span style={{ fontWeight: 700, color: C.t1 }}>{coachName}</span>'s roster lets your coach view your workout data, recovery trends, and nutrition — and assign you personalized programs.
-            </p>
+            <div style={{ fontSize: 14, color: C.t2, lineHeight: 1.55 }}>
+              <p>If you join, <span style={{ fontWeight: 700, color: C.t1 }}>{coachName}</span> can see and use:</p>
+              <ul style={{ margin: "8px 0", paddingLeft: 18, listStyle: "disc" }} data-testid="list-invite-sharing">
+                <li>your workouts, programs and progress</li>
+                <li>your weight, body measurements and food log</li>
+                <li>your check-ins, sleep, pain reports and other health details you record</li>
+              </ul>
+              <p>They can change your program and targets. You can leave your coach at any time in Settings.</p>
+            </div>
           </div>
 
           {!user ? (
@@ -191,10 +192,9 @@ export default function JoinInvite() {
               <span style={{ fontWeight: 600, fontSize: 13 }}>Joined! Redirecting...</span>
             </div>
           ) : (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, padding: "8px 0", color: C.t3 }} data-testid="text-invite-processing">
-              <Dots />
-              <span style={{ fontSize: 13 }}>Accepting invite...</span>
-            </div>
+            <button style={voltCta} disabled={acceptMutation.isPending} onClick={() => acceptMutation.mutate()} data-testid="button-accept-invite">
+              {acceptMutation.isPending ? <Dots color="#000" /> : `Join ${coachName}`}
+            </button>
           )}
 
           <p style={{ fontSize: 10, color: C.t5, textAlign: "center", letterSpacing: "0.06em", textTransform: "uppercase" }}>
@@ -203,7 +203,7 @@ export default function JoinInvite() {
         </div>
 
         <button style={ghostCta} onClick={() => setLocation("/")} data-testid="button-decline">
-          Decline
+          Not now
         </button>
       </div>
     </div>

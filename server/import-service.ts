@@ -97,11 +97,11 @@ function extractAnthropicText(message: { content: Array<{ type: string; text?: s
 export function heuristicMap(headers: string[]): ImportMapping {
   const map: ImportMapping = {};
   const lookups: Record<ClientImportField, RegExp[]> = {
-    firstName: [/^first[\s_-]?name$/i, /^given$/i, /^fname$/i],
-    lastName: [/^last[\s_-]?name$/i, /^surname$/i, /^lname$/i, /^family$/i],
+    firstName: [/^first([\s_-]?name)?$/i, /^given$/i, /^fname$/i],
+    lastName: [/^last([\s_-]?name)?$/i, /^surname$/i, /^lname$/i, /^family$/i],
     fullName: [/^name$/i, /^full[\s_-]?name$/i, /^client$/i, /^athlete$/i],
     email: [/^e[\s_-]?mail$/i, /email/i],
-    phone: [/^phone$/i, /mobile/i, /cell/i, /tel/i, /sms/i],
+    phone: [/^phone([\s_-]?(number|no\.?|#))?$/i, /mobile/i, /cell/i, /tel/i, /sms/i],
     goal: [/goal/i, /objective/i],
     notes: [/notes?/i, /comments?/i],
     historicalProgram: [/program/i, /workout/i, /history/i, /past/i, /current/i],

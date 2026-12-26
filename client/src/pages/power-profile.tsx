@@ -238,7 +238,7 @@ function ConnectVBTSection() {
             marginBottom: 8,
           }}
         >
-          Connect a VBT Device
+          No bar speed recorded yet
         </div>
         <div
           style={{
@@ -254,22 +254,9 @@ function ConnectVBTSection() {
           curve, and peak RFD analysis.
         </div>
       </div>
-      <button
-        style={{
-          background: D.volt,
-          color: "#000",
-          border: "none",
-          borderRadius: 8,
-          padding: "10px 28px",
-          fontSize: 13,
-          fontWeight: 700,
-          fontFamily: D.sans,
-          cursor: "pointer",
-          letterSpacing: 0.5,
-        }}
-      >
-        Connect VBT Device
-      </button>
+      <div style={{ color: D.t2, fontSize: 13, fontFamily: D.sans, lineHeight: 1.6, maxWidth: 420 }}>
+        Pair your sensor from a barbell exercise in today's workout. Sets you do with it appear here.
+      </div>
       <div style={{ color: D.t4, fontSize: 11, fontFamily: D.sans }}>
         Compatible: GymAware RS, Push Band 2.0, Beast Sensor, OpenBarbell, Vmaxpro
       </div>

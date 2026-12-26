@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /coach
+Disallow: /join/
+Disallow: /m/
+Disallow: /share/
+Disallow: /reset-password
+Disallow: /confirm-email
+Sitemap: https://aithos.fit/sitemap.xml

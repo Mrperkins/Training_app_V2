@@ -119,7 +119,7 @@ import CleanSportPage from "@/pages/clean-sport";
 import { BrandingProvider } from "@/lib/branding";
 import { MedicalGate } from "@/components/medical-gate";
 import { PlanGate } from "@/components/plan-lock";
-import { InviteSignedOut } from "@/components/invite-link";
+import { InviteSignedOut, SignInToOpen } from "@/components/invite-link";
 import { ConfirmEmail, ForgotPassword, ResetPassword } from "@/pages/account-links";
 import { useEffect, ElementType, useState } from "react";
 import { CoachSlideMenu, CoachDesktopSidebar } from "@/components/coach-slide-menu";
@@ -1038,6 +1038,7 @@ function AppLayout() {
     // The marketplace and creators' shared channel links work signed out.
     if (location === "/discover" || location === "/with") return <DiscoverPage />;
     if (location.startsWith("/with/")) return <PublicChannel />;
+    if (location !== "/" && location !== "/index.html") return <SignInToOpen path={location} />;
     return <LandingAithos />;
   }
 

@@ -6,6 +6,8 @@
 
 import { logPlanChange, getPlanChanges } from "./plan-change-log";
 import { consecutiveLowEaDays, isSustainedLowEa } from "@shared/coach-safety";
+import { coachRosterBlock, coachStanding, coachTrialEnds } from "@shared/coach-plan";
+import { acceptTerms } from "./replit_integrations/auth/routes";
 import { exportOwnRecords } from "./account-export";
 import { dayKeyFor, rememberTimeZone, userDayKey } from "./local-day";
 import type { Express, Request, Response } from "express";
@@ -18094,6 +18096,36 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     }
   });
 
+  // Leaving a coach ends their access to her data at once: every coach route
+  // checks this row.
+  app.delete("/api/me/coach", isAuthenticated, async (req, res) => {
+    try {
+      const userId = getUserId(req);
+      const rel = await storage.getClientCoach(userId);
+      if (!rel) return res.status(404).json({ message: "You don't have a coach right now." });
+      const { endCoaching } = await import("./end-coaching");
+      const result = await endCoaching(rel.coachUserId, userId, "athlete");
+      if (!result.ok) return res.status(409).json({ message: result.message });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  app.delete("/api/coach/clients/:clientId", isAuthenticated, async (req, res) => {
+    try {
+      const coachUserId = getUserId(req);
+      const clientId = String(req.params.clientId);
+      if (!(await storage.getCoachClient(coachUserId, clientId))) return res.status(404).json({ message: "This person isn't one of your clients." });
+      const { endCoaching } = await import("./end-coaching");
+      const result = await endCoaching(coachUserId, clientId, "coach");
+      if (!result.ok) return res.status(409).json({ message: result.message });
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
   app.post("/api/me/daily-read", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -18332,9 +18364,11 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         const profile = await storage.getUserProfile(userId);
         return res.redirect(profile?.role === "coach" ? "/coach" : "/");
       }
+      // The page says choosing a role agrees to the terms and confirms her age.
+      const userId = getUserId(req);
+      await acceptTerms(userId);
       delete (req.session as any).pendingRolePick;
 
-      const userId = getUserId(req);
       const rawRole = req.query.role as string | undefined;
       const role = rawRole === "coach" ? "coach" : "athlete";
 
@@ -20163,7 +20197,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
     limits: { fileSize: 5 * 1024 * 1024 },
   });
   const {
-    parseCsv, parseXlsx, fetchGoogleSheet, aiMapColumns,
+    parseCsv, parseXlsx, fetchGoogleSheet, aiMapColumns, heuristicMap,
     issueMagicLink, verifyMagicLink, sendSms, renderSmsTemplate,
     DEFAULT_SMS_TEMPLATE, normalizePhone, translateHistoricalProgram,
   } = await import("./import-service");
@@ -20281,7 +20315,8 @@ async function registerImportRoutes(app: Express): Promise<void> {
         rawHeaders: parsed.headers,
         rawSampleRows: parsed.rows.slice(0, 5),
         totalRows: parsed.rows.length,
-        mapping: null,
+        // Obvious columns ("First Name", "Mobile") are matched for her; she checks them.
+        mapping: heuristicMap(parsed.headers),
         status: "uploaded",
       });
       await storage.bulkInsertImportRows(parsed.rows.map((r, idx) => ({
@@ -20312,7 +20347,8 @@ async function registerImportRoutes(app: Express): Promise<void> {
         rawHeaders: parsed.headers,
         rawSampleRows: parsed.rows.slice(0, 5),
         totalRows: parsed.rows.length,
-        mapping: null,
+        // Obvious columns ("First Name", "Mobile") are matched for her; she checks them.
+        mapping: heuristicMap(parsed.headers),
       });
       await storage.bulkInsertImportRows(parsed.rows.map((r, idx) => ({
         importId: id, rowIndex: idx, raw: r, status: "pending" as const,
@@ -22594,6 +22630,8 @@ async function registerWearableAndBillingRoutes(
         configured: stripeSvc.isStripeConfigured(),
         billingTier,
         billingStatus: coach?.billingStatus || "inactive",
+        standing: grandfathered ? "paying" : coachStanding(coach),
+        trialEndsAt: coachTrialEnds(coach),
         billingInterval: coach?.billingInterval || null,
         currentPeriodEnd: coach?.currentPeriodEnd || null,
         grandfathered,
@@ -24640,12 +24678,8 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
 // Module-scope slot enforcement helper. Used by both registerRoutes and
 // registerImportRoutes to gate any path that adds a coach-client relationship.
 //
-// New pricing model: invites are unlimited and inactive clients no longer
-// count against the cap. We only hard-block coach-client adds for legacy
-// (grandfathered) coaches still on starter/professional/elite/enterprise —
-// they keep their original slot caps until they manually upgrade. New-tier
-// coaches always pass this check; the active-client cap surfaces in the
-// billing dashboard as informational pressure to upgrade.
+// Legacy (grandfathered) coaches keep a hard cap on their whole roster. Everyone
+// else follows shared/coach-plan.ts: trial, then the active clients their plan covers.
 async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: boolean; message?: string; count?: number; limit?: number }> {
   const { LEGACY_COACH_TIERS, COACH_TIERS, COACH_ACTIVE_CLIENT_WINDOW_DAYS } = await import("@shared/schema");
   const profile = await storage.getCoachProfile(coachUserId);
@@ -24660,22 +24694,19 @@ async function checkCoachSlotAvailability(coachUserId: string): Promise<{ ok: bo
     }
     return { ok: true, count, limit };
   }
-  // New-tier coaches: invites are NEVER blocked. Two reasons:
-  //   1. A newly-added client is inactive by definition (no workouts yet),
-  //      so adding them cannot push activeCount over the cap.
-  //   2. Monetization for over-cap usage is handled by **metered AI
-  //      overage** (Stripe usage records billed at tier.overageCents per
-  //      analysis once the pooled monthly cap is exhausted), not by seat
-  //      blocking. A coach who exceeds the active cap simply pays for the
-  //      additional AI usage their extra clients generate, while the
-  //      dashboard surfaces upgrade pressure.
-  // We still return current counts so the caller can render an
-  // informational badge ("8/10 active in last 14d").
+  // Plans as sold (founder, 2026-12-25): a free trial, then a paid plan, each
+  // covering its active clients. Without payments set up there is no way to
+  // buy one, so nobody is stopped.
   const tierId = profile?.billingTier || "solo";
   const tier = COACH_TIERS.find(t => t.id === tierId) || COACH_TIERS[0];
   const extras = profile?.extraSeats ?? 0;
   const activeLimit = tier.activeClientCap + extras;
   const activeCount = await storage.getCoachActiveClientCount(coachUserId, COACH_ACTIVE_CLIENT_WINDOW_DAYS);
+  const { isStripeConfigured } = await import("./stripe-service");
+  if (isStripeConfigured()) {
+    const message = coachRosterBlock(profile, { total: await storage.getCoachClientCount(coachUserId), active: activeCount, activeCap: activeLimit, planName: tier.name });
+    if (message) return { ok: false, message, count: activeCount, limit: activeLimit };
+  }
   return { ok: true, count: activeCount, limit: activeLimit };
 }
 
@@ -24708,14 +24739,16 @@ async function enforceAndAddCoachClient(
   | { ok: true; alreadyJoined: boolean; count: number }
   | { ok: false; message: string; count: number; limit: number }
 > {
-  // Two-tier enforcement:
-  //   • Grandfathered (legacy) coaches keep the hard total-roster cap so
-  //     existing customers don't lose features mid-cycle. The atomic insert
-  //     enforces this via `limit` below and rejects when over.
-  //   • New-tier coaches: invites are unblocked. The active-client cap is
-  //     monetized via metered AI overage (see checkCoachSlotAvailability
-  //     comment for the rationale) — newly added clients are inactive by
-  //     definition and contribute zero seat pressure until they log work.
+  // Someone already on the roster is never turned away.
+  if (!(await storage.getCoachClient(coachUserId, clientUserId))) {
+    const slot = await checkCoachSlotAvailability(coachUserId);
+    if (!slot.ok) {
+      const { notifyCoachRosterFull } = await import("./coach-roster-full");
+      void notifyCoachRosterFull(coachUserId).catch((e) => console.error("[roster-full] notify failed:", e));
+      return { ok: false, count: slot.count ?? 0, limit: slot.limit ?? 0, message: "This coach can't take new athletes right now. We've let them know you tried to join." };
+    }
+  }
+  // Legacy coaches' cap is enforced again inside the atomic insert.
   const { LEGACY_COACH_TIERS } = await import("@shared/schema");
   const profile = await storage.getCoachProfile(coachUserId);
   const isGrandfathered = !!profile?.grandfatheredPricing

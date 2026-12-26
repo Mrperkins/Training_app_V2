@@ -52,7 +52,7 @@ const SOURCE_LABEL: Record<string, string> = { dietitian: "Meal plan chat", reco
 // Who on the team led an assistant reply (server: team-brain TEAM_ROLES).
 const ROLE_TITLE: Record<string, string> = {
   head: "Head Coach", trainer: "Head Coach", nutrition: "Nutritionist", recovery: "Recovery Coach",
-  pt: "Physical Therapist", longevity: "Longevity Coach", form: "Form Coach",
+  pt: "Rehab Coach", longevity: "Longevity Coach", form: "Form Coach",
 };
 
 const SUGGESTIONS = [
@@ -70,7 +70,7 @@ const SPECIALISTS: { key: CoachFocus; label: string }[] = [
   { key: "trainer", label: "Head Coach" },
   { key: "nutrition", label: "Nutritionist" },
   { key: "recovery", label: "Recovery Coach" },
-  { key: "pt", label: "Physical Therapist" },
+  { key: "pt", label: "Rehab Coach" },
   { key: "form", label: "Form Coach" },
   { key: "longevity", label: "Longevity Coach" },
 ];

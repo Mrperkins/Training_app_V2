@@ -179,7 +179,15 @@ export default function Pricing() {
   });
 
   const choose = (tierId: AthleteTier) => {
-    if (!user) { window.location.href = "/login-choice"; return; }
+    if (!user) {
+      // Checkout opens with this plan once she has an account (App.tsx).
+      try {
+        if (tierId === "free") localStorage.removeItem("volt_pending_checkout");
+        else localStorage.setItem("volt_pending_checkout", JSON.stringify({ kind: "athlete", tier: tierId, interval }));
+      } catch { /* optional */ }
+      window.location.href = "/login-choice";
+      return;
+    }
     if (tierId === "free") { navigate("/profile"); return; }
     setPendingTier(tierId);
     checkout.mutate({ tier: tierId, interval });

@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useLocation, useParams } from "wouter";
+import { RemoveClient } from "@/components/remove-client";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -3936,6 +3937,7 @@ export default function CoachClientDetail() {
       </Dialog>
       </div>
       )}
+      <RemoveClient clientId={clientId!} name={displayName || profile?.name || "this client"} onRemoved={() => setLocation("/coach")} />
       </div>
     </div>
   );

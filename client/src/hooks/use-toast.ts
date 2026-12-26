@@ -1,3 +1,4 @@
+import { friendlyError } from "@/lib/errors";
 import * as React from "react"
 
 import type {
@@ -139,7 +140,12 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, "id">
 
+/** Server errors arrive as `409: {"message":…}`; show the sentence inside. */
+const readable = (v: Toast["description"]) => (typeof v === "string" && /^(\d{3}:|[[{]|TypeError: |Failed to fetch|NetworkError|Load failed)/.test(v) ? friendlyError(v) : v);
+
 function toast({ ...props }: Toast) {
+  props.description = readable(props.description);
+  if (typeof props.title === "string") props.title = readable(props.title) as string;
   const id = genId()
 
   const update = (props: ToasterToast) =>

@@ -16,7 +16,7 @@ test("sign-up: the chosen role reaches post-login every time (no session-save ra
   const one = async (intent: "athlete" | "coach") => {
     const r = await fetch(`${baseURL}/api/auth/register`, {
       method: "POST", headers,
-      body: JSON.stringify({ email: uniqueEmail("race"), password: PASSWORD, firstName: "Ren", intent }),
+      body: JSON.stringify({ email: uniqueEmail("race"), password: PASSWORD, firstName: "Ren", intent, acceptedTerms: true }),
     });
     if (!r.ok) return `register ${r.status}`;
     const cookie = r.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");
@@ -39,7 +39,7 @@ test("sign-up: two simultaneous sign-ups with one email give one account and a 4
   const headers = { "Content-Type": "application/json", "X-Forwarded-Proto": "https" };
   for (let round = 0; round < 5; round++) {
     const email = uniqueEmail("dup");
-    const bodies = ["First", "Second"].map(firstName => JSON.stringify({ email, password: PASSWORD, firstName, intent: "athlete" }));
+    const bodies = ["First", "Second"].map(firstName => JSON.stringify({ email, password: PASSWORD, firstName, intent: "athlete", acceptedTerms: true }));
     const rs = await Promise.all(bodies.map(body => fetch(`${baseURL}/api/auth/register`, { method: "POST", headers, body })));
     const statuses = rs.map(r => r.status).sort();
     expect(statuses, `round ${round}`).toEqual([200, 409]);
