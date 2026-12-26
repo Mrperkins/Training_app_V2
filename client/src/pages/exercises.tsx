@@ -6,6 +6,7 @@
  * pre-launch audit notes covering every page in this directory.
  */
 
+import { useUnits } from "@/hooks/use-units";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useState, useMemo, useEffect } from "react";
 import { useLocation } from "wouter";
@@ -201,6 +202,7 @@ function ExerciseGif({
 }
 
 function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
+  const { formatWeight } = useUnits();
   const [showHistory, setShowHistory] = useState(false);
 
   const { data: lastSets, isLoading } = useQuery<SetLog[]>({
@@ -264,7 +266,7 @@ function ExerciseHistory({ exerciseId }: { exerciseId: number }) {
             }}
           >
             <span style={{ color: C.t1, fontWeight: 600 }}>Set {set.setNumber}</span>
-            <span>{set.weight ? `${set.weight} lbs` : "--"}</span>
+            <span>{set.weight ? `${formatWeight(set.weight, { decimals: 1 }).replace(".0 ", " ")}` : "--"}</span>
             <span>{set.reps ? `${set.reps} reps` : "--"}</span>
             {set.rpe ? <span>RPE {set.rpe}</span> : null}
           </div>

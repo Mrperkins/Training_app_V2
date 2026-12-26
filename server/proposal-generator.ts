@@ -17,6 +17,7 @@ import {
   macroPartitioning,
   FAT_LOSS_DEFICIT_MIN_KCAL,
   FAT_LOSS_DEFICIT_MAX_KCAL,
+  muscleGainSurplusKcal,
 } from "./algorithms";
 import { computeDosing, SUPPLEMENT_CATALOG, type SupplementKey } from "../shared/supplement-dosing";
 import { goalLabelOf } from "../shared/training-goals";
@@ -90,6 +91,7 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
 
   const isFatLoss =
     profile.pathway === "fatLoss" ||
+    profile.goalType === "lose_fat" ||
     profile.goalType === "fat_loss" ||
     (profile.goalSubType ?? "").toLowerCase().includes("fat");
 
@@ -120,9 +122,13 @@ async function buildNutritionChanges(userId: string): Promise<ProposalChange[]> 
       heightCm: heightInches * IN_TO_CM,
       age, sex, activityLevel, measuredRmrKcal,
     });
-    computedCalories = tdee.tdee;
+    // The same surplus sign-up gave her. Leaving it out here suggested 300 kcal
+    // less the moment she joined.
+    const surplus = profile.goalType === "gain_muscle" || profile.goalType === "muscle_gain" ? muscleGainSurplusKcal(profile.goalAggressiveness) : 0;
+    computedCalories = Math.max(1200, Math.round(tdee.tdee + surplus));
     const goal = isFatLoss ? "lose_fat" :
-      profile.goalType === "muscle_gain" ? "gain_muscle" :
+      profile.goalType === "gain_muscle" || profile.goalType === "muscle_gain" ? "gain_muscle" :
+      profile.goalType === "recomp" ? "recomp" :
       profile.goalType === "strength" ? "strength" :
       profile.goalType === "endurance" ? "endurance" :
       "maintain";

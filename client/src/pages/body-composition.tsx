@@ -1469,7 +1469,8 @@ function CheckinSubmitted({
         : `Trending ${fmt(wConv(d))} ${weightUnit} below your recent ${recent.length}-week average.`;
     })();
     const composition = (() => {
-      if (entry.waistInches == null || waists.length === 0) return "Add a waist measurement next week to surface composition signal.";
+      if (entry.waistInches == null) return "Add a waist measurement next time to see how your shape is changing.";
+      if (waists.length === 0) return "First waist measurement saved. The next one shows which way it's moving.";
       const avg = waists.reduce((a, b) => a + b, 0) / waists.length;
       const d = entry.waistInches - avg;
       if (d <= -0.3) return `Waist down ${fmt(Math.abs(d))}" vs recent average — fat-loss signal looking strong.`;
@@ -1478,7 +1479,8 @@ function CheckinSubmitted({
     })();
     const next = (() => {
       if (entry.weight == null) return "Log weight every Sunday morning, fasted, post-bathroom for the cleanest signal.";
-      if (waists.length === 0) return "Add waist + one circumference next week to dial in the picture.";
+      if (entry.waistInches == null) return "Measure your waist too: weight alone can't tell muscle from fat.";
+      if (waists.length === 0) return "Measure your waist at the same spot next week to start a trend.";
       return "Stay the course — one more clean week and we'll have a real trend to act on.";
     })();
     return [

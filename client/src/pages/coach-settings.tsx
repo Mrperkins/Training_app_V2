@@ -729,7 +729,7 @@ export default function CoachSettings() {
                 <SectionHeader icon="bolt" title="Session Rate" />
                 <FormField control={marketplaceForm.control} name="sessionRateDollars" render={({ field }) => (
                   <FormItem>
-                    <FieldLabel>Price per session (USD) — display only</FieldLabel>
+                    <FieldLabel>Price per session (USD)</FieldLabel>
                     <FormControl>
                       <div className="flex items-center" style={inputPanelStyle}>
                         <span style={{ padding: "8px 12px", fontSize: 13, color: C.t4, background: C.ink4, borderRight: `1px solid ${C.seam}`, flexShrink: 0 }}>$</span>

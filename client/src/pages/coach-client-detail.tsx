@@ -238,6 +238,9 @@ interface ClientDetail {
   stats: { totalWorkouts: number; lastWorkout: string | null; avgSleep: number | null; avgMood: number | null };
 }
 
+/** Loads logged in kilograms are stored as pounds with long decimals. */
+const showLb = (lb: number) => String(Math.round(lb * 10) / 10);
+
 function TrendIcon({ trend }: { trend: string }) {
   if (trend === "increasing") return <TrendingUp className="h-3.5 w-3.5" style={{ color: C.emerald }} />;
   if (trend === "declining") return <TrendingDown className="h-3.5 w-3.5" style={{ color: C.crimson }} />;
@@ -589,7 +592,7 @@ function ExerciseHistoryModal({
                       <div className="flex items-center gap-2">
                         <span className="tabular-nums" style={{ color: C.t4, width: 18 }}>S{s.setNumber}</span>
                         <span className="tabular-nums font-semibold" style={{ color: C.t1 }}>
-                          {s.weight > 0 ? `${s.weight} lbs` : "BW"} × {s.reps}
+                          {s.weight > 0 ? `${showLb(s.weight)} lbs` : "BW"} × {s.reps}
                         </span>
                         {s.rpe != null && (
                           <span className="tabular-nums" style={{ color: C.t4 }}>RPE {s.rpe}</span>
@@ -707,7 +710,7 @@ function WorkoutBreakdownPanel({ workoutLogId, clientId }: { workoutLogId: numbe
               <div className="flex items-center gap-2 text-right flex-shrink-0" style={{ color: C.t3 }}>
                 <span className="tabular-nums">{ex.setsCompleted}/{ex.setsTotal} sets</span>
                 <span className="tabular-nums font-semibold" style={{ color: C.t2 }}>
-                  {ex.bestWeight > 0 ? `${ex.bestWeight} lbs` : "BW"} × {ex.bestReps}
+                  {ex.bestWeight > 0 ? `${showLb(ex.bestWeight)} lbs` : "BW"} × {ex.bestReps}
                 </span>
               </div>
             </button>
@@ -3161,7 +3164,7 @@ export default function CoachClientDetail() {
                         <Dumbbell className="h-4 w-4" style={{ color: C.volt }} />
                         <div>
                           <p className="text-sm font-medium">{formatDate(w.completedAt)}</p>
-                          {w.duration && <p className="text-[10px] text-[var(--t4)]">{Math.round(w.duration / 60)} min</p>}
+                          {w.duration && <p className="text-[10px] text-[var(--t4)]">{w.duration} min</p>}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
@@ -3191,7 +3194,7 @@ export default function CoachClientDetail() {
                           <div key={s.id} className="flex items-center gap-2 text-[11px]" data-testid={`row-set-${s.id}`}>
                             <span className="text-[var(--t4)] w-4 text-right tabular-nums">{i + 1}.</span>
                             <span className="font-medium tabular-nums">
-                              {s.weight ? `${s.weight} lbs` : "BW"} × {s.reps ?? "—"} reps
+                              {s.weight ? `${showLb(s.weight)} lbs` : "BW"} × {s.reps ?? "—"} reps
                             </span>
                             {s.rpe && <span className="text-[var(--t4)]">RPE {s.rpe}</span>}
                           </div>
@@ -3231,13 +3234,13 @@ export default function CoachClientDetail() {
                     )}
                     {c.stressLevel != null && (
                       <div>
-                        <p className="text-sm font-bold tabular-nums">{c.stressLevel}/10</p>
+                        <p className="text-sm font-bold tabular-nums">{c.stressLevel}/5</p>
                         <p className="text-[9px] text-[var(--t4)]">Stress</p>
                       </div>
                     )}
                     {c.sorenessLevel != null && (
                       <div>
-                        <p className="text-sm font-bold tabular-nums">{c.sorenessLevel}/10</p>
+                        <p className="text-sm font-bold tabular-nums">{c.sorenessLevel}/5</p>
                         <p className="text-[9px] text-[var(--t4)]">Soreness</p>
                       </div>
                     )}
@@ -3261,7 +3264,7 @@ export default function CoachClientDetail() {
                     <div className="flex gap-4">
                       {b.weight && (
                         <div className="text-right">
-                          <p className="text-sm font-bold tabular-nums">{b.weight} lbs</p>
+                          <p className="text-sm font-bold tabular-nums">{showLb(b.weight)} lbs</p>
                         </div>
                       )}
                       {b.bodyFatPercent && (

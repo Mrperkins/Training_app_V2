@@ -331,7 +331,7 @@ function GroupDetail({
     },
   });
 
-  const rosterQ = useQuery<CoachRosterClient[]>({ queryKey: ["/api/coach/roster"] });
+  const rosterQ = useQuery<CoachRosterClient[]>({ queryKey: ["/api/coach/clients"] });
 
   const addMemberMutation = useMutation<void, Error, { clientUserId: string }>({
     mutationFn: async ({ clientUserId }) => {

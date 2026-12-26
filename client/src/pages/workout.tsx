@@ -3164,7 +3164,7 @@ export default function Workout() {
               <span className="text-[12px] font-semibold" style={{ color: C.t1, display: "block" }}>
                 {painImpactCurrent.avoid
                   ? `Pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")} — swap this exercise.`
-                  : `Reducing load by ${painImpactCurrent.pct}% — pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")}.`}
+                  : `Reducing load by ${painImpactCurrent.pct}% — pain in ${painImpactCurrent.sources.map(s => s.location.replace(/_/g, " ")).join(", ")}.${currentPE?.sessionAdjustment && 100 - painImpactCurrent.pct < currentPE.sessionAdjustment.loadPct ? ` Use this number for this exercise, not today's ~${currentPE.sessionAdjustment.loadPct}%.` : ""}`}
               </span>
               <span className="text-[10px]" style={{ color: C.t4, display: "block", marginTop: 2 }}>
                 Plan active for the next {Math.max(...painImpactCurrent.sources.map(s => s.windowDays))} days.

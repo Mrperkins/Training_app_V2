@@ -1087,7 +1087,12 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       const res = await apiRequest("POST", "/api/profile", payload);
       const result = await res.json();
       // Persist skin choice to preferences so SkinProvider picks it up on next load.
-      await apiRequest("PATCH", "/api/me/preferences", { skinPreference: form.skinPreference });
+      await apiRequest("PATCH", "/api/me/preferences", {
+        skinPreference: form.skinPreference,
+        // The unit switch on the body step is her choice for the whole app.
+        unitWeight: form.units === "metric" ? "kg" : "lb",
+        unitDistance: form.units === "metric" ? "km" : "mi",
+      });
       return result;
     },
     onSuccess: () => {

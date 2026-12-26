@@ -8,6 +8,7 @@
 // values — and native logging sheets instead of detours to legacy pages.
 import { WEARABLES_ENABLED } from "@shared/features";
 import { useClearancePending } from "@/components/medical-gate";
+import { WeeklyCheckinCard } from "@/components/weekly-checkin-card";
 import { PlanLockCard, usePlanLocked } from "@/components/plan-lock";
 import { useTenant } from "@/lib/tenant";
 import { brandAccents } from "@shared/white-label";
@@ -658,6 +659,7 @@ export function HomeScreen() {
       )}
 
 
+      <WeeklyCheckinCard />
       {!tenant && <TrainWithTodayCard />}
       {hasFeature("community") && <BuddiesTodayStrip />}
 

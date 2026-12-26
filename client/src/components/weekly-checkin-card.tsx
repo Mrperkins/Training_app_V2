@@ -124,7 +124,7 @@ export function WeeklyCheckinCard() {
   const canSubmit = adherence != null && energy != null;
 
   return (
-    <div style={{ padding: "12px 20px 0", animation: "fadeUp 0.46s ease" }}>
+    <div style={{ animation: "fadeUp 0.46s ease" }}>
       <div
         data-testid="card-weekly-checkin"
         style={{
