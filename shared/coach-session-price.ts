@@ -24,6 +24,16 @@ export function sessionPriceFrom(rates: readonly SessionRate[], legacyCents: num
   return perSession.length ? Math.min(...perSession.map((r) => r.priceCents)) : null;
 }
 
+/**
+ * She sells only packs or plans: no session price, but paid packages. A single
+ * session can't be booked then (it would be booked with no charge). A coach
+ * with no prices at all still takes requests and agrees terms herself, as
+ * before. Codex on #91.
+ */
+export function sellsOnlyPackages(rates: readonly SessionRate[], legacyCents: number | null | undefined): boolean {
+  return sessionPriceFrom(rates, legacyCents) === null && rates.some((r) => r.isActive !== false && r.priceCents > 0);
+}
+
 /** "Free session", "$80 a session", or null when she has no session price. */
 export function sessionPriceLabel(cents: number | null | undefined): string | null {
   if (cents == null) return null;

@@ -1,7 +1,7 @@
 /** The price of one session with a coach (shared/coach-session-price.ts). */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sessionPriceFrom, sessionPriceLabel } from "../shared/coach-session-price.ts";
+import { sellsOnlyPackages, sessionPriceFrom, sessionPriceLabel } from "../shared/coach-session-price.ts";
 
 const single = (priceCents: number) => ({ kind: "single", cadence: "per_session", priceCents, isActive: true });
 const pack = (priceCents: number) => ({ kind: "pack", cadence: "per_pack", priceCents, isActive: true });
@@ -32,4 +32,13 @@ test("labels", () => {
   assert.equal(sessionPriceLabel(0), "Free session");
   assert.equal(sessionPriceLabel(8000), "$80 a session");
   assert.equal(sessionPriceLabel(null), null);
+});
+
+test("a coach with only packs can't be booked for one session; one with no prices still can (Codex on #91)", () => {
+  assert.equal(sellsOnlyPackages([pack(25000)], null), true);
+  assert.equal(sellsOnlyPackages([pack(25000), monthly(20000)], 0), true);
+  assert.equal(sellsOnlyPackages([], null), false); // no prices: requests, terms agreed with her
+  assert.equal(sellsOnlyPackages([single(0), pack(25000)], null), false); // free single session
+  assert.equal(sellsOnlyPackages([pack(25000)], 9000), false); // profile rate
+  assert.equal(sellsOnlyPackages([{ ...pack(25000), isActive: false }], null), false);
 });
