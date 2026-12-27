@@ -16303,7 +16303,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       // Packs and plans only: a single session isn't on offer, and booking one
       // here would book it with no charge.
       if (rateCents === null && sellsOnlyPackages(await storage.listCoachRates(coachUserId), coachProfile.sessionRateCents)) {
-        return res.status(409).json({ message: "This coach sells packages, not single sessions. Message her to book one." });
+        return res.status(409).json({ message: "This coach sells packages, not single sessions. Message the coach to book one." });
       }
 
       // Validate scheduledAt against coach availability + Task #260 buffer

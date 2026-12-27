@@ -83,6 +83,8 @@ test("a coach's free single session is free everywhere, and booking it charges n
   // API either: it would be booked with no charge (Codex on #91).
   const packBooking = await page.request.post("/api/sessions", { data: { coachUserId: packOnly.coachUserId, type: "online" } });
   expect(packBooking.status(), await packBooking.text()).toBe(409);
+  // Shown to the athlete as the booking error: it named every coach "her".
+  expect((await packBooking.json()).message).toBe("This coach sells packages, not single sessions. Message the coach to book one.");
 
   await coachPage.context().close();
   await packOnlyPage.context().close();

@@ -95,7 +95,9 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
   const statusLabel = STATUS_LABELS[session.status] ?? session.status;
   const isPaid = session.paymentStatus === "paid";
   const isUnpaid = session.paymentStatus === "unpaid" || session.paymentStatus == null;
-  const needsPayment = session.rateCents && session.rateCents > 0 && isUnpaid && session.status !== "declined";
+  // A boolean, not `session.rateCents && …`: a free session (rateCents 0)
+  // printed a bare "0" on the card where the Pay button goes.
+  const needsPayment = (session.rateCents ?? 0) > 0 && isUnpaid && session.status !== "declined";
 
   const payMutation = useMutation({
     mutationFn: async () => {
@@ -205,8 +207,10 @@ function SessionCard({ session, onCancel, isCancelling }: { session: CoachSessio
           </span>
         </div>
         <span style={{ fontSize: 11, color: C.t4 }}>· {session.durationMinutes} min</span>
-        {session.rateCents && (
-          <span style={{ fontSize: 11, color: C.t4 }}>· ${Math.round(session.rateCents / 100)}</span>
+        {session.rateCents != null && (
+          <span style={{ fontSize: 11, color: C.t4 }} data-testid={`text-price-${session.id}`}>
+            · {session.rateCents === 0 ? "Free" : `$${Math.round(session.rateCents / 100)}`}
+          </span>
         )}
       </div>
 
