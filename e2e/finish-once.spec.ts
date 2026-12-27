@@ -81,7 +81,9 @@ test("A Finish whose save fails leaves the workout in progress, so a retry still
 
   // Valid for the request schema, but out of range for the integer column: the save fails.
   const bad = await page.request.patch(`/api/workout-logs/${id}`, { data: { isFinished: true, duration: 2_147_483_648 } });
-  expect(bad.ok()).toBeFalsy();
+  // The request's fault, so 400, not 500 (Session B 2026-12-26), and no SQL in the answer.
+  expect(bad.status(), await bad.text()).toBe(400);
+  expect(await bad.json()).toEqual({ message: "A number is out of range." });
   // Nothing was committed: it is still the workout in progress...
   expect((await json<{ id: number } | null>(page.request, "/api/workout-logs/in-progress"))?.id).toBe(id);
 

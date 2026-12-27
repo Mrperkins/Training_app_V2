@@ -15636,9 +15636,11 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
   // -- Rates ----------------------------------------------------------------
   // The settings page shows the profile's session price: keep it on the package's.
+  // A free single session clears it (the form shows an empty rate), so the
+  // settings page never shows an old price for a session that is now free.
   const syncSessionRate = async (coachUserId: string) => {
     const single = (await storage.listCoachRates(coachUserId)).find((r) => r.isActive && r.kind === "single" && r.cadence === "per_session");
-    if (single && single.priceCents > 0) await storage.upsertCoachProfile({ coachUserId, sessionRateCents: single.priceCents });
+    if (single) await storage.upsertCoachProfile({ coachUserId, sessionRateCents: single.priceCents > 0 ? single.priceCents : null });
   };
   app.get("/api/coach/rates", isAuthenticated, async (req, res) => {
     try {

@@ -151,11 +151,16 @@ export function registerAuthRoutes(app: Express): void {
       const purgeAt = await pendingDeletion(user.claims.sub).catch(() => undefined);
       if (purgeAt === undefined) return res.status(500).json({ message: "Couldn't sign you in. Try again." });
       if (purgeAt) {
-        (req.session as any).restoreUser = user;
+        const { canRestore } = await import("../../account-deletion");
+        // Past its 30 days the account can't come back, so the session isn't
+        // given an account to restore.
+        if (canRestore(purgeAt)) (req.session as any).restoreUser = user;
+        else delete (req.session as any).restoreUser;
         return req.session.save(() => res.status(403).json({
           code: "ACCOUNT_DELETED",
           purgeAt,
-          message: "This account was deleted.",
+          restorable: canRestore(purgeAt),
+          message: canRestore(purgeAt) ? "This account was deleted." : "This account was deleted more than 30 days ago and can't be restored.",
         }));
       }
       req.login(user, (loginErr: any) => {
@@ -220,9 +225,16 @@ export function registerAuthRoutes(app: Express): void {
     const user = (req.session as any)?.restoreUser;
     if (!user?.claims?.sub) return res.status(401).json({ message: "Sign in again to restore your account." });
     try {
-      const { restoreAccount } = await import("../../account-deletion");
+      const { restoreAccount, canRestore } = await import("../../account-deletion");
       if (!(await authStorage.getUser(user.claims.sub))) return res.status(410).json({ message: "This account has already been erased." });
-      await restoreAccount(user.claims.sub);
+      // Checked again now, not when she signed in: the 30 days may have run
+      // out since, and the purge job may not have run yet.
+      const purgeAt = await pendingDeletion(user.claims.sub);
+      if (purgeAt && !canRestore(purgeAt)) {
+        delete (req.session as any).restoreUser;
+        return req.session.save(() => res.status(410).json({ message: "The 30 days to restore this account have passed. It can't be restored." }));
+      }
+      if (purgeAt) await restoreAccount(user.claims.sub);
       req.login(user, (err: any) => {
         if (err) return res.status(500).json({ message: "Your account is restored. Sign in to open it." });
         delete (req.session as any).restoreUser;
@@ -278,9 +290,10 @@ export function registerAuthRoutes(app: Express): void {
             if ((req.session as any).agreedAtGoogle) await acceptTerms(user.claims.sub);
             return res.redirect("/api/post-login");
           }
+          const { canRestore } = await import("../../account-deletion");
           req.logout((err: any) => {
             if (err) return next(err);
-            (req.session as any).restoreUser = user;
+            if (canRestore(purgeAt)) (req.session as any).restoreUser = user;
             req.session.save(() => res.redirect(`/login-choice?deleted=${encodeURIComponent(purgeAt.toISOString())}`));
           });
         } catch (e) { next(e); }

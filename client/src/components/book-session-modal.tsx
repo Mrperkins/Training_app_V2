@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Textarea } from "@/components/ui/textarea";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import { asDate } from "@/lib/dates";
+import { sessionPriceLabel } from "@shared/coach-session-price";
 
 interface BookSessionModalProps {
   coachUserId: string;
@@ -390,9 +391,9 @@ export function BookSessionModal({
               >
                 {coachName}
               </p>
-              {rateCents && (
+              {rateCents != null && (
                 <p style={{ fontSize: 11, color: C.t4, marginTop: 2 }} data-testid="text-modal-rate">
-                  from ${Math.round(rateCents / 100)} / session
+                  {sessionPriceLabel(rateCents)}
                 </p>
               )}
               {disabled && disabledReason && (
@@ -716,7 +717,7 @@ export function BookSessionModal({
         </div>
 
         {/* Discount code — only when coach has a paid rate */}
-        {rateCents && rateCents > 0 && (
+        {rateCents != null && rateCents > 0 && (
           <div>
             <Label style={{ marginBottom: 8 }}>Discount code (optional)</Label>
             {appliedDiscount ? (

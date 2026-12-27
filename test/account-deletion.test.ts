@@ -42,3 +42,16 @@ test("the map only names real columns, and only clears columns that may be empty
   }
   for (const t of LAST) assert.ok(USER_COLUMNS[t], t);
 });
+
+test("a deleted account can be restored only before its purge date", async () => {
+  process.env.DATABASE_URL ??= "postgres://unit-test-never-connects/x";
+  const { canRestore, purgeDate, DELETION_GRACE_DAYS } = await import("../server/account-deletion.ts");
+  const deletedAt = new Date("2026-11-01T12:00:00Z");
+  const purgeAt = purgeDate(deletedAt);
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(canRestore(purgeAt, new Date(deletedAt.getTime() + (DELETION_GRACE_DAYS - 1) * day)), true);
+  assert.equal(canRestore(purgeAt, new Date(purgeAt.getTime() - 1)), true);
+  assert.equal(canRestore(purgeAt, purgeAt), false);
+  assert.equal(canRestore(purgeAt, new Date(purgeAt.getTime() + day)), false); // the purge job hasn't run yet
+  assert.equal(canRestore(null), false);
+});

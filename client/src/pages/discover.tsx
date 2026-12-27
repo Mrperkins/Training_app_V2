@@ -206,7 +206,7 @@ function CoachRow({ c, onOpen }: { c: CoachItem; onOpen: () => void }) {
         <span style={{ ...serifLine(14), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.specialties.slice(0, 3).join(", ") || c.tagline || "Strength coaching"}</span>
         <span style={{ fontSize: 12, color: C.t3 }}>{[c.coachingStyle ? styleLabel[c.coachingStyle] ?? c.coachingStyle : null, c.location].filter(Boolean).join(", ")}</span>
       </span>
-      <span style={{ fontSize: 13, color: C.t2, textAlign: "right", whiteSpace: "nowrap" }}>{c.sessionRateCents ? <>from<br /><b style={{ color: C.t1, fontSize: 15 }}>{formatCents(c.sessionRateCents)}</b></> : null}</span>
+      <span style={{ fontSize: 13, color: C.t2, textAlign: "right", whiteSpace: "nowrap" }}>{c.sessionRateCents === 0 ? <b style={{ color: C.t1, fontSize: 15 }}>Free</b> : c.sessionRateCents ? <><b style={{ color: C.t1, fontSize: 15 }}>{formatCents(c.sessionRateCents)}</b><br />a session</> : null}</span>
     </button>
   );
 }
@@ -223,7 +223,7 @@ function Preview({ item, signedIn, onClose }: { item: CreatorItem | CoachItem; s
   const c = item as CreatorItem, k = item as CoachItem;
   const rows: [string, string][] = isCreator
     ? [["Sessions", "Every workout they log, the same day, with weights scaled to your strength."], ["Live", "Train along in real time whenever they're training."], ["Meals", "Their meal plan, sized to your own calorie target."], ["Board", "Challenges and a daily board with everyone training."]]
-    : [["Style", k.coachingStyle ? styleLabel[k.coachingStyle] ?? k.coachingStyle : "Online"], ...(k.yearsExperience ? [["Experience", `${k.yearsExperience} years coaching`] as [string, string]] : []), ...(k.sessionRateCents ? [["Rate", `from ${formatCents(k.sessionRateCents)} a session`] as [string, string]] : [])];
+    : [["Style", k.coachingStyle ? styleLabel[k.coachingStyle] ?? k.coachingStyle : "Online"], ...(k.yearsExperience ? [["Experience", `${k.yearsExperience} years coaching`] as [string, string]] : []), ...(k.sessionRateCents != null ? [["Rate", k.sessionRateCents === 0 ? "Free session" : `${formatCents(k.sessionRateCents)} a session`] as [string, string]] : [])];
   return (
     <div role="dialog" aria-modal="true" aria-label={`${item.displayName} preview`} style={{ position: "fixed", inset: 0, zIndex: 900, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
       <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.7)", backdropFilter: "blur(8px)" }} />

@@ -20,7 +20,7 @@
 
 import crypto from "crypto";
 import { storage } from "./storage";
-import { syncConnectionData } from "./wearables-service";
+import { WEARABLES_ENABLED } from "@shared/features";
 import type { WearableConnection, WearableProvider } from "@shared/schema";
 
 type PushProvider = "withings" | "strava" | "fitbit";
@@ -283,8 +283,20 @@ export async function unsubscribeProviderWebhook(
  * await this — the webhook must respond within seconds (Strava times out
  * at 2s, Withings at 10s, Fitbit at 3s) or providers start backing off.
  */
-function fireSync(userId: string, provider: WearableProvider): void {
-  void syncConnectionData(userId, provider)
+export function fireSync(
+  userId: string,
+  provider: WearableProvider,
+  opts: { enabled?: boolean; sync?: (userId: string, provider: WearableProvider) => Promise<number> } = {},
+): boolean {
+  // Wearables are switched off (shared/features.ts): a provider's push for a
+  // connection made before the switch must not pull data in. The poller, the
+  // connect flow and manual sync are already off; this was the one way left.
+  if (!(opts.enabled ?? WEARABLES_ENABLED)) {
+    log(`webhook sync ${provider}/${userId} skipped: wearables are off`);
+    return false;
+  }
+  const sync = opts.sync ?? (async (u: string, p: WearableProvider) => (await import("./wearables-service")).syncConnectionData(u, p));
+  void sync(userId, provider)
     .then(async (n) => {
       log(`webhook sync ${provider}/${userId} wrote ${n} sample(s)`);
       // Fold into the same event hooks the manual /sync route uses so the
@@ -297,6 +309,7 @@ function fireSync(userId: string, provider: WearableProvider): void {
       }
     })
     .catch((e) => log(`webhook sync ${provider}/${userId} failed: ${e.message}`));
+  return true;
 }
 
 /** Withings: form-encoded POST body with `userid`, `appli`, optional `startdate`/`enddate`. */

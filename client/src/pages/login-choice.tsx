@@ -199,21 +199,40 @@ const backLinkStyle: CSSProperties = {
   textTransform: "uppercase", fontWeight: 500, textDecoration: "none",
 };
 
-/** Shown after signing in to an account that was deleted less than 30 days ago. */
+/**
+ * Shown after signing in to a deleted account. Inside its 30 days it offers
+ * to restore it; after them (the erasure may not have run yet) it says it
+ * can't be restored and offers nothing.
+ */
 function RestoreAccount({ purgeAt, onCancel }: { purgeAt: string; onCancel: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(() => Date.parse(purgeAt) <= Date.now());
   const day = new Date(purgeAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
   async function restore() {
     setBusy(true); setError(null);
     try {
       const res = await fetch("/api/auth/restore", { method: "POST", credentials: "include" });
       if (res.ok) { window.location.href = "/api/post-login"; return; }
+      if (res.status === 410) { setExpired(true); setBusy(false); return; }
       setError((await res.json().catch(() => ({}))).message ?? "Couldn't restore your account. Try again.");
     } catch { setError("Network error. Please try again."); }
     setBusy(false);
   }
   const button: CSSProperties = { width: "100%", minHeight: 48, borderRadius: 4, fontFamily: FF.sans, fontSize: 14, fontWeight: 700, cursor: "pointer" };
+  if (expired) {
+    return (
+      <div data-testid="panel-account-expired" style={{ width: "100%", maxWidth: 420, display: "grid", gap: 16 }}>
+        <h1 style={{ fontFamily: FF.sans, fontWeight: 800, fontSize: 28, color: C.t1, margin: 0, lineHeight: 1.1 }}>This account can't be restored</h1>
+        <p style={{ fontFamily: FF.sans, fontSize: 15, lineHeight: 1.55, color: C.t2, margin: 0 }}>
+          You deleted it, and the 30 days to restore it ended on {day}. Everything in it is being erased.
+        </p>
+        <button onClick={onCancel} data-testid="button-expired-home" style={{ ...button, background: C.t1, color: C.bg, border: "none" }}>
+          Go to the home page
+        </button>
+      </div>
+    );
+  }
   return (
     <div data-testid="panel-restore-account" style={{ width: "100%", maxWidth: 420, display: "grid", gap: 16 }}>
       <h1 style={{ fontFamily: FF.sans, fontWeight: 800, fontSize: 28, color: C.t1, margin: 0, lineHeight: 1.1 }}>You deleted this account</h1>

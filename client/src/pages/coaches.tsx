@@ -16,6 +16,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { C, Ic, tint } from "@/lib/volt";
 import { BookSessionModal } from "@/components/book-session-modal";
+import { sessionPriceLabel } from "@shared/coach-session-price";
 
 interface CoachCard {
   coachUserId: string;
@@ -184,7 +185,7 @@ function CoachCardComponent({
       </div>
 
       {/* Badges row: style + rate */}
-      {(coach.coachingStyle || coach.sessionRateCents) && (
+      {(coach.coachingStyle || coach.sessionRateCents != null) && (
         <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
           {coach.coachingStyle && (
             <span
@@ -198,9 +199,9 @@ function CoachCardComponent({
               {styleLabel(coach.coachingStyle)}
             </span>
           )}
-          {coach.sessionRateCents && (
-            <span style={{ padding: "2px 8px", borderRadius: 20, fontSize: 10, background: C.ink3, color: C.t3, border: `1px solid ${C.seam}` }}>
-              from ${Math.round(coach.sessionRateCents / 100)}/session
+          {coach.sessionRateCents != null && (
+            <span style={{ padding: "2px 8px", borderRadius: 20, fontSize: 10, background: C.ink3, color: C.t3, border: `1px solid ${C.seam}` }} data-testid={`badge-rate-${coach.coachUserId}`}>
+              {sessionPriceLabel(coach.sessionRateCents)}
             </span>
           )}
         </div>
@@ -245,7 +246,7 @@ function CoachCardComponent({
         >
           View Profile
         </button>
-        {coach.sessionRateCents && (
+        {coach.sessionRateCents != null && (
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); setShowBook(true); }}
@@ -286,6 +287,11 @@ function CoachCardComponent({
     </div>
   );
 }
+
+// One column on a phone, two when there's room. "1fr 1fr" let each card grow
+// to its content, so at 390 px the grid ran off the side of the screen and its
+// Book buttons were under the next card.
+const COACH_GRID_COLUMNS = "repeat(auto-fill, minmax(min(100%, 300px), 1fr))";
 
 export default function CoachesPage() {
   const { toast } = useToast();
@@ -575,7 +581,7 @@ export default function CoachesPage() {
 
         {/* Results */}
         {isLoading ? (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: COACH_GRID_COLUMNS, gap: 10 }}>
             {[1, 2, 3, 4].map((i) => <SkeletonCard key={i} />)}
           </div>
         ) : coaches.length === 0 ? (
@@ -599,7 +605,7 @@ export default function CoachesPage() {
             </p>
           </div>
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }} data-testid="grid-coaches">
+          <div style={{ display: "grid", gridTemplateColumns: COACH_GRID_COLUMNS, gap: 10 }} data-testid="grid-coaches">
             {coaches.map((coach) => (
               <CoachCardComponent
                 key={coach.coachUserId}

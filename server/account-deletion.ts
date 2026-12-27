@@ -29,6 +29,15 @@ export function purgeDate(deletedAt: Date | string): Date {
   return new Date(new Date(deletedAt).getTime() + DELETION_GRACE_DAYS * DAY_MS);
 }
 
+/**
+ * A deleted account can be restored only before its purge date. The purge job
+ * runs once a day inside the server (and not at all while it sleeps), so an
+ * account past its 30 days may still be in the database: it stays deleted.
+ */
+export function canRestore(purgeAt: Date | null, now: Date = new Date()): boolean {
+  return !!purgeAt && now.getTime() < purgeAt.getTime();
+}
+
 const endSessions = (q: Pick<PoolClient, "query">, userId: string) =>
   q.query(`DELETE FROM sessions WHERE sess->'passport'->'user'->'claims'->>'sub' = $1`, [userId]);
 
