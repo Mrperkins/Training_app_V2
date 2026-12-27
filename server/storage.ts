@@ -10,6 +10,7 @@ import { nextProgramDay } from "@shared/program-day";
 import { deficitBlockedByPathway } from "@shared/prenatal-nutrition";
 import { canReadProgram, isChannelSessions, isLibraryProgram } from "@shared/program-access";
 import { LIVE_FOLLOW_STATUSES } from "@shared/train-with";
+import { sessionPriceFrom } from "@shared/coach-session-price";
 import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like, ilike } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
@@ -5151,21 +5152,14 @@ export class DatabaseStorage implements IStorage {
 
   /**
    * One price per session for each coach, for the marketplace, her page and
-   * checkout. Her "single session" package is the price; the older profile
-   * field stands in when she has no such package, then her cheapest package.
+   * checkout. See `sessionPriceFrom` (shared/coach-session-price.ts).
    */
   async coachSessionPrices(coaches: Array<{ coachUserId: string; sessionRateCents: number | null }>): Promise<Map<string, number | null>> {
     const ids = coaches.map((c) => c.coachUserId);
     const rates = ids.length
       ? await db.select().from(coachRates).where(and(inArray(coachRates.coachUserId, ids), eq(coachRates.isActive, true))).orderBy(coachRates.sortOrder, coachRates.id)
       : [];
-    return new Map(coaches.map((c) => {
-      const mine = rates.filter((r) => r.coachUserId === c.coachUserId && r.priceCents > 0);
-      const single = mine.find((r) => r.kind === "single" && r.cadence === "per_session");
-      const legacy = c.sessionRateCents && c.sessionRateCents > 0 ? c.sessionRateCents : null;
-      const cheapest = mine.length ? Math.min(...mine.map((r) => r.priceCents)) : null;
-      return [c.coachUserId, single?.priceCents ?? legacy ?? cheapest];
-    }));
+    return new Map(coaches.map((c) => [c.coachUserId, sessionPriceFrom(rates.filter((r) => r.coachUserId === c.coachUserId), c.sessionRateCents)]));
   }
 
   async saveCoach(athleteUserId: string, coachUserId: string): Promise<SavedCoach> {
@@ -5229,7 +5223,9 @@ export class DatabaseStorage implements IStorage {
       .innerJoin(coachProfiles, eq(coachProfiles.coachUserId, savedCoaches.coachUserId))
       .where(eq(savedCoaches.athleteUserId, athleteUserId))
       .orderBy(desc(savedCoaches.savedAt));
-    return rows.map((r) => ({ ...r, specialties: r.specialties ?? [] }));
+    // The same session price as the marketplace and booking, not the legacy field.
+    const prices = await this.coachSessionPrices(rows);
+    return rows.map((r) => ({ ...r, sessionRateCents: prices.get(r.coachUserId) ?? null, specialties: r.specialties ?? [] }));
   }
 
   async createCoachSession(data: InsertCoachSession): Promise<CoachSession> {

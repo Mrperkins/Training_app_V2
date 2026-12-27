@@ -29,6 +29,7 @@ import { applyAiQuota, applyApiRateLimit } from "./hardening";
 import { applyAiMeter, tryConsume } from "./ai-meter";
 import { applyTenantFeatureGuard, registerWhiteLabelRoutes } from "./white-label";
 import { WEARABLES_ENABLED } from "@shared/features";
+import { sellsOnlyPackages } from "@shared/coach-session-price";
 import { applyPlanGates, currentTier, hasPlanFeature } from "./plan-access";
 import { PLAN_FEATURES, planIncludes, type PlanFeature } from "@shared/plan-access";
 import { setupAuth, registerAuthRoutes, isAuthenticated, DEV_USER_ID, DEV_USER, assertDevOnly } from "./replit_integrations/auth";
@@ -15636,9 +15637,11 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
   // -- Rates ----------------------------------------------------------------
   // The settings page shows the profile's session price: keep it on the package's.
+  // A free single session clears it (the form shows an empty rate), so the
+  // settings page never shows an old price for a session that is now free.
   const syncSessionRate = async (coachUserId: string) => {
     const single = (await storage.listCoachRates(coachUserId)).find((r) => r.isActive && r.kind === "single" && r.cadence === "per_session");
-    if (single && single.priceCents > 0) await storage.upsertCoachProfile({ coachUserId, sessionRateCents: single.priceCents });
+    if (single) await storage.upsertCoachProfile({ coachUserId, sessionRateCents: single.priceCents > 0 ? single.priceCents : null });
   };
   app.get("/api/coach/rates", isAuthenticated, async (req, res) => {
     try {
@@ -16297,6 +16300,11 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (!coachProfile) return res.status(400).json({ message: "Coach not found" });
       // The same price the marketplace and her page show.
       const rateCents = (await storage.coachSessionPrices([coachProfile])).get(coachUserId) ?? null;
+      // Packs and plans only: a single session isn't on offer, and booking one
+      // here would book it with no charge.
+      if (rateCents === null && sellsOnlyPackages(await storage.listCoachRates(coachUserId), coachProfile.sessionRateCents)) {
+        return res.status(409).json({ message: "This coach sells packages, not single sessions. Message her to book one." });
+      }
 
       // Validate scheduledAt against coach availability + Task #260 buffer
       // and minimum-lead-time. Reject (don't silently strip) when the

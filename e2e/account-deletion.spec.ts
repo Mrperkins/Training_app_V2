@@ -41,6 +41,41 @@ test("nobody can restore an account without signing in to it", async ({ request 
   expect((await request.post("/api/auth/restore")).status()).toBe(401);
 });
 
+// Session B 2026-12-26: restore never checked the purge date. The purge job
+// runs once a day in the server (and not while it sleeps), so an account past
+// its 30 days could be brought back before it was erased.
+test("after its 30 days a deleted account can't be restored, even before the erasure has run", async ({ page }) => {
+  const email = uniqueEmail("expired");
+  await register(page, { email, firstName: "Ivy", intent: "athlete" });
+  const id = await idOf(email);
+  expect((await page.request.delete("/api/me", { data: { confirm: "DELETE" } })).ok()).toBeTruthy();
+  const { DELETION_GRACE_DAYS } = await import("../server/account-deletion");
+
+  // She signs in on day 29 and is offered the restore; the 30 days run out
+  // before she taps it.
+  await pool.query(`UPDATE user_profiles SET account_deleted_at = timezone('UTC', now()) - make_interval(days => $2, mins => -2) WHERE user_id = $1`, [id, DELETION_GRACE_DAYS]);
+  const login = await page.request.post("/api/auth/login", { data: { email, password: PASSWORD } });
+  expect(login.status()).toBe(403);
+  expect(await login.json()).toMatchObject({ code: "ACCOUNT_DELETED", restorable: true });
+  await pool.query(`UPDATE user_profiles SET account_deleted_at = timezone('UTC', now()) - make_interval(days => $2, hours => 1) WHERE user_id = $1`, [id, DELETION_GRACE_DAYS]);
+  const late = await page.request.post("/api/auth/restore");
+  expect(late.status(), await late.text()).toBe(410);
+  expect((await pool.query(`SELECT account_deleted_at FROM user_profiles WHERE user_id = $1`, [id])).rows[0].account_deleted_at).not.toBeNull();
+  expect((await page.request.get("/api/profile")).status()).toBe(401);
+
+  // Signing in after the 30 days says it can't be restored, and offers nothing.
+  await page.goto("/login-choice");
+  await page.getByTestId("button-mode-login").click();
+  await page.getByTestId("input-email").fill(email);
+  await page.locator("input[type=password]").fill(PASSWORD);
+  await page.getByTestId("button-submit-auth").click();
+  await expect(page.getByTestId("panel-account-expired")).toBeVisible();
+  await expect(page.getByTestId("button-restore-account")).toHaveCount(0);
+  await evidence(page, "account-deletion-02-expired");
+  expect((await page.request.post("/api/auth/restore")).status()).toBe(401); // no account to restore in this session
+  expect((await page.request.get("/api/profile")).status()).toBe(401);
+});
+
 test("after 30 days everything she owned is erased; before that, nothing is, and nobody else's data goes", async ({ page, browser }) => {
   const { email } = await athleteWithProgram(page);
   const active = (await json<Array<{ id: number; isActive: boolean }>>(page.request, "/api/user-programs")).find((p) => p.isActive)!;

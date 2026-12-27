@@ -187,7 +187,15 @@ process.on("uncaughtException", (e) => {
       res.status(404).json({ message: "Not found" });
     });
 
+    const { clientDataError } = await import("./http-errors");
     app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+      // A value the database refused is the request's fault: 400, not 500.
+      const refused = !err.status && !err.statusCode ? clientDataError(err) : null;
+      if (refused) {
+        console.warn(`Refused value (${refused.message})`);
+        if (res.headersSent) return next(err);
+        return res.status(refused.status).json({ message: refused.message });
+      }
       const status = err.status || err.statusCode || 500;
       const message = err.message || "Internal Server Error";
 

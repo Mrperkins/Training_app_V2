@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { C, Ic, Label, Dots, tint } from "@/lib/volt";
 import { BookSessionModal } from "@/components/book-session-modal";
 import type { CoachRate, CoachPromo, CoachAccolade, CoachCertification } from "@shared/schema";
+import { sessionPriceLabel } from "@shared/coach-session-price";
 
 interface CoachLandingData {
   coachUserId: string;
@@ -131,12 +132,12 @@ export default function CoachLanding() {
   // who never picked anything still get a sensible accent.
   const accent = data?.accentColorHex || data?.brandColorHex || C.volt;
 
-  // Prefer structured rates for "from $X" — fall back to legacy sessionRateCents.
+  // The server's price of one session (shared/coach-session-price.ts): her
+  // single-session package, $0 included. The cheapest of all her packages
+  // read "from $500/session" for a 10-session pack.
+  const bookingRateCents = data?.sessionRateCents ?? null;
   const activeRates = data?.rates?.filter((r) => r.isActive) ?? [];
-  const minRateCents = activeRates.length > 0
-    ? Math.min(...activeRates.map((r) => r.priceCents))
-    : (data?.sessionRateCents ?? null);
-  const bookingRateCents = data?.sessionRateCents ?? minRateCents ?? null;
+  const rateLabel = sessionPriceLabel(bookingRateCents);
 
   const hasActiveSession = !!(data && mySessions?.some(
     (s) => s.coachUserId === data.coachUserId && (s.status === "requested" || s.status === "confirmed")
@@ -255,7 +256,7 @@ export default function CoachLanding() {
           )}
 
           {/* Coaching style + location + rate badges */}
-          {(data.coachingStyle || data.location || (minRateCents != null && minRateCents > 0)) && (
+          {(data.coachingStyle || data.location || rateLabel) && (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center", marginBottom: 12 }}>
               {data.coachingStyle && (
                 <span
@@ -270,9 +271,9 @@ export default function CoachLanding() {
                   {data.location}
                 </span>
               )}
-              {minRateCents != null && minRateCents > 0 && (
+              {rateLabel && (
                 <span style={{ padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600, background: C.ink3, color: C.t2, border: `1px solid ${C.seam}` }} data-testid="text-coach-rate">
-                  from ${Math.round(minRateCents / 100)}/session
+                  {rateLabel}
                 </span>
               )}
             </div>
@@ -371,7 +372,7 @@ export default function CoachLanding() {
           <p style={{ fontSize: 16, fontWeight: 600, color: C.t1, marginBottom: 6 }}>
             {joined ? "You're connected!" : "Ready to transform your training?"}
           </p>
-          <p style={{ fontSize: 12, color: C.t4, marginBottom: minRateCents && !joined ? 10 : 18 }}>
+          <p style={{ fontSize: 12, color: C.t4, marginBottom: rateLabel && !joined ? 10 : 18 }}>
             {joined
               ? `You've joined ${data.displayName}'s coaching platform.`
               : !user
@@ -379,9 +380,9 @@ export default function CoachLanding() {
               : `Join ${data.displayName}'s coaching platform and get personalized workouts, progress tracking, and AI analytics.`
             }
           </p>
-          {minRateCents != null && minRateCents > 0 && !joined && (
+          {rateLabel && !joined && (
             <p style={{ fontSize: 13, fontWeight: 700, color: accent, marginBottom: 14, fontFamily: "var(--font-display)", letterSpacing: "0.04em" }} data-testid="text-cta-rate">
-              from ${Math.round(minRateCents / 100)} / session
+              {rateLabel}
             </p>
           )}
           {joined ? (
@@ -413,7 +414,7 @@ export default function CoachLanding() {
           {!user && (
             <p style={{ fontSize: 10, color: C.t5, marginTop: 8 }}>You'll be prompted to sign in first</p>
           )}
-          {user && bookingRateCents != null && bookingRateCents > 0 && (
+          {user && bookingRateCents != null && (
             <button
               style={{
                 ...ghostBtn, width: "100%", marginTop: 8,
@@ -526,7 +527,7 @@ export default function CoachLanding() {
                   </div>
                   <div style={{ textAlign: "right", flexShrink: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 700, color: accent, fontFamily: "var(--font-display)", letterSpacing: "0.02em" }}>
-                      ${(r.priceCents / 100).toFixed(0)}
+                      {r.priceCents === 0 ? "Free" : `$${(r.priceCents / 100).toFixed(0)}`}
                     </div>
                     <div style={{ fontSize: 10, color: C.t5, marginTop: 1 }}>
                       {CADENCE_LABEL[r.cadence] || r.cadence}
