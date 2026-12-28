@@ -176,6 +176,13 @@
       "when": 1798267818385,
       "tag": "0024_site_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798421053167,
+      "tag": "0025_secondary_goal_set_by",
+      "breakpoints": true
     }
   ]
 }

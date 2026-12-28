@@ -72,7 +72,7 @@ import { swapMarkerFilter } from "@shared/swap-marker";
 import { combineLoadCaps, cycleLoadNudge, cycleNudgeFactor, cycleNudgeOn, demonstratedNormal, DEMONSTRATED_NORMAL_WINDOW_DAYS, effectiveLoadCap, eventTransitionLoadCap, painLoadCap, progressionBaseline, sessionLoadCap } from "@shared/load-cap";
 import { priorBests, sessionMark } from "@shared/session-records";
 import { PRENATAL_NO_DEFICIT_NOTE, PRENATAL_NO_DEFICIT_REASON, deficitBlockedByPathway, withoutDeficit } from "@shared/prenatal-nutrition";
-import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalForAI, goalLabelOf, goalOfProfile, isClinicalPathway, normalizeGoal, recoveryPrioritiesForAI, resolveGoalWrite, secondaryGoalOf, secondaryGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
+import { GOAL_PROFILES, TRAINING_GOAL_KEYS, goalForAI, goalLabelOf, goalOfProfile, isClinicalPathway, normalizeGoal, recoveryPrioritiesForAI, resolveGoalWrite, secondaryGoalOf, secondaryGoalOptions, secondaryGoalSummary, secondaryGoalWrite, type TrainingGoalKey } from "@shared/training-goals";
 import { aiProgramGoalBlock, checkAiProgram, type AiProgramLimits } from "@shared/ai-program";
 import {
   ensemble1RM,
@@ -366,12 +366,12 @@ function aiProgramLimitsFor(
   };
 }
 
-async function pathwaySwitchGoalPatch(existing: UserProfile, nextPathway: string): Promise<Pick<InsertUserProfile, "trainingGoal" | "secondaryGoal" | "recommendedProgramId">> {
+async function pathwaySwitchGoalPatch(existing: UserProfile, nextPathway: string): Promise<Pick<InsertUserProfile, "trainingGoal" | "secondaryGoal" | "secondaryGoalSetBy" | "recommendedProgramId">> {
   const goal = resolveGoalWrite(existing, { pathway: nextPathway });
-  const patch: Pick<InsertUserProfile, "trainingGoal" | "secondaryGoal" | "recommendedProgramId"> = {};
+  const patch: Pick<InsertUserProfile, "trainingGoal" | "secondaryGoal" | "secondaryGoalSetBy" | "recommendedProgramId"> = {};
   if (goal !== undefined) {
     patch.trainingGoal = goal;
-    if (existing.secondaryGoal === goal) patch.secondaryGoal = null;
+    if (existing.secondaryGoal === goal) { patch.secondaryGoal = null; patch.secondaryGoalSetBy = null; }
   }
   const after = { ...existing, ...patch, pathway: nextPathway };
   patch.recommendedProgramId = recommendProgram(await storage.getPrograms(), recommendInputOf(after))?.id ?? null;
@@ -8198,6 +8198,9 @@ export async function registerRoutes(
     const resolvedSecondary = secondaryGoalWrite(existingProfile, { trainingGoal: parsed.data.trainingGoal, secondaryGoal: parsed.data.secondaryGoal });
     if (resolvedSecondary === undefined) delete parsed.data.secondaryGoal;
     else parsed.data.secondaryGoal = resolvedSecondary;
+    // Her own change to the secondary goal is hers: "Set by your coach" goes.
+    // Re-sending the same value (onboarding re-run) keeps it.
+    const secondaryMoved = resolvedSecondary !== undefined && resolvedSecondary !== (existingProfile?.secondaryGoal ?? null);
     // The recommended template follows her goal, kit and schedule. The
     // server owns it: a client-sent id (from calculate-macros) is recomputed
     // from what this write leaves her with, so a goal changed in the same
@@ -8257,7 +8260,7 @@ export async function registerRoutes(
       ...(existingProfile?.startingBodyFatPercent == null ? { startingBodyFatPercent } : {}),
       ...(existingProfile?.startingLeanMassLb == null ? { startingLeanMassLb } : {}),
     };
-    const profile = await storage.upsertUserProfile({ ...snapshotProtected, userId, role: existingProfile?.role || "athlete" });
+    const profile = await storage.upsertUserProfile({ ...snapshotProtected, ...(secondaryMoved ? { secondaryGoalSetBy: null } : {}), userId, role: existingProfile?.role || "athlete" });
     // A goal change reaches the AI at once: coaching memory's primary_goal
     // is what every AI surface reads (deterministic refresh, best-effort).
     // Her secondary goal is in that line too (secondaryGoalOf).
@@ -10350,6 +10353,54 @@ Use evidence-based exercise selection. Include compound movements first, then is
     } catch (e: any) {
       res.status(500).json({ message: e?.message || "Failed to update nutrition mode" });
     }
+  });
+
+  // P3 (2026-12-28): her coach sets her secondary goal. The same rules as
+  // her Profile sheet (`secondaryGoalOptions`): never her main goal, none on
+  // a clinical pathway or on top of return to activity (409, not a silent
+  // clear). Writes only `secondaryGoal` and who set it; Profile says "Set by
+  // your coach" until she changes it herself. Coaching memory is refreshed
+  // so her AI coaches read it at once, and she gets a notification.
+  app.patch("/api/coach/clients/:clientId/secondary-goal", isAuthenticated, async (req, res) => {
+    const clientId = String(req.params.clientId);
+    const coachId = await authorizeCoachForClient(req, res, clientId);
+    if (!coachId) return;
+    const parsed = z.object({ secondaryGoal: z.enum(TRAINING_GOAL_KEYS).nullable() }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Send { secondaryGoal }: a training goal, or null for none." });
+    const existing = await storage.getUserProfile(clientId);
+    if (!existing) return res.status(404).json({ message: "Client profile not found" });
+    const primary = goalOfProfile(existing);
+    if (isClinicalPathway(existing.pathway) || primary === "return_to_activity") {
+      return res.status(409).json({ message: "No secondary goal on return to activity: the pathway's limits come first." });
+    }
+    const next = parsed.data.secondaryGoal;
+    if (next !== null && !secondaryGoalOptions(primary).includes(next)) {
+      return res.status(400).json({ message: `${GOAL_PROFILES[next].label} can't be the secondary goal (the main goal is ${GOAL_PROFILES[primary].label.toLowerCase()}).` });
+    }
+    const before = secondaryGoalOf(existing);
+    if (before === next) return res.json(existing);
+    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
+    const updated = await storage.upsertUserProfile({ ...rest, userId: clientId, secondaryGoal: next, secondaryGoalSetBy: next ? coachId : null });
+    try {
+      const { refreshCoachingMemory } = await import("./coaching-memory-service");
+      await refreshCoachingMemory(clientId);
+    } catch (memErr) {
+      console.warn("[coach secondary goal] coaching memory refresh failed:", (memErr as Error)?.message);
+    }
+    try {
+      await storage.createClientNotification({
+        userId: clientId,
+        type: "goal_update",
+        message: next
+          ? `Your coach set your secondary goal: ${GOAL_PROFILES[next].label}. ${secondaryGoalSummary(primary, next, existing.daysPerWeek ?? 3)}`
+          : `Your coach removed your secondary goal. Everything follows ${GOAL_PROFILES[primary].label.toLowerCase()}.`,
+        link: "/profile",
+        payload: { secondaryGoal: next, previous: before },
+      });
+    } catch (noteErr) {
+      console.warn("[coach secondary goal] notification failed:", (noteErr as Error)?.message);
+    }
+    res.json(updated);
   });
 
   // ─── Task #279 — Postpartum core-block lock + doming self-check ───

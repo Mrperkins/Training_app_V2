@@ -1,0 +1,1 @@
+ALTER TABLE "user_profiles" ADD COLUMN "secondary_goal_set_by" text;
