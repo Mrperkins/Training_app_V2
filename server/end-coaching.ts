@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { coachAppSubscriptions } from "@shared/schema";
+import { coachAppSubscriptions, userProfiles } from "@shared/schema";
 import { LIVE_SUB_STATUSES } from "@shared/white-label";
 import { db } from "./db";
 import { storage } from "./storage";
@@ -26,6 +26,10 @@ export async function endCoaching(coachUserId: string, clientUserId: string, by:
   // A check-in he sent and she hasn't answered goes too: answering it would
   // send her weight, energy and notes to a coach she no longer has.
   await storage.dismissPendingCheckins(coachUserId, clientUserId);
+  // The secondary goal he set stays hers, but her Profile no longer says
+  // "Set by your coach": she has no coach now (Session B on #93).
+  await db.update(userProfiles).set({ secondaryGoalSetBy: null })
+    .where(and(eq(userProfiles.userId, clientUserId), eq(userProfiles.secondaryGoalSetBy, coachUserId)));
   invalidateTenantCache();
   const athlete = await authStorage.getUser(clientUserId).catch(() => undefined);
   await storage.createClientNotification(by === "athlete"
