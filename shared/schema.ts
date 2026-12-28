@@ -395,6 +395,9 @@ export const userProfiles = pgTable("user_profiles", {
   // until backfilled — read through goalOfProfile().
   trainingGoal: text("training_goal"),
   secondaryGoal: text("secondary_goal"),
+  // The coach (user id) who set her secondary goal, so Profile can say so.
+  // Null when she set it herself; her own change clears it (2026-12-28).
+  secondaryGoalSetBy: text("secondary_goal_set_by"),
   pathway: text("pathway"),
   targetWeightLb: real("target_weight_lb"),
   targetTimelineWeeks: integer("target_timeline_weeks"),
@@ -697,6 +700,7 @@ export const SERVER_MANAGED_PROFILE_FIELDS = {
   measuredRmrKcal: true, measuredRmrDate: true,
   currentShiftType: true, currentShiftStartedAt: true, currentShiftEndsAt: true, lastLongHaulTravelAt: true,
   accountDeletedAt: true,
+  secondaryGoalSetBy: true,
 } as const;
 
 /** coach_profiles columns a coach never writes through PATCH /api/coach/profile: plan, seats and Stripe state (Stripe webhooks / billing routes), AI metering counters, and the margin assumption (its own validated route). */

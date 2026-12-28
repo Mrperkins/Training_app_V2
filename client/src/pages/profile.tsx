@@ -10,6 +10,7 @@ import { WEARABLES_ENABLED } from "@shared/features";
 import { brandName } from "@/lib/tenant";
 import { GOAL_PROFILES, PICKABLE_TRAINING_GOALS, goalOfProfile, isClinicalPathway, secondaryGoalOf, secondaryGoalOptions, secondaryGoalSummary, secondaryGoalCalorieNote, type TrainingGoalKey } from "@shared/training-goals";
 import { EquipmentScanner } from "@/components/equipment-scanner";
+import { SecondaryGoalSheet } from "@/components/secondary-goal-sheet";
 import { EQUIPMENT_INFO, EQUIPMENT_TOKENS } from "@shared/equipment";
 import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -50,6 +51,8 @@ interface UserProfile {
   trainingGoal?: string | null;
   /** Optional secondary goal (`secondaryGoalOf`); null when none. */
   secondaryGoal?: string | null;
+  /** The coach who set her secondary goal; null when she set it (2026-12-28). */
+  secondaryGoalSetBy?: string | null;
   /** Training days a week she said she can give (secondary-goal dose). */
   daysPerWeek?: number | null;
   pathway: PathwayKey | null;
@@ -2220,112 +2223,6 @@ function returnFocusTo(testId: string) {
   };
 }
 
-function SecondaryGoalSheet({ open, onOpenChange, profile }: { open: boolean; onOpenChange: (v: boolean) => void; profile: UserProfile }) {
-  const { toast } = useToast();
-  const primary = goalOfProfile(profile);
-  const current = secondaryGoalOf(profile);
-  const options = secondaryGoalOptions(primary);
-  const choices: Array<TrainingGoalKey | "none"> = ["none", ...options];
-  const [picked, setPicked] = useState<TrainingGoalKey | "none">(current ?? "none");
-  useEffect(() => { if (open) setPicked(current ?? "none"); }, [open, current]);
-  const days = profile.daysPerWeek ?? 3;
-  // Calories come from her calorie goal, which this sheet doesn't change. A
-  // secondary goal that eats the other way says so (Session A, 2026-12-25;
-  // the sheet showed only the training trade-off).
-  const calorieGoal = profile.goalType ? GOAL_SUB_TYPE_META[goalSubTypeOf(profile)].label : null;
-  const unchanged = picked === (current ?? "none");
-  const save = useMutation({
-    // Only the secondary goal: echoing the cached profile could put back a
-    // stale pathway or main goal set on another device.
-    mutationFn: async (secondaryGoal: TrainingGoalKey | null) => (await apiRequest("POST", "/api/profile", { secondaryGoal })).json(),
-    onSuccess: (_saved: unknown, secondaryGoal) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/profile"] });
-      onOpenChange(false);
-      toast(secondaryGoal
-        ? { title: "Secondary goal set", description: [`${GOAL_PROFILES[secondaryGoal].label}.`, secondaryGoalSummary(primary, secondaryGoal, days), secondaryGoalCalorieNote(primary, secondaryGoal, calorieGoal)].filter(Boolean).join(" ") }
-        : { title: "Secondary goal removed", description: `Everything follows ${GOAL_PROFILES[primary].label.toLowerCase()}.` });
-    },
-    onError: (err: Error) => toast({ title: "Could not change your secondary goal", description: err.message, variant: "destructive" }),
-  });
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto" style={{ background: "var(--ink)", borderTop: `2px solid var(--volt)` }} data-testid="sheet-secondary-goal" onCloseAutoFocus={returnFocusTo("button-change-secondary-goal")}>
-        <SheetHeader>
-          <SheetTitle style={{ color: "var(--t1)", fontFamily: "var(--font-display)", fontSize: 16, letterSpacing: 0.5 }}>Secondary goal</SheetTitle>
-        </SheetHeader>
-        <SheetDescription style={{ color: C.t3, fontSize: 12, lineHeight: 1.5, marginTop: 8, fontFamily: "var(--font-sans)" }}>
-          {GOAL_PROFILES[primary].label} stays your main goal. A secondary goal gets a smaller dose in programs the AI builds for you, and your AI coach keeps it in mind. Your recommended plan and Quick Workout follow your main goal.
-        </SheetDescription>
-        <div
-          role="radiogroup"
-          aria-label="Secondary goal"
-          style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}
-          onKeyDown={(e) => {
-            const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-            if (!step) return;
-            e.preventDefault();
-            const i = choices.indexOf(picked);
-            const next = choices[(Math.max(i, 0) + step + choices.length) % choices.length];
-            setPicked(next);
-            (e.currentTarget.querySelector(`[data-testid="button-secondary-goal-${next}"]`) as HTMLElement | null)?.focus();
-          }}
-        >
-          {choices.map((key) => {
-            const isPicked = picked === key;
-            const label = key === "none" ? "None" : GOAL_PROFILES[key].label;
-            const note = key === "none" ? `Everything follows ${GOAL_PROFILES[primary].label.toLowerCase()}.` : secondaryGoalSummary(primary, key, days);
-            const calorieNote = key === "none" ? null : secondaryGoalCalorieNote(primary, key, calorieGoal);
-            return (
-              <button
-                key={key}
-                type="button"
-                role="radio"
-                aria-checked={isPicked}
-                tabIndex={isPicked ? 0 : -1}
-                onClick={() => setPicked(key)}
-                data-testid={`button-secondary-goal-${key}`}
-                style={{
-                  textAlign: "left", padding: "10px 12px", minHeight: 44, cursor: "pointer",
-                  background: isPicked ? tint(C.volt, 10) : C.ink2,
-                  border: `1px solid ${isPicked ? C.volt : C.seam}`,
-                  fontFamily: "var(--font-sans)",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ color: C.t1, fontSize: 13, fontWeight: 700 }}>{label}</span>
-                  {key === (current ?? "none") && (
-                    <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", padding: "2px 6px", color: C.t3, border: `1px solid ${C.seam}` }}>Current</span>
-                  )}
-                </div>
-                <div style={{ color: C.t3, fontSize: 11, marginTop: 2 }}>{note}</div>
-                {calorieNote && (
-                  <div data-testid={`text-secondary-goal-calories-${key}`} style={{ color: C.t2, fontSize: 11, marginTop: 4, lineHeight: 1.45 }}>{calorieNote}</div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        <SheetFooter className="sticky -bottom-6" style={{ background: "var(--ink)", paddingBottom: 24, marginBottom: -24 }}>
-          <button
-            type="button"
-            onClick={() => save.mutate(picked === "none" ? null : picked)}
-            disabled={save.isPending || unchanged}
-            data-testid="button-save-secondary-goal"
-            style={{
-              width: "100%", marginTop: 12, padding: "12px 16px", minHeight: 44,
-              background: C.volt, color: C.void, border: "none", cursor: unchanged ? "default" : "pointer",
-              fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase",
-              fontFamily: "var(--font-sans)", opacity: save.isPending || unchanged ? 0.5 : 1,
-            }}
-          >
-            {save.isPending ? "Saving..." : unchanged ? "Pick a secondary goal" : picked === "none" ? "Remove secondary goal" : `Add ${GOAL_PROFILES[picked].label.toLowerCase()}`}
-          </button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
-  );
-}
-
 function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; latestBody: any; bodyEntries: any[] }) {
   const { weightUnit } = useUnits();
   const wConv = (lb: number) => weightUnit === "kg" ? lbToKg(lb).toFixed(1) : String(lb);
@@ -2650,6 +2547,11 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
                   ? secondaryGoalSummary(trainingGoal, secondaryGoal, profile.daysPerWeek ?? 3)
                   : "Optional. Something to keep alive alongside your main goal."}
               </div>
+              {secondaryGoal && profile.secondaryGoalSetBy && (
+                <div data-testid="text-secondary-goal-set-by" style={{ color: C.t2, fontSize: 11, marginTop: 4, lineHeight: 1.4, fontFamily: "var(--font-sans)" }}>
+                  Set by your coach. Change it any time.
+                </div>
+              )}
               {secondaryGoal && (() => {
                 const note = secondaryGoalCalorieNote(trainingGoal, secondaryGoal, profile.goalType ? GOAL_SUB_TYPE_META[goalSubTypeOf(profile)].label : null);
                 return note ? <div data-testid="text-secondary-goal-calories" style={{ color: C.t2, fontSize: 11, marginTop: 4, lineHeight: 1.4, fontFamily: "var(--font-sans)" }}>{note}</div> : null;
@@ -2882,7 +2784,7 @@ function GoalCard({ profile, latestBody, bodyEntries }: { profile: UserProfile; 
       </Sheet>
 
       <TrainingGoalSheet open={trainingGoalOpen} onOpenChange={setTrainingGoalOpen} profile={profile} />
-      <SecondaryGoalSheet open={secondaryGoalOpen} onOpenChange={setSecondaryGoalOpen} profile={profile} />
+      <SecondaryGoalSheet open={secondaryGoalOpen} onOpenChange={setSecondaryGoalOpen} profile={profile} who={{ kind: "athlete" }} returnFocusTestId="button-change-secondary-goal" />
 
       {/* Task #356 — Change-pathway sheet, mounted alongside the existing
           edit-goal sheet so it shares the same contextual surface. */}

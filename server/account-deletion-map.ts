@@ -127,7 +127,7 @@ export const USER_COLUMNS: Record<string, Record<string, Rule>> = {
   supplement_wada_checks: { user_id: "delete" },
   training_reschedule_overrides: { user_id: "delete" },
   user_achievements: { user_id: "delete" },
-  user_profiles: { user_id: "delete" },
+  user_profiles: { user_id: "delete", secondary_goal_set_by: "clear" },
   user_programs: { user_id: "delete" },
   user_rehab_protocols: { user_id: "delete" },
   user_supplements: { user_id: "delete", override_set_by: "clear" },

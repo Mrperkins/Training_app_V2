@@ -1,6 +1,7 @@
 import { CoachDataNotice } from "@/components/coach-data-notice";
 import { WEARABLES_ENABLED } from "@shared/features";
-import { GOAL_PROFILES, goalOfProfile, secondaryGoalOf } from "@shared/training-goals";
+import { GOAL_PROFILES, goalOfProfile, isClinicalPathway, secondaryGoalOf, secondaryGoalSummary } from "@shared/training-goals";
+import { SecondaryGoalSheet } from "@/components/secondary-goal-sheet";
 import { getCoachPlanRestriction } from "@shared/coach-plan-status";
 import { loadChangeText } from "@shared/weight-entry";
 /**
@@ -184,7 +185,8 @@ interface CustomExercise {
 // `as any` casts at the consumer sites.
 interface CoachClientProfile {
   name?: string; age?: number; sex?: string; currentWeightLb?: number;
-  goalType?: string; trainingGoal?: string | null; secondaryGoal?: string | null; pathway?: string | null; recommendedCalories?: number; role?: string;
+  goalType?: string; goalSubType?: string | null; trainingGoal?: string | null; secondaryGoal?: string | null; secondaryGoalSetBy?: string | null;
+  pathway?: string | null; recommendedCalories?: number; role?: string; daysPerWeek?: number | null;
   nutritionMode?: string | null; fatFreeMassLb?: number | null;
   trainingDayPattern?: boolean[] | null; lactationStage?: string | null;
   // Task #279 — Postpartum capture surfaced in the triage card.
@@ -1868,6 +1870,8 @@ export default function CoachClientDetail() {
       </div>
 
       <ClientNsvStrip clientId={clientId} />
+
+      {profile && <ClientTrainingGoalCard clientId={clientId} profile={profile} name={displayName || profile.name || "Your client"} coachUserId={data?.rel?.coachUserId ?? null} />}
 
       <ClientGoalsPanel clientId={clientId} />
 
@@ -4101,6 +4105,57 @@ type CoachGoalProgress = {
   daysRemaining: number;
   milestones: Array<{ id: number; idx: number; label: string; hitAt: string | null }>;
 };
+// P3 (2026-12-28): her training goal and secondary goal, and the coach can
+// set the secondary goal (the athlete's own Profile sheet, `who: coach`). Not
+// offered on a clinical pathway or on top of return to activity: the card
+// says why instead. Who set it is shown, so the coach knows whose call it is.
+function ClientTrainingGoalCard({ clientId, profile, name, coachUserId }: { clientId: string; profile: CoachClientProfile; name: string; coachUserId: string | null }) {
+  const [open, setOpen] = useState(false);
+  const primary = goalOfProfile(profile);
+  const secondary = secondaryGoalOf(profile);
+  const blocked = isClinicalPathway(profile.pathway) || primary === "return_to_activity";
+  const firstName = name.split(" ")[0] || name;
+  const setBy = !secondary ? null : profile.secondaryGoalSetBy
+    ? (profile.secondaryGoalSetBy === coachUserId ? "Set by you." : "Set by another coach.")
+    : `Set by ${firstName}.`;
+  return (
+    <div data-testid="card-client-training-goal" style={{ background: C.ink2, border: `1px solid ${C.seam}`, padding: "10px 12px" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>Training goal</div>
+          <div data-testid="text-client-training-goal" style={{ color: C.t1, fontSize: 14, fontWeight: 700, marginTop: 3 }}>{GOAL_PROFILES[primary].label}</div>
+          <div style={{ color: C.t4, fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", marginTop: 10 }}>Secondary goal</div>
+          <div data-testid="text-client-secondary-goal" style={{ color: secondary ? C.t1 : C.t3, fontSize: secondary ? 14 : 12, fontWeight: secondary ? 700 : 400, marginTop: 3 }}>
+            {secondary ? GOAL_PROFILES[secondary].label : "None"}
+          </div>
+          <div data-testid="text-client-secondary-goal-note" style={{ color: C.t3, fontSize: 11, marginTop: 2, lineHeight: 1.4 }}>
+            {blocked
+              ? "None on return to activity: the pathway's limits come first."
+              : secondary ? secondaryGoalSummary(primary, secondary, profile.daysPerWeek ?? 3) : `Everything follows ${GOAL_PROFILES[primary].label.toLowerCase()}.`}
+          </div>
+          {setBy && <div data-testid="text-client-secondary-goal-set-by" style={{ color: C.t4, fontSize: 11, marginTop: 2 }}>{setBy}</div>}
+        </div>
+        {!blocked && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            data-testid="button-client-secondary-goal"
+            aria-label={secondary ? `Change ${firstName}'s secondary goal` : `Add a secondary goal for ${firstName}`}
+            style={{
+              flexShrink: 0, background: "transparent", border: `1px solid ${C.seam}`, color: C.t2,
+              padding: "6px 12px", minHeight: 44, fontSize: 9, fontWeight: 700, letterSpacing: 1.2,
+              textTransform: "uppercase", cursor: "pointer",
+            }}
+          >{secondary ? "Change" : "Add"}</button>
+        )}
+      </div>
+      {!blocked && (
+        <SecondaryGoalSheet open={open} onOpenChange={setOpen} profile={profile} who={{ kind: "coach", clientId, name: firstName }} returnFocusTestId="button-client-secondary-goal" />
+      )}
+    </div>
+  );
+}
+
 function ClientGoalsPanel({ clientId }: { clientId: string }) {
   const { data, isLoading } = useQuery<CoachGoalProgress[]>({
     queryKey: ["/api/coach/clients", clientId, "goals"],

@@ -6,7 +6,10 @@
  *     including $0: a free session is booked with no checkout.
  *   - Without one, the older profile field (`sessionRateCents`) stands in when
  *     it is set above 0 (the settings form saves an empty rate as null).
- *   - Then her cheapest other per-session package.
+ *   - Then her cheapest other *paid* per-session package. Only a package
+ *     she calls a single session makes a session free: a $0 custom
+ *     per-session rate beside a $120 one priced every session at $0 until
+ *     2026-12-28 (Session B on #92).
  *   - Otherwise null: she has no session price, so nothing is bookable or
  *     charged. A pack or a monthly plan is never the price of one session
  *     (a 10-session pack at $500 was charged for a single session).
@@ -21,7 +24,8 @@ export function sessionPriceFrom(rates: readonly SessionRate[], legacyCents: num
   const single = perSession.find((r) => r.kind === "single");
   if (single) return single.priceCents;
   if (legacyCents != null && legacyCents > 0) return legacyCents;
-  return perSession.length ? Math.min(...perSession.map((r) => r.priceCents)) : null;
+  const paid = perSession.filter((r) => r.priceCents > 0);
+  return paid.length ? Math.min(...paid.map((r) => r.priceCents)) : null;
 }
 
 /**
