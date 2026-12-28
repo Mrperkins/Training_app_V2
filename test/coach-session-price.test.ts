@@ -42,3 +42,14 @@ test("a coach with only packs can't be booked for one session; one with no price
   assert.equal(sellsOnlyPackages([pack(25000)], 9000), false); // profile rate
   assert.equal(sellsOnlyPackages([{ ...pack(25000), isActive: false }], null), false);
 });
+
+test("a $0 custom per-session rate doesn't make every session free (Session B on #92)", () => {
+  const custom = (priceCents: number) => ({ kind: "custom", cadence: "per_session", priceCents, isActive: true });
+  assert.equal(sessionPriceFrom([custom(0), custom(12000)], null), 12000);
+  assert.equal(sessionPriceFrom([custom(12000), custom(0)], 0), 12000);
+  // Only a $0 custom rate: no session price; with a paid pack beside it, one session can't be booked.
+  assert.equal(sessionPriceFrom([custom(0)], null), null);
+  assert.equal(sellsOnlyPackages([custom(0), pack(40000)], null), true);
+  // A $0 single session is still free.
+  assert.equal(sessionPriceFrom([single(0), custom(12000)], null), 0);
+});
