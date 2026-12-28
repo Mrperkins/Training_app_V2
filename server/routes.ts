@@ -10379,8 +10379,9 @@ Use evidence-based exercise selection. Include compound movements first, then is
     }
     const before = secondaryGoalOf(existing);
     if (before === next) return res.json(existing);
-    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
-    const updated = await storage.upsertUserProfile({ ...rest, userId: clientId, secondaryGoal: next, secondaryGoalSetBy: next ? coachId : null });
+    // Only these two columns: replaying the profile read above would write a
+    // stale copy over anything she changed meanwhile (Codex on #93).
+    const updated = await storage.upsertUserProfile({ userId: clientId, secondaryGoal: next, secondaryGoalSetBy: next ? coachId : null });
     try {
       const { refreshCoachingMemory } = await import("./coaching-memory-service");
       await refreshCoachingMemory(clientId);
