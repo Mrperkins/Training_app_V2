@@ -1,0 +1,18 @@
+# Stripe Connect probe (fake test key sk_test_b_probe_…, no route to Stripe from this sandbox)
+(The channel PUT answers 500 in both runs because creating a channel calls Stripe and this sandbox has no route to it; #95 already answers that with fixed text.)
+## main b166f50
+register 200 {"id":"…","email":"…","firstName":"Pia","lastName":nu
+channel 500
+payouts 503 {"message":"An error occurred with our connection to Stripe. Request was retried 2 times."}
+## fix/stored-error-text-2026-12-29
+register 200 {"id":"…","email":"…","firstName":"Pia","lastName":nu
+channel 500
+payouts 503 {"message":"The payment provider couldn't complete that. Try again in a minute."}
+## guard rule 2 on main sources
+affiliate-service.ts:1068: failureReason: e.message?.slice(0, 500),
+affiliate-service.ts:966: return { url: null, configured: false, message: e.message };
+routes.ts:15113: message: `Coach pool exhausted and overage billing failed: ${e.message}`,
+routes.ts:15132: message: `Limit reached and overage billing failed: ${e.message}`,
+routes.ts:15458: failureReason: (err as Error).message?.slice(0, 200) ?? "analysis error",
+stripe-service.ts:1602: return { error: e.message || "Couldn't start payout setup." };
+stripe-service.ts:1761: return { error: e.message || "Couldn't start payout setup." };

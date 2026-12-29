@@ -44,7 +44,7 @@ import { sql, and, eq, isNull } from "drizzle-orm";
 import { coachSessions } from "@shared/schema";
 import { buildSingleSessionIcs, buildSessionsFeedIcs } from "./calendar-ics";
 import { z } from "zod";
-import { HttpError, sendRouteError } from "./http-errors";
+import { HttpError, sendRouteError, stripeFailure } from "./http-errors";
 import {
   listModalities, listTests, runTest, buildZones, generateVo2Program,
   prescribeCardio, safetyGuardrails, summarizeWeeklyAerobic,
@@ -15110,7 +15110,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
             remainingAfter = 0;
           } catch (e: any) {
             return res.status(429).json({
-              message: `Coach pool exhausted and overage billing failed: ${e.message}`,
+              message: `Coach pool exhausted and overage billing failed: ${stripeFailure(e)}`,
               dailyLimitReached: true, limit: coachTier.pooledAiCap, used: coachTier.pooledAiCap, remaining: 0, resetsAt, tier,
             });
           }
@@ -15129,7 +15129,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
               usedAfter = limit;
             } catch (e: any) {
               return res.status(429).json({
-                message: `Limit reached and overage billing failed: ${e.message}`,
+                message: `Limit reached and overage billing failed: ${stripeFailure(e)}`,
                 dailyLimitReached: true, limit, used: limit, remaining: 0, resetsAt, tier,
               });
             }
@@ -15319,6 +15319,8 @@ Return ONLY valid JSON (no markdown) with this exact shape:
 Be technical and specific. Base issues on the measurements above; don't invent problems the data doesn't show, and use fewer cues rather than generic ones. Confidence 0-100 reflects the data quality (tracking quality, reps tracked).`;
   }
 
+  const FORM_AUDIT_FAILED = "The analysis couldn't be completed. Ask the athlete to re-upload the set.";
+
   app.post("/api/form-audits", isAuthenticated, async (req, res) => {
     try {
       const userId = getUserId(req);
@@ -15453,9 +15455,13 @@ Be technical and specific. Base issues on the measurements above; don't invent p
           });
         } catch (err) {
           console.error("[form-audit] analysis failed", err);
+          // The coach's Form screen prints this under "Analysis failed". It
+          // was the caught error's text (2026-12-29 B: "No Claude API key is
+          // set (ANTHROPIC_API_KEY)"; a provider or driver error the same
+          // way). The error stays in the log above.
           await storage.updateVideoAudit(audit.id, {
             status: "failed",
-            failureReason: (err as Error).message?.slice(0, 200) ?? "analysis error",
+            failureReason: FORM_AUDIT_FAILED,
           });
         }
       })();

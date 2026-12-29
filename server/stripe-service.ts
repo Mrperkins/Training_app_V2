@@ -1599,7 +1599,8 @@ export async function createCoachAppConnectLink(opts: {
     });
     return { url: link.url, accountId };
   } catch (e: any) {
-    return { error: e.message || "Couldn't start payout setup." };
+    // Stripe's text can name an account id or a masked key (2026-12-29 B).
+    return { error: stripeFailure(e) };
   }
 }
 
@@ -1758,7 +1759,8 @@ export async function createCreatorConnectLink(opts: {
     });
     return { url: link.url, accountId };
   } catch (e: any) {
-    return { error: e.message || "Couldn't start payout setup." };
+    // Stripe's text can name an account id or a masked key (2026-12-29 B).
+    return { error: stripeFailure(e) };
   }
 }
 
