@@ -9,6 +9,7 @@ import Papa from "papaparse";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { askClaude, claudeConfigured } from "./claude";
+import { HttpError } from "./http-errors";
 import { CLIENT_IMPORT_FIELDS, type ClientImportField } from "@shared/schema";
 
 
@@ -70,9 +71,9 @@ export function googleSheetCsvUrl(url: string): string | null {
 }
 export async function fetchGoogleSheet(url: string): Promise<ParsedSheet> {
   const csvUrl = googleSheetCsvUrl(url);
-  if (!csvUrl) throw new Error("Invalid Google Sheet URL");
+  if (!csvUrl) throw new HttpError(400, "Invalid Google Sheet URL");
   const r = await fetch(csvUrl);
-  if (!r.ok) throw new Error(`Sheet fetch failed (${r.status}). Make sure it is shared as 'Anyone with link can view'.`);
+  if (!r.ok) throw new HttpError(400, `Sheet fetch failed (${r.status}). Make sure it is shared as 'Anyone with link can view'.`);
   const text = await r.text();
   return parseCsv(Buffer.from(text, "utf-8"));
 }

@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { HttpError } from "./http-errors";
 
 /**
  * Every text and photo AI feature goes through here, so there is one key, one
@@ -54,7 +55,7 @@ export function requestBody(p: ClaudeParams) {
 /** One reply. Thinking blocks are dropped, and a refusal is an error like any other failed call. */
 export async function askClaude(p: ClaudeParams, opts?: { timeout?: number }): Promise<{ content: Array<Anthropic.TextBlock | Anthropic.ToolUseBlock> }> {
   const res = (await anthropic().messages.create(requestBody(p) as any, opts)) as Anthropic.Message;
-  if ((res.stop_reason as string) === "refusal") throw new Error("The model declined this request");
+  if ((res.stop_reason as string) === "refusal") throw new HttpError(502, "The model declined this request");
   return { content: res.content.filter((b): b is Anthropic.TextBlock | Anthropic.ToolUseBlock => b.type === "text" || b.type === "tool_use") };
 }
 
@@ -77,7 +78,7 @@ export async function* streamClaude(p: ClaudeParams): AsyncGenerator<string> {
   const stream = (await anthropic().messages.create({ ...requestBody(p), stream: true } as any)) as unknown as AsyncIterable<any>;
   for await (const ev of stream) {
     if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") yield ev.delta.text as string;
-    if (ev.type === "message_delta" && ev.delta?.stop_reason === "refusal") throw new Error("The model declined this request");
+    if (ev.type === "message_delta" && ev.delta?.stop_reason === "refusal") throw new HttpError(502, "The model declined this request");
   }
 }
 
@@ -86,5 +87,5 @@ export function imageBlock(url: string): Anthropic.ImageBlockParam {
   const m = /^data:(image\/(?:jpeg|png|gif|webp));base64,(.+)$/s.exec(url);
   if (m) return { type: "image", source: { type: "base64", media_type: m[1] as "image/jpeg", data: m[2] } };
   if (/^https:\/\//.test(url)) return { type: "image", source: { type: "url", url } };
-  throw new Error("Unsupported photo format");
+  throw new HttpError(400, "Unsupported photo format");
 }

@@ -24,6 +24,22 @@ function sqlState(err: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * `{ status: 400, message }` for a request body or parameter that failed a zod
+ * schema a route parsed with `.parse()` (2026-12-29: these answered 500, with
+ * zod's JSON dump as the message). The message names the field and zod's
+ * reason, at most three of them.
+ */
+export function requestShapeError(err: unknown): { status: 400; message: string } | null {
+  const e = err as { name?: unknown; issues?: unknown } | null;
+  if (!e || e.name !== "ZodError" || !Array.isArray(e.issues)) return null;
+  const parts = (e.issues as Array<{ path?: unknown[]; message?: unknown }>).slice(0, 3).map((i) => {
+    const field = Array.isArray(i.path) && i.path.length ? i.path.join(".") : "body";
+    return `${field}: ${typeof i.message === "string" ? i.message : "invalid"}`;
+  });
+  return { status: 400, message: parts.length ? `Invalid request (${parts.join("; ")})` : "Invalid request" };
+}
+
 /** `{ status: 400, message }` for a value PostgreSQL refused; otherwise null. */
 export function clientDataError(err: unknown): { status: 400; message: string } | null {
   const code = sqlState(err);
@@ -50,6 +66,8 @@ export function apiError(
 ): { status: number; message: string; level: "warn" | "error"; log: string } {
   const path = String(req.originalUrl ?? req.url ?? "").split("?")[0];
   const explicit = err?.status || err?.statusCode;
+  const shape = !explicit ? requestShapeError(err) : null;
+  if (shape) return { ...shape, level: "warn", log: `Invalid request: ${req.method} ${path}` };
   const refused = !explicit ? clientDataError(err) : null;
   if (refused) {
     return { ...refused, level: "warn", log: `Refused value: ${req.method} ${path} SQLSTATE ${sqlState(err)} (${refused.message})` };
@@ -64,4 +82,97 @@ export function apiError(
   }
   const code = sqlState(err);
   return { status: 500, message: "Internal Server Error", level: "error", log: `Internal Server Error: ${req.method} ${path}${code ? ` SQLSTATE ${code}` : ""}` };
+}
+
+/**
+ * An error a route or service throws on purpose, for the client to read: a
+ * file type we don't take, a document the model couldn't read, a session
+ * that isn't finished. Its status and message reach the client as written.
+ * Anything else a route catches is answered by `sendRouteError` with a fixed
+ * message.
+ */
+export class HttpError extends Error {
+  readonly status: number;
+  readonly expose = true;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+  }
+}
+
+type RouteErrorReq = { method: string; originalUrl?: string; url?: string };
+type RouteErrorRes = {
+  headersSent?: boolean;
+  status(code: number): { json(body: unknown): unknown };
+};
+
+/**
+ * What a route's own catch block answers (2026-12-29). Until then about 420
+ * catch blocks answered `500 { message: e.message }`, so a driver error, a
+ * provider's reply ("401 invalid x-api-key"), or a config message ("No Claude
+ * API key is set (ANTHROPIC_API_KEY)") reached the client.
+ *
+ *   - An `HttpError`: its status and message.
+ *   - A zod `.parse()` failure: 400 naming the fields (`requestShapeError`).
+ *   - A value PostgreSQL refused (SQLSTATE 22xxx): 400 with a fixed message.
+ *   - Anything else: `status` (default 500) with `fallback` (a fixed string the
+ *     route wrote, default "Internal Server Error"). A status an upstream
+ *     error carries (a provider's 401 or 429) is never passed on: it is not
+ *     this request's status.
+ *
+ * The error itself goes to the server log with the method and the path (no
+ * query string), never to the client. `key` keeps the body shape of routes
+ * that answer `{ error }` instead of `{ message }`.
+ */
+export function sendRouteError(
+  req: RouteErrorReq,
+  res: RouteErrorRes,
+  err: unknown,
+  fallback?: string,
+  opts: { status?: number; key?: "message" | "error"; extra?: Record<string, unknown> } = {},
+): void {
+  const out = routeError(err, req, fallback, opts.status);
+  if (out.level === "warn") console.warn(out.log);
+  else console.error(out.log, err);
+  if (res.headersSent) return;
+  res.status(out.status).json({ ...(opts.extra ?? {}), [opts.key ?? "message"]: out.message });
+}
+
+/** The decision `sendRouteError` applies, without the response (unit-tested). */
+export function routeError(
+  err: unknown,
+  req: RouteErrorReq,
+  fallback?: string,
+  status = 500,
+): { status: number; message: string; level: "warn" | "error"; log: string } {
+  const path = String(req.originalUrl ?? req.url ?? "").split("?")[0];
+  if (err instanceof HttpError) {
+    return { status: err.status, message: err.message, level: err.status >= 500 ? "error" : "warn", log: `${req.method} ${path} ${err.status}` };
+  }
+  const shape = requestShapeError(err);
+  if (shape) return { ...shape, level: "warn", log: `Invalid request: ${req.method} ${path}` };
+  const refused = clientDataError(err);
+  if (refused) {
+    return { ...refused, level: "warn", log: `Refused value: ${req.method} ${path} SQLSTATE ${sqlState(err)} (${refused.message})` };
+  }
+  const code = sqlState(err);
+  return {
+    status,
+    message: fallback || "Internal Server Error",
+    level: "error",
+    log: `Route error: ${req.method} ${path} ${status}${code ? ` SQLSTATE ${code}` : ""}`,
+  };
+}
+
+/**
+ * What a caller may show when Stripe refuses a call (2026-12-29). Stripe's own
+ * text can name a price or account id or a masked key ("Invalid API Key
+ * provided: sk_test_****"), so only a card error's message (written for the
+ * cardholder) passes; anything else is logged and answered with a fixed line.
+ */
+export function stripeFailure(e: any): string {
+  if (e?.type === "StripeCardError" && typeof e.message === "string") return e.message;
+  console.error(`[stripe] call failed: ${e?.type ?? "error"} ${e?.code ?? ""} ${e?.message ?? e}`.trim());
+  return "The payment provider couldn't complete that. Try again in a minute.";
 }
