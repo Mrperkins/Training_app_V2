@@ -114,7 +114,6 @@ process.on("uncaughtException", (e) => {
   // path finishes, and permanently 503 if boot failed, so the deploy
   // pipeline never promotes a revision that can't actually serve.
   let bootState: "booting" | "ready" | "failed" = "booting";
-  let bootErrorMessage: string | null = null;
 
   const dbHealthCheck = async (res: Response) => {
     let timer: NodeJS.Timeout | undefined;
@@ -129,13 +128,16 @@ process.on("uncaughtException", (e) => {
       res.status(200).json({ ok: true });
     } catch (e) {
       if (timer) clearTimeout(timer);
-      res.status(503).json({ ok: false, error: (e as Error).message });
+      // The probe is public: the driver's text (a host, a port) stays in the log.
+      console.error("[readyz] not ready:", (e as Error)?.message);
+      res.status(503).json({ ok: false, error: "not ready" });
     }
   };
   app.get("/healthz", (_req, res) => { void dbHealthCheck(res); });
   app.get("/readyz", (_req, res) => {
     if (bootState !== "ready") {
-      res.status(503).json({ ok: false, state: bootState, ...(bootErrorMessage ? { error: bootErrorMessage } : {}) });
+      // The cause is in the boot log; the public probe answers only the state.
+      res.status(503).json({ ok: false, state: bootState });
       return;
     }
     void dbHealthCheck(res);
@@ -266,7 +268,6 @@ process.on("uncaughtException", (e) => {
     // gate 503s traffic, /readyz reports the failure, and the deploy
     // pipeline's smoke test refuses to promote this revision.
     bootState = "failed";
-    bootErrorMessage = (e as Error).message;
     console.error("FATAL: server boot failed — refusing readiness. Cause:", e);
   }
 

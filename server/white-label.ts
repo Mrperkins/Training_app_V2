@@ -23,6 +23,7 @@ import * as WL from "@shared/white-label";
 import type { TeamBrand } from "@shared/team";
 import * as stripeSvc from "./stripe-service";
 import { meteredFeatureFor } from "./ai-meter";
+import { sendRouteError } from "./http-errors";
 
 // ── Configuration ───────────────────────────────────────────────────────────
 
@@ -271,7 +272,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       const t = await tenantForRequest(req);
       res.json(t ? await buildTenantConfig(t.app, t.source) : null);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -322,7 +323,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       memberCache.delete(userId);
       res.json({ joined: r.ok, message: r.message });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -338,7 +339,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       const [plan] = await db.select().from(coachAppPlans).where(eq(coachAppPlans.id, sub.planId)).limit(1);
       res.json({ status: sub.status, live: WL.LIVE_SUB_STATUSES.includes(sub.status), currentPeriodEnd: sub.currentPeriodEnd, plan: plan ? { id: plan.id, name: plan.name, priceCents: plan.priceCents, interval: plan.interval } : null });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -374,7 +375,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       if (!r.url) return res.status(r.configured ? 502 : 503).json({ message: r.message || "Couldn't start checkout." });
       res.json({ url: r.url });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -388,7 +389,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       if (!url) return res.status(503).json({ message: "Billing management isn't available right now." });
       res.json({ url });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -448,7 +449,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       if (!ctx) return;
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -506,7 +507,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       invalidateTenantCache();
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -525,7 +526,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       invalidateTenantCache();
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -546,7 +547,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       invalidateTenantCache();
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -559,7 +560,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       invalidateTenantCache();
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -581,7 +582,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       invalidateTenantCache();
       res.json({ verified, problems, ...(await coachPayload(ctx.userId, ctx.profile)) });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -596,7 +597,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       invalidateTenantCache();
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -616,7 +617,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       }
       res.json({ url: r.url });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -634,7 +635,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       }
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -646,7 +647,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       if (!url) return res.status(404).json({ message: "Finish payout setup first." });
       res.json({ url });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -707,7 +708,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       invalidateTenantCache();
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -735,7 +736,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       invalidateTenantCache();
       res.json(await coachPayload(ctx.userId, ctx.profile));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -758,7 +759,7 @@ export function registerWhiteLabelRoutes(app: Express, deps: Deps): void {
       }));
       res.json(out);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 }

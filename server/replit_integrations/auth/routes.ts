@@ -212,8 +212,8 @@ export function registerAuthRoutes(app: Express): void {
   app.post("/api/auth/send-confirmation", isAuthenticated, async (req: any, res) => {
     try {
       const r = await sendVerification(req, req.user.claims.sub);
-      const message = { sent: "Sent. Check your inbox.", already: "Your email is already confirmed.", wait: "We've sent a few already. Check your spam folder, or try again in an hour.", unavailable: "We can't send email right now. Try again later." }[r];
-      res.status(r === "sent" || r === "already" ? 200 : r === "wait" ? 429 : 503).json({ message });
+      const reply = { sent: "Sent. Check your inbox.", already: "Your email is already confirmed.", wait: "We've sent a few already. Check your spam folder, or try again in an hour.", unavailable: "We can't send email right now. Try again later." }[r];
+      res.status(r === "sent" || r === "already" ? 200 : r === "wait" ? 429 : 503).json({ message: reply });
     } catch (e) {
       console.error("Confirmation email failed:", e);
       res.status(500).json({ message: "Couldn't send the email. Try again." });

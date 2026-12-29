@@ -23,6 +23,7 @@ import {
 } from "@shared/schema";
 import { users } from "@shared/models/auth";
 import { publishLive, subscribeLive } from "./live-bus";
+import { HttpError, sendRouteError } from "./http-errors";
 import {
   MAX_BUDDIES, planCompletion, headToHeadScore, buddyStreakWeeks, weekKey, estimate1rm, scaleLoad,
   readinessAdjustSets, portionFactor, nutritionAllowed, normalizeSlug, isValidSlug, channelReadiness,
@@ -243,9 +244,9 @@ export async function publishDrop(c: Creator, workoutLogId: number, opts: { titl
   const [existing] = await db.select().from(creatorDrops).where(eq(creatorDrops.workoutLogId, workoutLogId)).limit(1);
   if (existing) return existing;
   const [log] = await db.select().from(workoutLogs).where(eq(workoutLogs.id, workoutLogId)).limit(1);
-  if (!log || log.userId !== c.userId || !log.isFinished) throw new Error("That session isn't finished yet.");
+  if (!log || log.userId !== c.userId || !log.isFinished) throw new HttpError(409, "That session isn't finished yet.");
   const snapshot = await snapshotLog(workoutLogId);
-  if (snapshot.length === 0) throw new Error("No completed sets to share in that session.");
+  if (snapshot.length === 0) throw new HttpError(409, "No completed sets to share in that session.");
   let title = opts.title?.trim() || "";
   if (!title && log.programWorkoutId) {
     const [pw] = await db.select().from(programWorkouts).where(eq(programWorkouts.id, log.programWorkoutId)).limit(1);
@@ -610,7 +611,9 @@ async function liveFeed(c: Creator, live: typeof creatorLiveSessions.$inferSelec
 // ── Routes ───────────────────────────────────────────────────────────────────
 
 export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getUserId: GetUserId): void {
-  const bad = (res: any, e: any) => res.status(e instanceof z.ZodError ? 400 : 500).json({ message: e instanceof z.ZodError ? "Check the details and try again." : e.message });
+  // A thrown `HttpError` (a session that isn't finished) keeps its status and
+  // message; anything else answers a fixed message (`sendRouteError`).
+  const bad = (req: any, res: any, e: any) => sendRouteError(req, res, e instanceof z.ZodError ? new HttpError(400, "Check the details and try again.") : e);
   // Numeric route params: anything else is simply "not found".
   app.param("pairId", (req, res, next, v) => (/^\d+$/.test(String(v)) ? next() : res.status(404).json({ message: "Not found." })));
   app.param("id", (req, res, next, v) => (!req.path.startsWith("/api/creators/me") && !req.path.startsWith("/api/train-with/") ? next() : /^\d+$/.test(String(v)) ? next() : res.status(404).json({ message: "Not found." })));
@@ -664,7 +667,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         buddies: active, incoming: pending.filter((p) => p.incoming), outgoing: pending.filter((p) => !p.incoming),
         max: MAX_BUDDIES,
       });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   async function activeCount(userId: string): Promise<number> {
@@ -697,7 +700,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const meCard = await personCard(me);
       await notify(target, "buddy_request", `${meCard.name} wants you as a battle buddy.`, "/buddies");
       res.json({ ok: true, status: "pending" });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/buddies/:pairId/accept", isAuthenticated, async (req, res) => {
@@ -711,7 +714,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const meCard = await personCard(me);
       await notify(p.requestedBy, "buddy_accepted", `${meCard.name} is now your battle buddy.`, "/buddies");
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.delete("/api/buddies/:pairId", isAuthenticated, async (req, res) => {
@@ -719,7 +722,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const me = getUserId(req);
       await db.delete(buddyPairs).where(and(eq(buddyPairs.id, Number(req.params.pairId)), or(eq(buddyPairs.userAId, me), eq(buddyPairs.userBId, me))));
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.patch("/api/buddies/me", isAuthenticated, async (req, res) => {
@@ -729,7 +732,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       await db.update(buddyPairs).set({ shareLiftsA: shareLifts }).where(eq(buddyPairs.userAId, me));
       await db.update(buddyPairs).set({ shareLiftsB: shareLifts }).where(eq(buddyPairs.userBId, me));
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/buddies/:pairId/nudge", isAuthenticated, async (req, res) => {
@@ -746,7 +749,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const meCard = await personCard(me);
       await notify(them, "buddy_nudge", `${meCard.name} nudged you: are you training today?`, "/workout");
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.get("/api/buddies/:pairId/sessions", isAuthenticated, async (req, res) => {
@@ -755,7 +758,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const [p] = await db.select().from(buddyPairs).where(eq(buddyPairs.id, Number(req.params.pairId))).limit(1);
       if (!p || p.status !== "active" || (p.userAId !== me && p.userBId !== me)) return res.status(404).json({ message: "Buddy not found." });
       res.json(await recentSessions(otherOf(p, me), 10, theyShareLifts(p, me)));
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/buddies/invite", isAuthenticated, async (req, res) => {
@@ -765,7 +768,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       await db.insert(friendInvites).values({ token, inviterUserId: me, email: null, expiresAt: new Date(Date.now() + 14 * 86_400_000) } as any);
       const origin = `${req.protocol}://${req.get("host")}`;
       res.json({ url: `${origin}/buddies/join/${token}`, token });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/buddies/join/:token", isAuthenticated, async (req, res) => {
@@ -785,7 +788,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const meCard = await personCard(me);
       await notify(inv.inviterUserId, "buddy_accepted", `${meCard.name} joined as your battle buddy.`, "/buddies");
       res.json({ ok: true, inviter: await personCard(inv.inviterUserId) });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   // ════════ Creator studio (the creator's own channel) ════════
@@ -823,7 +826,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         mealPlan: meal[0] ?? null,
         challenges,
       });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.put("/api/creators/me", isAuthenticated, async (req, res) => {
@@ -885,7 +888,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       // Fans who arrive through the channel are attributed to the creator's referral code.
       import("./affiliate-service").then((a) => a.ensureAffiliate({ userId: me, displayName: c!.displayName })).catch(() => {});
       res.json({ channel: publicCreator(c), missing: channelReadiness(c) });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/creators/me/status", isAuthenticated, async (req, res) => {
@@ -902,7 +905,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       }
       await db.update(creators).set({ status, updatedAt: new Date() }).where(eq(creators.id, c.id));
       res.json({ ok: true, status });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/creators/me/payouts", isAuthenticated, async (req, res) => {
@@ -917,7 +920,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if ("error" in r) return res.status(503).json({ message: r.error });
       if (r.accountId !== c.stripeAccountId) await db.update(creators).set({ stripeAccountId: r.accountId }).where(eq(creators.id, c.id));
       res.json({ url: r.url });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/creators/me/payouts/refresh", isAuthenticated, async (req, res) => {
@@ -929,7 +932,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const st = await svc.retrieveConnectStatus(c.stripeAccountId);
       if (st) await db.update(creators).set({ chargesEnabled: st.chargesEnabled }).where(eq(creators.id, c.id));
       res.json({ chargesEnabled: !!st?.chargesEnabled });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.get("/api/creators/me/finished-logs", isAuthenticated, async (req, res) => {
@@ -939,7 +942,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const sessions = await recentSessions(me, 10, true);
       const published = c ? new Set((await db.select({ w: creatorDrops.workoutLogId }).from(creatorDrops).where(eq(creatorDrops.creatorId, c.id))).map((r) => r.w)) : new Set();
       res.json(sessions.map((s) => ({ ...s, published: published.has(s.id) })));
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/creators/me/drops", isAuthenticated, async (req, res) => {
@@ -962,7 +965,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if (!c) return res.status(404).json({ message: "Not found." });
       await db.update(creatorDrops).set(body).where(and(eq(creatorDrops.id, Number(req.params.id)), eq(creatorDrops.creatorId, c.id)));
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.delete("/api/creators/me/drops/:id", isAuthenticated, async (req, res) => {
@@ -972,7 +975,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if (!c) return res.status(404).json({ message: "Not found." });
       await db.delete(creatorDrops).where(and(eq(creatorDrops.id, Number(req.params.id)), eq(creatorDrops.creatorId, c.id)));
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   const planDaySchema = z.object({
@@ -990,7 +993,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       await db.insert(creatorMealPlans).values({ creatorId: c.id, dayCalories: body.dayCalories, days: body.days, note: body.note ?? null })
         .onConflictDoUpdate({ target: creatorMealPlans.creatorId, set: { dayCalories: body.dayCalories, days: body.days, note: body.note ?? null, updatedAt: new Date() } });
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/creators/me/challenges", isAuthenticated, async (req, res) => {
@@ -1002,7 +1005,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const startsAt = new Date();
       const [row] = await db.insert(creatorChallenges).values({ creatorId: c.id, name: body.name, kind: body.kind, target: body.target, startsAt, endsAt: new Date(startsAt.getTime() + body.days * 86_400_000) }).returning();
       res.json(row);
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.delete("/api/creators/me/challenges/:id", isAuthenticated, async (req, res) => {
@@ -1012,7 +1015,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if (!c) return res.status(404).json({ message: "Not found." });
       await db.delete(creatorChallenges).where(and(eq(creatorChallenges.id, Number(req.params.id)), eq(creatorChallenges.creatorId, c.id)));
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   // ════════ Fans: directory, channels, following ════════
@@ -1028,7 +1031,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         liveNow: !!(await activeLive(c.id)),
       })));
       res.json(out);
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   /** Channels I follow, with today's session state (for the Today screen). */
@@ -1047,7 +1050,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         return { slug: c.slug, displayName: c.displayName, fanClubName: c.fanClubName, accentHex: c.accentHex, avatarUrl: c.avatarUrl, liveNow: live ? { title: live.title ?? "Training now" } : null, todayDrop: fresh ? { id: drop!.id, title: drop!.title } : null, doneToday: done };
       }));
       res.json(out.filter(Boolean));
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.get("/api/train-with/:slug", isAuthenticated, async (req, res) => {
@@ -1085,7 +1088,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
           exerciseCount: (d.exercises as DropExercise[]).length, done: doneIds.has(d.id),
         })),
       });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.get("/api/train-with/:slug/drops/:id", isAuthenticated, async (req, res) => {
@@ -1096,7 +1099,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const [drop] = await db.select().from(creatorDrops).where(and(eq(creatorDrops.id, Number(req.params.id)), eq(creatorDrops.creatorId, c.id))).limit(1);
       if (!drop) return res.status(404).json({ message: "Session not found." });
       res.json(await personalizeDrop(c, drop, me, c.userId === me ? null : await readinessScore(me)));
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.get("/api/train-with/:slug/drops/:id/leaderboard", isAuthenticated, async (req, res) => {
@@ -1113,7 +1116,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         beatCreator: drop.durationMin != null && r.durationMin != null && r.durationMin <= drop.durationMin, isMe: r.userId === me,
       })));
       res.json({ total, creatorDurationMin: drop.durationMin, people });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/train-with/:slug/follow", isAuthenticated, async (req, res) => {
@@ -1146,7 +1149,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       await db.insert(creatorFollows).values({ creatorId: c.id, followerUserId: me, status: "comp" })
         .onConflictDoUpdate({ target: [creatorFollows.creatorId, creatorFollows.followerUserId], set: { status: "comp", updatedAt: new Date() } });
       res.json({ ok: true, status: "comp" });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/train-with/:slug/unfollow", isAuthenticated, async (req, res) => {
@@ -1164,7 +1167,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       }
       await db.update(creatorFollows).set({ status: "canceled", updatedAt: new Date() }).where(eq(creatorFollows.id, f.id));
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.patch("/api/train-with/:slug/follow", isAuthenticated, async (req, res) => {
@@ -1181,7 +1184,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       }
       await db.update(creatorFollows).set({ ...body, updatedAt: new Date() }).where(eq(creatorFollows.id, f.id));
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   /** Sets the fan up to do a drop in the regular workout screen. */
@@ -1196,7 +1199,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       let [up] = await db.select().from(userPrograms).where(and(eq(userPrograms.userId, me), eq(userPrograms.programId, c.dropsProgramId))).limit(1);
       if (!up) up = await storage.createUserProgram({ userId: me, programId: c.dropsProgramId, currentWeek: 1, currentDay: 1, isActive: false } as any);
       res.json({ userProgramId: up.id, programWorkoutId: drop.programWorkoutId });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.get("/api/train-with/:slug/nutrition", isAuthenticated, async (req, res) => {
@@ -1218,7 +1221,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
           macros: d.macros ? { p: Math.round(d.macros.p * factor), c: Math.round(d.macros.c * factor), f: Math.round(d.macros.f * factor), cal: Math.round(d.macros.cal * factor) } : undefined,
         })),
       });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   async function challengeProgress(ch: typeof creatorChallenges.$inferSelect, userId: string): Promise<number> {
@@ -1254,7 +1257,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         };
       }));
       res.json(out);
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/train-with/:slug/challenges/:id/join", isAuthenticated, async (req, res) => {
@@ -1266,7 +1269,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if (!ch || ch.endsAt < new Date()) return res.status(404).json({ message: "This challenge has ended." });
       await db.insert(creatorChallengeMembers).values({ challengeId: ch.id, userId: me }).onConflictDoNothing();
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   // ════════ Live ════════
@@ -1279,7 +1282,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if (c.status !== "live") return res.status(400).json({ message: "Your channel has to be live before you can go live." });
       const live = await startLive(c, { source: "manual" });
       res.json({ ok: true, live: await liveFeed(c, live as any, me) });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.post("/api/creators/me/live/end", isAuthenticated, async (req, res) => {
@@ -1289,7 +1292,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       if (!c) return res.status(404).json({ message: "Not found." });
       await endLive(c);
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   /** Small status for the creator's workout screen. */
@@ -1301,7 +1304,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const live = await activeLive(c.id);
       const parts = live ? await db.select({ id: creatorLiveParticipants.id }).from(creatorLiveParticipants).where(eq(creatorLiveParticipants.liveId, live.id)) : [];
       res.json({ creator: true, slug: c.slug, autoLive: c.autoLive, live: live ? { id: live.id, startedAt: live.startedAt, trainingAlong: parts.length } : null });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   app.get("/api/train-with/:slug/live", isAuthenticated, async (req, res) => {
@@ -1315,7 +1318,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         return res.json({ id: live.id, title: live.title ?? "Training now", startedAt: live.startedAt, locked: true });
       }
       res.json(await liveFeed(c, live, me));
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   /** Starts the same planned workout the creator is doing, alongside them. */
@@ -1334,7 +1337,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       await db.insert(creatorLiveParticipants).values({ liveId: live.id, userId: me }).onConflictDoNothing();
       publishLive(c.id, "join").catch(() => {});
       res.json({ userProgramId: up.id, programWorkoutId: session.programWorkoutId, liveId: live.id, freeform: session.mirror });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   /** The workout screen reports the fan's log id once it exists. */
@@ -1347,7 +1350,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       await db.update(creatorLiveParticipants).set({ workoutLogId })
         .where(and(eq(creatorLiveParticipants.liveId, Number(req.params.id)), eq(creatorLiveParticipants.userId, me)));
       res.json({ ok: true });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   // ════════ Live stream (Server-Sent Events) ════════
@@ -1395,7 +1398,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         location: co.location, yearsExperience: co.yearsExperience,
       }));
       res.json({ signedIn: !!me, creators: creatorCards, coaches });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 
   /** A channel as a signed-out visitor sees it (the link creators share). */
@@ -1414,6 +1417,6 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
         program: program ? { name: program.name, daysPerWeek: program.daysPerWeek } : null, hasMealPlan: meal.length > 0,
         drops: drops.map((d) => ({ id: d.id, title: d.title, publishedAt: d.at, exerciseNames: (d.exercises as DropExercise[]).map((e) => e.name).slice(0, 3), exerciseCount: (d.exercises as DropExercise[]).length })),
       });
-    } catch (e) { bad(res, e); }
+    } catch (e) { bad(req, res, e); }
   });
 }

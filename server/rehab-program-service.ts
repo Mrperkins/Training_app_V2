@@ -5,6 +5,7 @@
  */
 
 import { askClaude, claudeConfigured } from "./claude";
+import { HttpError } from "./http-errors";
 import { z } from "zod";
 import type { ExtractedProgram } from "./program-document-extractor";
 
@@ -237,7 +238,7 @@ Return the Program JSON only.`;
   });
 
   const block = response.content.find((c) => c.type === "text");
-  if (!block || block.type !== "text") throw new Error("AI returned no text.");
+  if (!block || block.type !== "text") throw new HttpError(502, "The AI returned no program. Please retry.");
   const raw = block.text.trim();
   const fenceMatch = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const jsonText = fenceMatch ? fenceMatch[1].trim() : raw;
@@ -246,7 +247,7 @@ Return the Program JSON only.`;
   try {
     parsed = JSON.parse(jsonText);
   } catch {
-    throw new Error("Could not parse the AI rehab program. Please retry.");
+    throw new HttpError(502, "Could not parse the AI rehab program. Please retry.");
   }
 
   parsed.type = "rehab";

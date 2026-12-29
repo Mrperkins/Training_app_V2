@@ -44,6 +44,7 @@ import { sql, and, eq, isNull } from "drizzle-orm";
 import { coachSessions } from "@shared/schema";
 import { buildSingleSessionIcs, buildSessionsFeedIcs } from "./calendar-ics";
 import { z } from "zod";
+import { HttpError, sendRouteError } from "./http-errors";
 import {
   listModalities, listTests, runTest, buildZones, generateVo2Program,
   prescribeCardio, safetyGuardrails, summarizeWeeklyAerobic,
@@ -2461,7 +2462,7 @@ export async function registerRoutes(
 
   function getUserId(req: any): string {
     if (!req.user?.claims?.sub) {
-      throw new Error("Unauthorized: No user ID found");
+      throw new HttpError(401, "Unauthorized");
     }
     return req.user.claims.sub;
   }
@@ -3387,7 +3388,7 @@ export async function registerRoutes(
       res.json(log ?? null);
     } catch (e: any) {
       console.error("in-progress workout-log lookup failed:", e);
-      res.status(500).json({ message: e.message || "Failed to load in-progress workout" });
+      sendRouteError(req, res, e, "Failed to load in-progress workout");
     }
   });
 
@@ -3402,7 +3403,7 @@ export async function registerRoutes(
       if (!auth) return;
       res.json(auth.log);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -3683,7 +3684,7 @@ export async function registerRoutes(
       });
     } catch (e: any) {
       console.error("workout summary error:", e);
-      res.status(500).json({ message: e.message || "Failed to load summary" });
+      sendRouteError(req, res, e, "Failed to load summary");
     }
   });
 
@@ -3736,7 +3737,7 @@ export async function registerRoutes(
       res.json({ adaptedSessionType, adaptationReason });
     } catch (e: any) {
       console.error("next-session-adaptation error:", e);
-      res.status(500).json({ message: e.message || "Failed to load adaptation" });
+      sendRouteError(req, res, e, "Failed to load adaptation");
     }
   });
 
@@ -4103,7 +4104,7 @@ export async function registerRoutes(
       res.json({ workoutLog: updated, alertEmitted });
     } catch (e: any) {
       console.error("rating error:", e);
-      res.status(500).json({ message: e.message || "Failed to save rating" });
+      sendRouteError(req, res, e, "Failed to save rating");
     }
   });
 
@@ -4117,7 +4118,7 @@ export async function registerRoutes(
       const alerts = await storage.getCoachAlerts(coachId, { unseenOnly, limit: 100 });
       res.json(alerts);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4130,7 +4131,7 @@ export async function registerRoutes(
       const { getStateMachineSnapshot } = await import("./state-machine/engine");
       res.json(await getStateMachineSnapshot(userId));
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load state-machine snapshot" });
+      sendRouteError(req, res, e, "Failed to load state-machine snapshot");
     }
   });
 
@@ -4143,7 +4144,7 @@ export async function registerRoutes(
       const { evaluateUser } = await import("./state-machine/engine");
       res.json(await evaluateUser(userId));
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to evaluate" });
+      sendRouteError(req, res, e, "Failed to evaluate");
     }
   });
 
@@ -4195,7 +4196,7 @@ export async function registerRoutes(
       }));
       res.json(decorated);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load transitions" });
+      sendRouteError(req, res, e, "Failed to load transitions");
     }
   });
 
@@ -4312,7 +4313,7 @@ export async function registerRoutes(
       scheduleEvaluation(clientUserId);
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to set override" });
+      sendRouteError(req, res, e, "Failed to set override");
     }
   });
 
@@ -4322,7 +4323,7 @@ export async function registerRoutes(
       const updated = await storage.markCoachAlertSeen(Number(String(req.params.id)), coachId);
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4336,7 +4337,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Alert not found" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4351,7 +4352,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Alert not found" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4408,7 +4409,7 @@ export async function registerRoutes(
         return res.status(409).json({ message: txErr?.message || "Bulk update failed" });
       }
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4421,7 +4422,7 @@ export async function registerRoutes(
       const result = await scanCoachRoster(coachId);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4435,7 +4436,7 @@ export async function registerRoutes(
       const briefing = await getOrGenerateBriefing(coachId, false);
       res.json(briefing);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4450,7 +4451,7 @@ export async function registerRoutes(
       if (briefing.unavailable) return res.status(503).json({ message: "The briefing couldn't be written just now. Your current briefing is unchanged; try again in a moment." });
       res.json(briefing);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4464,7 +4465,7 @@ export async function registerRoutes(
       const emitted = await scanRoster(coachId);
       res.json({ emitted });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4486,7 +4487,7 @@ export async function registerRoutes(
       }));
       res.json(decorated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4518,7 +4519,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4597,7 +4598,7 @@ export async function registerRoutes(
       const updated = await applyApprovedSuggestion(coachId, sug);
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4631,7 +4632,7 @@ export async function registerRoutes(
       }
       res.json({ approved });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4655,7 +4656,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4710,7 +4711,7 @@ export async function registerRoutes(
       // The slot as she now trains it; the program's own slot is unchanged.
       res.json({ ...effectiveSlot(pe, row), clientUserId, scope: "client" });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4799,7 +4800,7 @@ export async function registerRoutes(
         status: last.status,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load last APRE adjustment" });
+      sendRouteError(req, res, e, "Failed to load last APRE adjustment");
     }
   });
 
@@ -4867,7 +4868,7 @@ export async function registerRoutes(
       });
       res.json({ set4, suggestionId: suggestion?.id ?? null });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -4949,7 +4950,7 @@ export async function registerRoutes(
       });
       res.json({ nextWeek, suggestionId: suggestion?.id ?? null });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5094,7 +5095,7 @@ export async function registerRoutes(
         suggestionId: suggestion?.id ?? null,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5109,7 +5110,7 @@ export async function registerRoutes(
       const recent = await storage.getRecentVelocitySamples(userId, exerciseId, 50);
       res.json({ lvp: lvp ?? null, recentSamples: recent });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5133,7 +5134,7 @@ export async function registerRoutes(
       }
       res.json(map);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5146,7 +5147,7 @@ export async function registerRoutes(
       await storage.markSuggestionApplied(id);
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5158,7 +5159,7 @@ export async function registerRoutes(
       const list = await storage.getClientNotifications(userId, { unreadOnly: unread, limit: 50 });
       res.json(list);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5170,7 +5171,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5192,7 +5193,7 @@ export async function registerRoutes(
       const list = await storage.getAiNotifications(userId, { unreadOnly: unread, includeDismissed, category, limit });
       res.json(list);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5202,7 +5203,7 @@ export async function registerRoutes(
       const count = await storage.getAiNotificationUnreadCount(userId);
       res.json({ count });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5212,7 +5213,7 @@ export async function registerRoutes(
       const updated = await storage.markAllAiNotificationsRead(userId);
       res.json({ updated });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5224,7 +5225,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5236,7 +5237,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5290,7 +5291,7 @@ export async function registerRoutes(
       };
       res.json(prefs);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5313,7 +5314,7 @@ export async function registerRoutes(
       });
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5355,7 +5356,7 @@ export async function registerRoutes(
       }
       res.json(toPublicUser(updated));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5395,7 +5396,7 @@ export async function registerRoutes(
       await endOtherSessions(userId, req.sessionID);
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5411,7 +5412,7 @@ export async function registerRoutes(
       if (!result.ok) return res.status(result.status).json({ message: result.message });
       req.logout(() => res.json({ ok: true, purgeAt: result.purgeAt }));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5503,7 +5504,7 @@ export async function registerRoutes(
       res.setHeader("Content-Disposition", `attachment; filename="aithos-export-${fmt(today)}.json"`);
       res.send(JSON.stringify(payload, null, 2));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -5517,7 +5518,7 @@ export async function registerRoutes(
       const result = await stripeSvc.createAthleteBillingPortalSession(userId, origin);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -6940,7 +6941,7 @@ export async function registerRoutes(
       res.json(result);
     } catch (e: any) {
       console.error("ACWR error:", e);
-      res.status(500).json({ message: e.message || "Failed to compute ACWR" });
+      sendRouteError(req, res, e, "Failed to compute ACWR");
     }
   });
 
@@ -7019,7 +7020,7 @@ export async function registerRoutes(
       res.json({ landmarks: results, sorenessLevel: latestSoreness, stagnantMuscles: [...stagnantMuscles] });
     } catch (e: any) {
       console.error("volume-landmarks error:", e);
-      res.status(500).json({ message: e.message || "Failed to compute volume landmarks" });
+      sendRouteError(req, res, e, "Failed to compute volume landmarks");
     }
   });
 
@@ -7102,7 +7103,7 @@ export async function registerRoutes(
       });
     } catch (e: any) {
       console.error("injury-risk error:", e);
-      res.status(500).json({ message: e.message || "Failed to compute injury risk" });
+      sendRouteError(req, res, e, "Failed to compute injury risk");
     }
   });
 
@@ -7117,7 +7118,7 @@ export async function registerRoutes(
       res.json({ daysPerWeek, trainingAgeWeeks, schedule });
     } catch (e: any) {
       console.error("dup-schedule error:", e);
-      res.status(500).json({ message: e.message || "Failed to generate DUP schedule" });
+      sendRouteError(req, res, e, "Failed to generate DUP schedule");
     }
   });
 
@@ -8554,7 +8555,7 @@ export async function registerRoutes(
       });
     } catch (e: any) {
       console.error("[change-pathway] failed:", e);
-      res.status(500).json({ message: e?.message || "Failed to change pathway" });
+      sendRouteError(req, res, e, "Failed to change pathway");
     }
   });
 
@@ -9366,7 +9367,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid intake", errors: e.errors });
       console.error("Rehab review error:", e);
-      res.status(500).json({ message: e?.message || "Failed to review intake" });
+      sendRouteError(req, res, e, "Failed to review intake");
     }
   });
 
@@ -9402,8 +9403,10 @@ Use evidence-based exercise selection. Include compound movements first, then is
       try {
         const profile = await storage.getUserProfile(userId);
         if (profile && profile.pathway !== "rehab") {
-          const { id: _omit, createdAt: _c, updatedAt: _u, ...rest } = profile as Record<string, unknown> as { id?: number; createdAt?: unknown; updatedAt?: unknown };
-          await storage.upsertUserProfile({ ...rest, userId, pathway: "rehab", ...(await pathwaySwitchGoalPatch(profile, "rehab")) } as Parameters<typeof storage.upsertUserProfile>[0]);
+          // Only the keys the switch changes (2026-12-29): the profile was read
+          // before the program was generated, and replaying all of it would
+          // undo any write that landed meanwhile (a coach's secondary goal).
+          await storage.upsertUserProfile({ userId, pathway: "rehab", ...(await pathwaySwitchGoalPatch(profile, "rehab")) });
         }
       } catch (e) {
         console.warn("Could not set rehab pathway on profile:", e);
@@ -9413,7 +9416,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid intake", errors: e.errors });
       console.error("Rehab generate error:", e);
-      res.status(500).json({ message: e?.message || "Failed to generate rehab program" });
+      sendRouteError(req, res, e, "Failed to generate rehab program");
     }
   });
 
@@ -9455,7 +9458,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     try {
       const { getUsageSummary } = await import("./ai-meter");
       res.json(await getUsageSummary(getUserId(req)));
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/ai/credits/checkout", isAuthenticated, async (req, res) => {
@@ -9474,7 +9477,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       });
       if (!result.configured || !result.url) return res.status(503).json({ message: result.message ?? "Payments unavailable" });
       res.json({ url: result.url });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Success-page confirmation: credits the pack immediately even if the
@@ -9499,7 +9502,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         amountCents: session.amount_total ?? pack.priceCents, stripeSessionId: session.id,
       });
       res.json({ credited, credits: pack.credits, usage: await getUsageSummary(userId) });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.get("/api/hydration", isAuthenticated, async (req, res) => {
@@ -9519,7 +9522,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       goalMl = Math.max(2000, goalMl);
       res.json({ date, totalMl, goalMl, entries });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -9539,7 +9542,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       });
       res.json(created);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -9549,7 +9552,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       await storage.deleteHydrationLog(userId, Number(String(req.params.id)));
       res.json({ success: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -9561,7 +9564,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const results = await searchFoods(q, 15);
       res.json({ results });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -9572,7 +9575,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       if (!food) return res.status(404).json({ message: "Product not found" });
       res.json(food);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -9604,7 +9607,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       }));
       res.json({ macros: out });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -9653,7 +9656,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         coverage: { loggedEntries: logs.length, withMicroData: withData },
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -9670,7 +9673,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const result = await computeEnergyAvailability(userId);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to compute EA" });
+      sendRouteError(req, res, e, "Failed to compute EA");
     }
   });
 
@@ -10314,7 +10317,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         lowEnergyAvailability: lowEaBlock,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to compute targets" });
+      sendRouteError(req, res, e, "Failed to compute targets");
     }
   });
 
@@ -10345,13 +10348,15 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const existing = await storage.getUserProfile(clientId);
       if (!existing) return res.status(404).json({ message: "Client profile not found" });
 
+      // Only the fields she sent: replaying `existing` would overwrite any
+      // write to her profile since it was read (2026-12-29).
       const updated = await storage.upsertUserProfile({
-        ...existing,
+        userId: clientId,
         ...parsed.data,
       });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to update nutrition mode" });
+      sendRouteError(req, res, e, "Failed to update nutrition mode");
     }
   });
 
@@ -10438,7 +10443,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         isBreastfeeding: profile?.isBreastfeeding ?? null,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load core-block state" });
+      sendRouteError(req, res, e, "Failed to load core-block state");
     }
   });
 
@@ -10534,7 +10539,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
           : null,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to log doming flag" });
+      sendRouteError(req, res, e, "Failed to log doming flag");
     }
   });
 
@@ -10550,7 +10555,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       // profile to gate the button.
       res.json({ enabled, pathway: profile?.pathway ?? null });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load doming candidate state" });
+      sendRouteError(req, res, e, "Failed to load doming candidate state");
     }
   });
 
@@ -10566,7 +10571,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const { getStateMachineSnapshot } = await import("./state-machine/engine");
       res.json(await getStateMachineSnapshot(clientId));
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load state-machine snapshot" });
+      sendRouteError(req, res, e, "Failed to load state-machine snapshot");
     }
   });
 
@@ -10581,7 +10586,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       const flags = await storage.getRecentDomingFlags(clientId, limit);
       res.json({ flags });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load doming flags" });
+      sendRouteError(req, res, e, "Failed to load doming flags");
     }
   });
 
@@ -10719,7 +10724,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         recentLogsLast7,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load hypertrophy summary" });
+      sendRouteError(req, res, e, "Failed to load hypertrophy summary");
     }
   });
 
@@ -10783,7 +10788,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         programName: program.name,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to apply APRE defaults" });
+      sendRouteError(req, res, e, "Failed to apply APRE defaults");
     }
   });
 
@@ -10826,8 +10831,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         context: (obj.context || "").slice(0, 280),
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Vision analysis failed";
-      res.status(502).json({ message });
+      sendRouteError(req, res, e, "Vision analysis failed", { status: 502 });
     }
   });
 
@@ -11135,8 +11139,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         proposedShop: shopJson,
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Dietitian request failed";
-      res.status(502).json({ message });
+      sendRouteError(req, res, e, "Dietitian request failed", { status: 502 });
     }
   });
 
@@ -11454,7 +11457,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const items = await storage.getClinicalAssessments(userId);
       res.json(items);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11466,7 +11469,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       res.json(item || null);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11566,7 +11569,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       res.json(saved);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid data", errors: e.errors });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11579,7 +11582,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       res.json(items);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11628,8 +11631,10 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           });
         }
       }
+      // Only the keys the switch changes (2026-12-29). Replaying `profile`
+      // overwrote any write made since it was read (Session B on #94).
       const updated = await storage.upsertUserProfile({
-        ...profile,
+        userId,
         pathway: body.pathway,
         ...(pathwayChanged ? await pathwaySwitchGoalPatch(profile, body.pathway) : {}),
         // Cascade: a forced-deload window earned under the OLD pathway shouldn't
@@ -11674,7 +11679,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       res.json({ pathway: updated.pathway, reason: body.reason ?? null, pathwayChanged, cascade });
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid pathway", errors: e.errors });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11689,7 +11694,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const items = await storage.getClinicalAssessments(String(req.params.clientId));
       res.json(items);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11707,7 +11712,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       res.json(updated);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11816,7 +11821,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       res.json(updated);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: e.errors?.[0]?.message || "Invalid request" });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11858,7 +11863,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       res.json(enriched);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid assessment type" });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -11963,7 +11968,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
       res.status(201).json({ panel, triage });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to create biomarker panel" });
+      sendRouteError(req, res, e, "Failed to create biomarker panel");
     }
   });
 
@@ -11975,7 +11980,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const panels = await storage.getBiomarkerPanels(clientId);
       res.json(panels);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load biomarker panels" });
+      sendRouteError(req, res, e, "Failed to load biomarker panels");
     }
   });
 
@@ -11989,7 +11994,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const triage = buildTriageResult(latest);
       res.json({ latest, triage });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load biomarker triage" });
+      sendRouteError(req, res, e, "Failed to load biomarker triage");
     }
   });
 
@@ -12044,7 +12049,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to delete biomarker panel" });
+      sendRouteError(req, res, e, "Failed to delete biomarker panel");
     }
   });
 
@@ -12763,7 +12768,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         },
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load client supplements" });
+      sendRouteError(req, res, e, "Failed to load client supplements");
     }
   });
 
@@ -12803,7 +12808,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const todayStr = ymdUTC(todayUTC());
       res.json({ ...updated, dosing: dosingFor(updated, ctx, todayStr) });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to update supplement dosing" });
+      sendRouteError(req, res, e, "Failed to update supplement dosing");
     }
   });
 
@@ -12979,7 +12984,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       }
       res.status(201).json({ checkin, decision, approvalSuggestionId });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to record pain check-in" });
+      sendRouteError(req, res, e, "Failed to record pain check-in");
     }
   });
 
@@ -13026,7 +13031,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         (await storage.getUserProfile(userId))?.rehabPathway,
       ) });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to record in-session pain" });
+      sendRouteError(req, res, e, "Failed to record in-session pain");
     }
   });
 
@@ -13037,7 +13042,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const list = await storage.getRehabPainCheckins(userId, { limit });
       res.json(list);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load pain check-ins" });
+      sendRouteError(req, res, e, "Failed to load pain check-ins");
     }
   });
 
@@ -13090,7 +13095,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
       res.json({ pathway: profile?.pathway || null, isRehab, decision, pendingPrompt });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to compute next-session decision" });
+      sendRouteError(req, res, e, "Failed to compute next-session decision");
     }
   });
 
@@ -13103,7 +13108,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const gate = computeAclGate(!!profile?.aclProtocol, tests);
       res.json({ gate, tests });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load ACL gate" });
+      sendRouteError(req, res, e, "Failed to load ACL gate");
     }
   });
 
@@ -13143,7 +13148,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         hasType2Diabetes: !!profile?.hasType2Diabetes,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load health flags" });
+      sendRouteError(req, res, e, "Failed to load health flags");
     }
   });
   app.patch("/api/profile/health-flags", isAuthenticated, async (req: any, res) => {
@@ -13152,13 +13157,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!userId) return res.status(401).json({ message: "Unauthenticated" });
       const parsed = healthFlagsSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-      const existing = await storage.getUserProfile(userId);
-      const base: InsertUserProfile = existing
-        ? (() => {
-            const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
-            return { ...rest, userId };
-          })()
-        : { userId };
+      // Only the keys this route changes (it sets nothing else): replaying the
+      // whole profile overwrote any write that landed in between (2026-12-29).
+      const base: InsertUserProfile = { userId };
       const updated = await storage.upsertUserProfile({
         ...base,
         ...(parsed.data.hasHypertension !== undefined ? { hasHypertension: parsed.data.hasHypertension } : {}),
@@ -13170,7 +13171,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         hasType2Diabetes: !!updated.hasType2Diabetes,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to save health flags" });
+      sendRouteError(req, res, e, "Failed to save health flags");
     }
   });
 
@@ -13185,7 +13186,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         hasType2Diabetes: !!profile?.hasType2Diabetes,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load health flags" });
+      sendRouteError(req, res, e, "Failed to load health flags");
     }
   });
   app.patch("/api/coach/clients/:clientId/health-flags", isAuthenticated, async (req, res) => {
@@ -13195,13 +13196,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!coachId) return;
       const parsed = healthFlagsSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-      const existing = await storage.getUserProfile(clientId);
-      const base: InsertUserProfile = existing
-        ? (() => {
-            const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
-            return { ...rest, userId: clientId };
-          })()
-        : { userId: clientId };
+      // Only the keys this route changes (it sets nothing else): replaying the
+      // whole profile overwrote any write that landed in between (2026-12-29).
+      const base: InsertUserProfile = { userId: clientId };
       const updated = await storage.upsertUserProfile({
         ...base,
         ...(parsed.data.hasHypertension !== undefined ? { hasHypertension: parsed.data.hasHypertension } : {}),
@@ -13213,7 +13210,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         hasType2Diabetes: !!updated.hasType2Diabetes,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to save health flags" });
+      sendRouteError(req, res, e, "Failed to save health flags");
     }
   });
 
@@ -13236,7 +13233,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         femurTorsoRatio: ratio,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load anthropometry" });
+      sendRouteError(req, res, e, "Failed to load anthropometry");
     }
   });
 
@@ -13247,16 +13244,9 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!coachId) return;
       const parsed = anthropometrySchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
-      // Mirror the acl-protocol handler: re-spread the existing profile so
-      // upsertUserProfile (which overwrites every column it receives) does
-      // not blank unrelated fields.
-      const existing = await storage.getUserProfile(clientId);
-      const base: InsertUserProfile = existing
-        ? (() => {
-            const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
-            return { ...rest, userId: clientId };
-          })()
-        : { userId: clientId };
+      // Only the keys this route changes (it sets nothing else): replaying the
+      // whole profile overwrote any write that landed in between (2026-12-29).
+      const base: InsertUserProfile = { userId: clientId };
       const updated = await storage.upsertUserProfile({
         ...base,
         ...(parsed.data.femurLengthIn !== undefined ? { femurLengthIn: parsed.data.femurLengthIn } : {}),
@@ -13274,7 +13264,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         femurTorsoRatio: ratio,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to save anthropometry" });
+      sendRouteError(req, res, e, "Failed to save anthropometry");
     }
   });
 
@@ -13284,23 +13274,16 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       const enabled = !!req.body?.enabled;
-      // upsertUserProfile preserves the rest of the profile (it loads
-      // existing → spreads new fields). Drop the auto-generated columns
-      // so the spread matches InsertUserProfile's shape.
-      const existing = await storage.getUserProfile(clientId);
-      const base: InsertUserProfile = existing
-        ? (() => {
-            const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing;
-            return { ...rest, userId: clientId };
-          })()
-        : { userId: clientId };
+      // Only the keys this route changes (it sets nothing else): replaying the
+      // whole profile overwrote any write that landed in between (2026-12-29).
+      const base: InsertUserProfile = { userId: clientId };
       const updated = await storage.upsertUserProfile({
         ...base,
         aclProtocol: enabled,
       });
       res.json({ ok: true, aclProtocol: updated?.aclProtocol ?? enabled });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to toggle ACL protocol" });
+      sendRouteError(req, res, e, "Failed to toggle ACL protocol");
     }
   });
 
@@ -13336,7 +13319,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const gate = computeAclGate(!!profile?.aclProtocol, tests);
       res.status(201).json({ test, gate });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to record ACL test" });
+      sendRouteError(req, res, e, "Failed to record ACL test");
     }
   });
 
@@ -13351,7 +13334,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const gate = computeAclGate(!!profile?.aclProtocol, tests);
       res.json({ tests, gate, aclProtocol: !!profile?.aclProtocol });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load ACL tests" });
+      sendRouteError(req, res, e, "Failed to load ACL tests");
     }
   });
 
@@ -13363,7 +13346,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.get("/api/me/plan-changes", isAuthenticated, async (req, res) => {
     try {
       res.json(await getPlanChanges(getUserId(req), Number(req.query.limit) || 50));
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
   app.get("/api/coach/clients/:clientId/plan-changes", isAuthenticated, async (req, res) => {
     try {
@@ -13371,7 +13354,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       res.json(await getPlanChanges(clientId, Number(req.query.limit) || 50));
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.get("/api/coach/clients/:clientId/rehab-progression", isAuthenticated, async (req, res) => {
@@ -13392,7 +13375,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         decision,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load rehab progression" });
+      sendRouteError(req, res, e, "Failed to load rehab progression");
     }
   });
 
@@ -13449,7 +13432,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         aclProtocol: !!fresh?.aclProtocol,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to set rehab pathway" });
+      sendRouteError(req, res, e, "Failed to set rehab pathway");
     }
   });
 
@@ -13540,7 +13523,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         record,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to update DRA phase" });
+      sendRouteError(req, res, e, "Failed to update DRA phase");
     }
   });
 
@@ -13562,7 +13545,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         history,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load DRA phase" });
+      sendRouteError(req, res, e, "Failed to load DRA phase");
     }
   });
 
@@ -13593,7 +13576,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         phases: DRA_PHASES,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load DRA phase" });
+      sendRouteError(req, res, e, "Failed to load DRA phase");
     }
   });
 
@@ -14025,8 +14008,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         message: isToday ? "Already logged today" : `Already logged on ${logDate}`,
       });
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Failed to log supplement";
-      res.status(500).json({ message });
+      sendRouteError(req, res, e, "Failed to log supplement");
     }
   });
 
@@ -14153,8 +14135,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         }),
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to load timeline";
-      res.status(500).json({ message });
+      sendRouteError(req, res, err, "Failed to load timeline");
     }
   });
 
@@ -14276,7 +14257,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       });
       res.json(progress);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load goals" });
+      sendRouteError(req, res, e, "Failed to load goals");
     }
   });
 
@@ -14291,7 +14272,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       active.sort((a, b) => b.percent - a.percent);
       res.json(active[0]);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load closest goal" });
+      sendRouteError(req, res, e, "Failed to load closest goal");
     }
   });
 
@@ -14312,7 +14293,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       await evaluateAndEmitForUser(userId);
       res.status(201).json(created);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to create goal" });
+      sendRouteError(req, res, e, "Failed to create goal");
     }
   });
 
@@ -14325,7 +14306,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       await deleteGoal(id, userId);
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to delete goal" });
+      sendRouteError(req, res, e, "Failed to delete goal");
     }
   });
 
@@ -14339,7 +14320,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const progress = await readProgressForUser(clientId);
       res.json(progress);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed to load client goals" });
+      sendRouteError(req, res, e, "Failed to load client goals");
     }
   });
 
@@ -14613,7 +14594,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       }
       res.json(program);
     } catch (e: any) {
-      res.status(500).json({ message: e.message || "Failed to create program" });
+      sendRouteError(req, res, e, "Failed to create program");
     }
   });
 
@@ -14664,7 +14645,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         },
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14684,7 +14665,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const profile = await storage.updateUserSubscriptionTier(userId, tier);
       res.json({ tier: profile.subscriptionTier });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14712,7 +14693,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const result = await stripeSvc.createAthleteCheckoutSession(userId, tier, billingInterval, origin);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14724,7 +14705,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const result = await stripeSvc.createAthleteBillingPortalSession(userId, origin);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14736,7 +14717,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!result.ok) return res.status(400).json({ message: result.message });
       res.json({ ok: true, trialEndsAt: result.trialEndsAt });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14758,7 +14739,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!result.ok) return res.status(400).json({ message: result.message });
       res.json({ ok: true, pausedUntil: result.pausedUntil });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14770,7 +14751,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!result.ok) return res.status(400).json({ message: result.message });
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14791,7 +14772,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       if (!result.ok) return res.status(400).json({ message: result.message });
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14898,7 +14879,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         injuryLocations,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14914,7 +14895,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const swaps = await storage.getExerciseSwaps(userProgramId, userId);
       res.json(swaps);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14945,7 +14926,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       });
       res.json(swap);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14964,7 +14945,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       await storage.deleteExerciseSwapByProgramExercise(programExerciseId, userProgramId, userId);
       res.json({ success: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -14982,7 +14963,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         hasHistoricalUsage,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15484,7 +15465,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       res.json(audit);
     } catch (e: any) {
       console.error("create form audit error", e);
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15508,7 +15489,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }));
       res.json(enriched);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15526,7 +15507,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         athleteAvatarUrl: auth?.profileImageUrl ?? null,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15554,7 +15535,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const updated = await storage.updateVideoAudit(id, { coachReportJson: merged });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15573,7 +15554,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       });
       res.json(sent);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15583,7 +15564,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const audits = await storage.getVideoAuditsForAthlete(userId);
       res.json(audits.filter(a => a.status === "sent"));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15605,7 +15586,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }
       res.json(audit);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15616,7 +15597,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       await storage.upsertCoachProfile({ coachUserId: userId });
       res.json(profile);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15634,7 +15615,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }
       res.json(profile || null);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15670,7 +15651,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (e.code === "23505" && e.constraint?.includes("slug")) {
         return res.status(409).json({ message: "That URL slug is already taken. Please choose a different one." });
       }
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -15699,7 +15680,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       res.json(await storage.listCoachRates(userId));
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.post("/api/coach/rates", isAuthenticated, async (req, res) => {
     try {
@@ -15715,7 +15696,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const row = await storage.createCoachRate({ ...parsed.data, coachUserId: userId });
       await syncSessionRate(userId);
       res.json(row);
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.patch("/api/coach/rates/:id", isAuthenticated, async (req, res) => {
     try {
@@ -15732,7 +15713,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (!row) return res.status(404).json({ message: "Rate not found" });
       await syncSessionRate(userId);
       res.json(row);
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.delete("/api/coach/rates/:id", isAuthenticated, async (req, res) => {
     try {
@@ -15741,7 +15722,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const ok = await storage.deleteCoachRate(id, userId);
       if (!ok) return res.status(404).json({ message: "Rate not found" });
       res.json({ ok: true });
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
 
   // -- Exercise pathway tags (Task #226) ------------------------------------
@@ -15782,7 +15763,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const updated = await storage.setExerciseContraindications(id, tags);
       if (!updated) return res.status(404).json({ message: "Exercise not found" });
       res.json(updated);
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
 
   // -- Promos ---------------------------------------------------------------
@@ -15806,7 +15787,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       res.json(await storage.listCoachPromos(userId));
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.post("/api/coach/promos", isAuthenticated, async (req, res) => {
     try {
@@ -15815,7 +15796,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       const row = await storage.createCoachPromo({ ...normalizeDates(parsed.data), coachUserId: userId });
       res.json(row);
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.patch("/api/coach/promos/:id", isAuthenticated, async (req, res) => {
     try {
@@ -15826,7 +15807,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const row = await storage.updateCoachPromo(id, userId, normalizeDates(parsed.data));
       if (!row) return res.status(404).json({ message: "Promo not found" });
       res.json(row);
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.delete("/api/coach/promos/:id", isAuthenticated, async (req, res) => {
     try {
@@ -15835,7 +15816,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const ok = await storage.deleteCoachPromo(id, userId);
       if (!ok) return res.status(404).json({ message: "Promo not found" });
       res.json({ ok: true });
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
 
   // -- Discount codes -------------------------------------------------------
@@ -15860,7 +15841,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       res.json(await storage.listCoachDiscountCodes(userId));
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.post("/api/coach/discount-codes", isAuthenticated, async (req, res) => {
     try {
@@ -15872,7 +15853,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       res.json(row);
     } catch (e: any) {
       if (e?.code === "23505") return res.status(409).json({ message: "You already have a code with that name" });
-      res.status(500).json({ message: e?.message || "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
   app.patch("/api/coach/discount-codes/:id", isAuthenticated, async (req, res) => {
@@ -15888,7 +15869,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       res.json(row);
     } catch (e: any) {
       if (e?.code === "23505") return res.status(409).json({ message: "You already have a code with that name" });
-      res.status(500).json({ message: e?.message || "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
   app.delete("/api/coach/discount-codes/:id", isAuthenticated, async (req, res) => {
@@ -15898,7 +15879,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const ok = await storage.deleteCoachDiscountCode(id, userId);
       if (!ok) return res.status(404).json({ message: "Code not found" });
       res.json({ ok: true });
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
 
   // Athlete-facing: validate a discount code against a coach + amount.
@@ -15929,7 +15910,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         discountCents,
         finalCents,
       });
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
 
   // -- Accolades ------------------------------------------------------------
@@ -15944,7 +15925,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       res.json(await storage.listCoachAccolades(userId));
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.post("/api/coach/accolades", isAuthenticated, async (req, res) => {
     try {
@@ -15952,7 +15933,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const parsed = accoladeBodySchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       res.json(await storage.createCoachAccolade({ ...parsed.data, coachUserId: userId }));
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.patch("/api/coach/accolades/:id", isAuthenticated, async (req, res) => {
     try {
@@ -15963,7 +15944,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const row = await storage.updateCoachAccolade(id, userId, parsed.data);
       if (!row) return res.status(404).json({ message: "Accolade not found" });
       res.json(row);
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.delete("/api/coach/accolades/:id", isAuthenticated, async (req, res) => {
     try {
@@ -15972,7 +15953,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const ok = await storage.deleteCoachAccolade(id, userId);
       if (!ok) return res.status(404).json({ message: "Accolade not found" });
       res.json({ ok: true });
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
 
   // -- Certifications (richer replacement for legacy text[] field) ----------
@@ -15988,7 +15969,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       res.json(await storage.listCoachCertifications(userId));
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.post("/api/coach/credentials", isAuthenticated, async (req, res) => {
     try {
@@ -15996,7 +15977,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const parsed = certBodySchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
       res.json(await storage.createCoachCertification({ ...parsed.data, coachUserId: userId }));
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.patch("/api/coach/credentials/:id", isAuthenticated, async (req, res) => {
     try {
@@ -16007,7 +15988,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const row = await storage.updateCoachCertification(id, userId, parsed.data);
       if (!row) return res.status(404).json({ message: "Credential not found" });
       res.json(row);
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
   app.delete("/api/coach/credentials/:id", isAuthenticated, async (req, res) => {
     try {
@@ -16016,7 +15997,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const ok = await storage.deleteCoachCertification(id, userId);
       if (!ok) return res.status(404).json({ message: "Credential not found" });
       res.json({ ok: true });
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
 
   // Reusable upload endpoint for accolade & certification proof files.
@@ -16042,7 +16023,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }
       const dataUri = `data:${file.mimetype};base64,${file.buffer.toString("base64")}`;
       res.json({ fileUrl: dataUri, fileName: file.originalname });
-    } catch (e: unknown) { res.status(500).json({ message: e instanceof Error ? e.message : "Upload failed" }); }
+    } catch (e: unknown) { sendRouteError(req, res, e, "Upload failed"); }
   });
 
   app.patch("/api/coach/onboarding-complete", isAuthenticated, async (req, res) => {
@@ -16074,7 +16055,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const profile = await storage.upsertCoachProfile({ coachUserId: userId, onboardingComplete: true });
       res.json(profile);
     } catch (e: unknown) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Unknown error" });
+      sendRouteError(req, res, e, "Unknown error");
     }
   });
 
@@ -16091,7 +16072,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const userId = getUserId(req);
       res.json({ available: existing.coachUserId === userId });
     } catch (e: unknown) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Unknown error" });
+      sendRouteError(req, res, e, "Unknown error");
     }
   });
 
@@ -16103,7 +16084,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const { coachUserId, id, createdAt, updatedAt, ...branding } = coachProfile;
       res.json(branding);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16158,7 +16139,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         minLeadHours: profile.minLeadHours ?? 0,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16173,7 +16154,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (result.alreadyJoined) return res.json({ message: "Already on this coach's roster", alreadyJoined: true });
       res.json({ message: "Successfully joined coach roster" });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16243,7 +16224,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16286,7 +16267,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }));
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16309,7 +16290,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       await storage.saveCoach(userId, coachUserId);
       res.json({ saved: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16324,7 +16305,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       await storage.unsaveCoach(userId, coachUserId);
       res.json({ saved: false });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16464,7 +16445,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json(session);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16587,7 +16568,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json({ url: result.url });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16628,7 +16609,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       );
       res.json(enriched);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16671,7 +16652,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16766,7 +16747,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16807,7 +16788,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16835,7 +16816,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json({ ...session, athleteDisplayName });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16890,7 +16871,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       res.setHeader("Cache-Control", "no-store");
       res.send(ics);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16920,7 +16901,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       res.setHeader("Cache-Control", "no-store");
       res.send(ics);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16938,7 +16919,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const webcalUrl = url.replace(/^https?:/, "webcal:");
       res.json({ token, url, webcalUrl });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -16995,7 +16976,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       res.setHeader("Cache-Control", "private, max-age=300");
       res.send(ics);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17034,7 +17015,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       );
       res.json(enriched);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17174,7 +17155,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json(session);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17513,7 +17494,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17526,7 +17507,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const slots = await storage.getCoachAvailability(userId);
       res.json(slots);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17544,17 +17525,17 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         const day = parseInt(s.dayOfWeek, 10);
         const start = parseInt(s.startHour, 10);
         const end = parseInt(s.endHour, 10);
-        if (isNaN(day) || day < 0 || day > 6) throw new Error("dayOfWeek must be 0-6");
-        if (isNaN(start) || start < 0 || start > 23) throw new Error("startHour must be 0-23");
-        if (isNaN(end) || end < 1 || end > 24) throw new Error("endHour must be 1-24");
-        if (end <= start) throw new Error("endHour must be after startHour");
+        if (isNaN(day) || day < 0 || day > 6) throw new HttpError(400, "dayOfWeek must be 0-6");
+        if (isNaN(start) || start < 0 || start > 23) throw new HttpError(400, "startHour must be 0-23");
+        if (isNaN(end) || end < 1 || end > 24) throw new HttpError(400, "endHour must be 1-24");
+        if (end <= start) throw new HttpError(400, "endHour must be after startHour");
         return { coachUserId: userId, dayOfWeek: day, startHour: start, endHour: end };
       });
 
       const result = await storage.setCoachAvailability(userId, validated);
       res.json(result);
     } catch (e: any) {
-      res.status(e.message.includes("must be") ? 400 : 500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17564,7 +17545,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const slots = await storage.getCoachAvailability(String(req.params.coachUserId));
       res.json(slots);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17606,7 +17587,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         minLeadHours: profile.minLeadHours ?? 0,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17623,7 +17604,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const invite = await storage.createClientInvite({ coachUserId: userId, token, expiresAt });
       res.json(invite);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17636,7 +17617,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const coachProfile = await storage.getCoachProfile(invite.coachUserId);
       res.json({ invite, coachProfile });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17652,7 +17633,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       await storage.acceptClientInvite(String(req.params.token), userId);
       res.json({ success: true, coachUserId: invite.coachUserId });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17707,7 +17688,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }));
       res.json(enriched);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17724,7 +17705,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const kpis = await computeCoachKpis(userId);
       res.json(kpis);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17748,7 +17729,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const kpis = await computeCoachKpis(userId);
       res.json(kpis);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17781,7 +17762,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }));
       res.json(enriched);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17820,7 +17801,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         computedAt: snap.computedAt ? new Date(snap.computedAt).toISOString() : null,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17836,7 +17817,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const results = await scanCoachChurnRisk(userId);
       res.json({ scanned: results.length, high: results.filter(r => r.riskLevel === "high").length });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -17940,7 +17921,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         clients: enriched,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18077,7 +18058,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         }
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18100,7 +18081,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const coachProfile = await storage.getCoachProfile(rel.coachUserId);
       res.json({ rel, coachProfile });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18116,7 +18097,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (!result.ok) return res.status(409).json({ message: result.message });
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18130,7 +18111,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       if (!result.ok) return res.status(409).json({ message: result.message });
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18250,7 +18231,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         res.json({ text: fallback, source: "fallback" });
       }
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18264,7 +18245,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }
       res.json({ role: profile.role || "athlete" });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18295,7 +18276,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
 
       res.json({ role: target, redirect });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18484,7 +18465,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       return res.json({ exerciseName: exercise.name, sessions });
     } catch (e: any) {
       console.error(e);
-      return res.status(500).json({ message: e.message });
+      return sendRouteError(req, res, e);
     }
   });
 
@@ -18536,7 +18517,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       });
       res.json(assignment);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18558,7 +18539,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }));
       res.json(enriched);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18570,7 +18551,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       await storage.deactivateCoachAssignment(Number(String(req.params.id)), coachId);
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18592,7 +18573,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       }));
       res.json(enriched);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18606,7 +18587,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const updated = await storage.markAssignmentSeen(Number(String(req.params.id)));
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18622,8 +18603,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const created = await storage.createNutritionLog(parsed.data);
       res.json(created);
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -18756,7 +18736,7 @@ Return ONLY valid JSON with this exact structure:
 
       res.json(report);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18771,7 +18751,7 @@ Return ONLY valid JSON with this exact structure:
       // Reports stored before 2026-12-21 were not validated.
       res.json(reports.map(r => ({ ...r, reportJson: normalizeAiReport(r.reportJson) })));
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18786,7 +18766,7 @@ Return ONLY valid JSON with this exact structure:
       if (!updated) return res.status(404).json({ message: "Report not found" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18815,7 +18795,7 @@ Return ONLY valid JSON with this exact structure:
       }).catch((e) => console.error("check-in notification failed:", e));
       res.json(checkin);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18837,7 +18817,7 @@ Return ONLY valid JSON with this exact structure:
       );
       res.json(withResponses);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18849,7 +18829,7 @@ Return ONLY valid JSON with this exact structure:
       if (!rel) return res.status(403).json({ message: "Not your client" });
       res.json({ checkinTemplateNote: rel.checkinTemplateNote ?? null });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18864,7 +18844,7 @@ Return ONLY valid JSON with this exact structure:
       });
       res.json({ checkinTemplateNote: updated?.checkinTemplateNote ?? null });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18875,7 +18855,7 @@ Return ONLY valid JSON with this exact structure:
       const pending = await storage.getPendingCheckinsForAthlete(userId);
       res.json(pending);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18933,7 +18913,7 @@ Return ONLY valid JSON with this exact structure:
 
       res.json({ checkin: { ...checkin, status: "responded" }, response });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18954,7 +18934,7 @@ Return ONLY valid JSON with this exact structure:
         (coachUser?.firstName ? `${coachUser.firstName} ${coachUser.lastName || ""}`.trim() : "Coach");
       res.json({ ...report, reportJson: normalizeAiReport(report.reportJson), clientName, coachName });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -18988,7 +18968,7 @@ Return ONLY valid JSON with this exact structure:
       // envelope and keep the array under `payments`.
       res.json({ payments, aiOverage });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -19002,7 +18982,7 @@ Return ONLY valid JSON with this exact structure:
       const payment = await storage.createCoachPayment(parsed.data);
       res.json(payment);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -19158,8 +19138,7 @@ Return ONLY valid JSON with this exact structure:
       res.json({ thread, autoReplied: !!triage.autoReply });
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
-      const msg = e instanceof Error ? e.message : "Send failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Send failed");
     }
   });
 
@@ -19170,8 +19149,7 @@ Return ONLY valid JSON with this exact structure:
       const threads = await storage.getMessageThreadsForClient(userId);
       res.json(threads);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19185,8 +19163,7 @@ Return ONLY valid JSON with this exact structure:
       const messages = await storage.getMessagesForThread(threadId);
       res.json({ thread, messages });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19238,8 +19215,7 @@ Return ONLY valid JSON with this exact structure:
       res.json(message);
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19261,8 +19237,7 @@ Return ONLY valid JSON with this exact structure:
       }));
       res.json(enriched);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19280,8 +19255,7 @@ Return ONLY valid JSON with this exact structure:
         clientName: profile?.name || `Client ${thread.clientUserId.slice(0, 6)}`,
       });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19307,8 +19281,7 @@ Return ONLY valid JSON with this exact structure:
       res.json(message);
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19322,8 +19295,7 @@ Return ONLY valid JSON with this exact structure:
       const updated = await storage.updateMessageThread(threadId, { status: "resolved" });
       res.json(updated);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19344,8 +19316,7 @@ Return ONLY valid JSON with this exact structure:
       res.json({ draft });
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
-      const msg = e instanceof Error ? e.message : "Draft failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Draft failed");
     }
   });
 
@@ -19374,8 +19345,7 @@ Return ONLY valid JSON with this exact structure:
       res.json(broadcast);
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
-      const msg = e instanceof Error ? e.message : "Broadcast failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Broadcast failed");
     }
   });
 
@@ -19399,8 +19369,7 @@ Return ONLY valid JSON with this exact structure:
       }));
       res.json(enriched);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19411,8 +19380,7 @@ Return ONLY valid JSON with this exact structure:
       const list = await storage.getBroadcastsForClient(userId);
       res.json(list);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19427,8 +19395,7 @@ Return ONLY valid JSON with this exact structure:
       await storage.markBroadcastOpened(broadcastId, userId);
       res.json({ ok: true });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19473,8 +19440,7 @@ Return ONLY valid JSON with this exact structure:
       res.json({ thread, autoReplied: !!triage.autoReply });
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid body", errors: e.errors });
-      const msg = e instanceof Error ? e.message : "Reply failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Reply failed");
     }
   });
 
@@ -19485,7 +19451,7 @@ Return ONLY valid JSON with this exact structure:
       const limit = Math.min(Number(req.query.limit) || 25, 100);
       const list = await storage.getNonScaleVictories(userId, limit);
       res.json(list);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/me/nsvs/:id/share", isAuthenticated, async (req, res) => {
@@ -19496,7 +19462,7 @@ Return ONLY valid JSON with this exact structure:
       if (!nsv || nsv.userId !== userId) return res.status(404).json({ message: "Not found" });
       const updated = await storage.markNonScaleVictoryShared(id, userId);
       res.json(updated);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.get("/api/coach/clients/:clientId/nsvs", isAuthenticated, async (req, res) => {
@@ -19510,7 +19476,7 @@ Return ONLY valid JSON with this exact structure:
       const limit = Math.min(Number(req.query.limit) || 25, 100);
       const list = await storage.getNonScaleVictories(clientId, limit);
       res.json(list);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ── Task #13: Micro-workout generator → Quick Workout ───────────────────
@@ -19686,7 +19652,7 @@ Return ONLY valid JSON with this exact structure:
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid input", errors: e.errors });
       const msg = e instanceof Error ? e.message : "Generation failed";
       console.error("[micro-session] generation failed:", msg);
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Generation failed");
     }
   });
 
@@ -19766,7 +19732,7 @@ Rules:
       const session = await storage.getMicroSession(Number(String(req.params.id)), userId);
       if (!session) return res.status(404).json({ message: "Not found" });
       res.json(session);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/workouts/micro-session/:id/complete", isAuthenticated, async (req, res) => {
@@ -19831,8 +19797,7 @@ Rules:
       res.json({ session: completed, workoutLogId });
     } catch (e: unknown) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid input", errors: e.errors });
-      const msg = e instanceof Error ? e.message : "Failed";
-      res.status(500).json({ message: msg });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -19933,7 +19898,7 @@ Rules:
       res.json({ ok: true, threshold: threshold ?? "default", ...summary });
     } catch (err) {
       console.error("[wger] backfill endpoint error:", err);
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      sendRouteError(req, res, err, undefined, { key: "error", extra: { ok: false } });
     }
   });
 
@@ -20016,7 +19981,7 @@ Rules:
       const ok = await storage.deleteCueOverride(id, userId);
       res.json({ ok });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message ?? "Failed to delete" });
+      sendRouteError(req, res, e, "Failed to delete");
     }
   });
 
@@ -20071,7 +20036,7 @@ Rules:
       const ok = await storage.deleteCueOverride(id, coachUserId);
       res.json({ ok });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message ?? "Failed to delete" });
+      sendRouteError(req, res, e, "Failed to delete");
     }
   });
 
@@ -20099,7 +20064,7 @@ Rules:
       const entries = await storage.listCueLibraryEntries(contextKeys);
       res.json({ entries, overrides });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message ?? "Failed to load coach cues" });
+      sendRouteError(req, res, e, "Failed to load coach cues");
     }
   });
 
@@ -20110,7 +20075,7 @@ Rules:
       const prefs = await storage.getCueVoicePrefs(userId);
       res.json(prefs);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message ?? "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20195,7 +20160,7 @@ Rules:
       res.send(buf);
     } catch (e: any) {
       console.error("[tts] synth failed:", e?.message ?? e);
-      res.status(500).json({ message: e?.message ?? "TTS failed" });
+      sendRouteError(req, res, e, "TTS failed");
     }
   });
 
@@ -20229,7 +20194,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
   // unnecessary anyway.
   function getUid(req: any): string {
     const sub = req.user?.claims?.sub;
-    if (!sub) throw new Error("Unauthorized: No user ID found");
+    if (!sub) throw new HttpError(401, "Unauthorized");
     return sub;
   }
 
@@ -20258,7 +20223,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       });
       res.json(imp);
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20269,7 +20234,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       if (!await ensureCoach(userId)) return res.status(403).json({ message: "Not a coach" });
       res.json(await storage.listClientImports(userId));
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20285,7 +20250,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
       res.json({ import: imp, rows, counts });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20298,7 +20263,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       if (!ok) return res.status(404).json({ message: "Import not found" });
       res.json({ ok: true });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20343,7 +20308,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       })));
       res.json({ import: updated, totalRows: parsed.rows.length });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Upload failed" });
+      sendRouteError(req, res, e, "Upload failed");
     }
   });
 
@@ -20375,7 +20340,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       res.json({ import: updated, totalRows: parsed.rows.length });
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid URL" });
-      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20394,7 +20359,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       await applyMappingToRows(id, mapping);
       res.json({ import: updated, mapping });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Mapping failed" });
+      sendRouteError(req, res, e, "Mapping failed");
     }
   });
 
@@ -20422,7 +20387,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       res.json(updated);
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid mapping" });
-      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20455,7 +20420,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       }
       res.json({ row: updated, translated });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Update failed" });
+      sendRouteError(req, res, e, "Update failed");
     }
   });
 
@@ -20473,7 +20438,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       const updated = await storage.updateImportRow(rowId, { translatedProgramJson: translated });
       res.json({ row: updated, translated });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Translation failed" });
+      sendRouteError(req, res, e, "Translation failed");
     }
   });
 
@@ -20546,7 +20511,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       res.json({ import: updated, queued });
     } catch (e) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid schedule", errors: e.errors });
-      res.status(500).json({ message: e instanceof Error ? e.message : "Scheduling failed" });
+      sendRouteError(req, res, e, "Scheduling failed");
     }
   });
 
@@ -20561,7 +20526,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       const sent = await flushDueRowsForImport(id, baseUrl);
       res.json({ sent });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20591,7 +20556,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
         expiresAt: dbToken.expiresAt,
       });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -20678,7 +20643,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
 
       res.json({ ok: true, coachUserId: payload.coachUserId, redirectTo: "/" });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Activation failed" });
+      sendRouteError(req, res, e, "Activation failed");
     }
   });
 
@@ -20705,7 +20670,7 @@ async function registerImportRoutes(app: Express): Promise<void> {
       }
       res.json({ translated, skipped, failed });
     } catch (e) {
-      res.status(500).json({ message: e instanceof Error ? e.message : "Bulk translate failed" });
+      sendRouteError(req, res, e, "Bulk translate failed");
     }
   });
 
@@ -20933,7 +20898,7 @@ async function registerWearableAndBillingRoutes(
       });
       res.json({ providers });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21011,7 +20976,7 @@ async function registerWearableAndBillingRoutes(
       const url = cfg.authorizeUrl(state, redirectUri);
       res.json({ configured: true, authorizeUrl: url });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21100,7 +21065,7 @@ async function registerWearableAndBillingRoutes(
       await storage.deleteWearableConnection(userId, provider);
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21126,7 +21091,7 @@ async function registerWearableAndBillingRoutes(
       }
       res.json({ ok: true, synced });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21150,7 +21115,7 @@ async function registerWearableAndBillingRoutes(
       res.json(row);
     } catch (e: any) {
       if (e?.errors) return res.status(400).json({ message: "Invalid input", errors: e.errors });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21198,7 +21163,7 @@ async function registerWearableAndBillingRoutes(
       const filtered = await applyMetricPreferences(userId, rows);
       res.json(filtered);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21225,7 +21190,7 @@ async function registerWearableAndBillingRoutes(
         justCreated: evalResult.resolutionsCreated,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21242,7 +21207,7 @@ async function registerWearableAndBillingRoutes(
       const rows = await storage.getDayResolutions(String(req.params.clientId), since);
       res.json({ resolutions: rows });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21262,7 +21227,7 @@ async function registerWearableAndBillingRoutes(
       if (!updated) return res.status(404).json({ message: "No ghost-mode resolution found for that date" });
       res.json(updated);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21279,7 +21244,7 @@ async function registerWearableAndBillingRoutes(
       const filtered = await applyMetricPreferences(String(req.params.clientId), rows);
       res.json(filtered);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21298,7 +21263,7 @@ async function registerWearableAndBillingRoutes(
       res.json(dashboard);
     } catch (e: any) {
       console.error("[healthspan/dashboard]", e?.message);
-      res.status(500).json({ message: e?.message || "Failed to build dashboard" });
+      sendRouteError(req, res, e, "Failed to build dashboard");
     }
   });
 
@@ -21316,7 +21281,7 @@ async function registerWearableAndBillingRoutes(
       const rows = await storage.getBiomarkerHistory(userId, key);
       res.json({ key, rows });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -21334,7 +21299,7 @@ async function registerWearableAndBillingRoutes(
         bias: getHealthspanProgrammingBias(),
       });
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -21353,7 +21318,7 @@ async function registerWearableAndBillingRoutes(
       const dashboard = await buildHealthspanDashboard(clientId);
       res.json(dashboard);
     } catch (e: any) {
-      res.status(500).json({ message: e?.message || "Failed" });
+      sendRouteError(req, res, e, "Failed");
     }
   });
 
@@ -21379,8 +21344,7 @@ async function registerWearableAndBillingRoutes(
       });
       res.json({ ok: true });
     } catch (e: any) {
-      const status = e?.name === "ZodError" ? 400 : 500;
-      res.status(status).json({ message: e?.message || "Failed" });
+      sendRouteError(req, res, e, "Failed"); // a zod failure is a 400 naming the field
     }
   });
 
@@ -21430,7 +21394,7 @@ async function registerWearableAndBillingRoutes(
       });
     } catch (e: any) {
       console.error("[sleep/summary]", e);
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21446,7 +21410,7 @@ async function registerWearableAndBillingRoutes(
       res.json({ ...summary, screen, advice: sleepWindowAdvice(summary, screen) });
     } catch (e: any) {
       console.error("[sleep/efficiency]", e);
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
   app.put("/api/sleep/plan-screen", isAuthenticated, async (req, res) => {
@@ -21467,7 +21431,7 @@ async function registerWearableAndBillingRoutes(
       res.json({ screen });
     } catch (e: any) {
       console.error("[sleep/plan-screen]", e);
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21480,17 +21444,17 @@ async function registerWearableAndBillingRoutes(
       res.json(plan);
     } catch (e: any) {
       console.error("[sleep/tonight]", e);
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
   // Hygiene checklist catalog (server-driven so weights stay in one place).
-  app.get("/api/sleep/hygiene-items", isAuthenticated, async (_req, res) => {
+  app.get("/api/sleep/hygiene-items", isAuthenticated, async (req, res) => {
     try {
       const { HYGIENE_ITEMS } = await import("./sleep-service");
       res.json(HYGIENE_ITEMS);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21566,7 +21530,7 @@ async function registerWearableAndBillingRoutes(
       res.json(saved);
     } catch (e: any) {
       console.error("[sleep/manual]", e);
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21576,7 +21540,7 @@ async function registerWearableAndBillingRoutes(
       await storage.deleteSleepLog(userId, String(req.params.date));
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21638,7 +21602,7 @@ async function registerWearableAndBillingRoutes(
         todayLutealSymptomSeverity,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21701,7 +21665,7 @@ async function registerWearableAndBillingRoutes(
       const result = await computeReadinessForUser(userId);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21715,7 +21679,7 @@ async function registerWearableAndBillingRoutes(
       const result = await computeDailySynthesisForUser(userId);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21737,7 +21701,7 @@ async function registerWearableAndBillingRoutes(
       }
       res.json(row.payload);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -21834,7 +21798,7 @@ async function registerWearableAndBillingRoutes(
         if (!row) return res.json({ toolIds: null });
         res.json({ toolIds: row.toolIds, updatedAt: row.updatedAt });
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -21855,7 +21819,7 @@ async function registerWearableAndBillingRoutes(
         });
         res.json({ toolIds: row.toolIds, updatedAt: row.updatedAt });
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -21891,7 +21855,7 @@ async function registerWearableAndBillingRoutes(
             : READINESS_RECS[ctx.readinessLevel],
         });
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -21904,7 +21868,7 @@ async function registerWearableAndBillingRoutes(
           : await storage.getRecoveryCompletionsForDate(userId, todayStr(req));
         res.json(rows);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -21933,7 +21897,7 @@ async function registerWearableAndBillingRoutes(
         });
         res.json(row);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -21944,7 +21908,7 @@ async function registerWearableAndBillingRoutes(
         await storage.deleteRecoveryCompletion(userId, String(req.params.modalityId), date);
         res.status(204).end();
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22005,7 +21969,7 @@ async function registerWearableAndBillingRoutes(
           days: heatmapDays,
         });
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22022,7 +21986,7 @@ async function registerWearableAndBillingRoutes(
         res.json([...rows, ...fromTeam].sort((a: any, b: any) =>
           new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime()));
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22092,7 +22056,7 @@ async function registerWearableAndBillingRoutes(
         await teamBrainRec.mirrorToTeamThread(userId, "assistant", assistantText, "recovery", "recovery");
         res.json({ message: saved, passiveOnly: ctx.passiveOnly });
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22106,7 +22070,7 @@ async function registerWearableAndBillingRoutes(
         });
         res.json(saved);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22116,7 +22080,7 @@ async function registerWearableAndBillingRoutes(
 
         res.status(204).end();
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22127,7 +22091,7 @@ async function registerWearableAndBillingRoutes(
         const rows = await storage.getRecoveryRoutines(userId);
         res.json(rows);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22155,7 +22119,7 @@ async function registerWearableAndBillingRoutes(
         });
         res.status(201).json(row);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22167,7 +22131,7 @@ async function registerWearableAndBillingRoutes(
         await storage.deleteRecoveryRoutine(userId, id);
         res.status(204).end();
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
   }
@@ -22241,7 +22205,7 @@ async function registerWearableAndBillingRoutes(
         await refreshDailySynthesis(userId, "pain report");
         res.status(201).json({ ...row, applied });
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22251,7 +22215,7 @@ async function registerWearableAndBillingRoutes(
         const rows = await storage.getPainReports(userId, 50);
         res.json(rows);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22261,7 +22225,7 @@ async function registerWearableAndBillingRoutes(
         const rows = await storage.getActivePainReports(userId);
         res.json(rows);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22275,7 +22239,7 @@ async function registerWearableAndBillingRoutes(
         const agg = await storage.getActivePainModifications(userId);
         res.json(agg);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22288,7 +22252,7 @@ async function registerWearableAndBillingRoutes(
         if (!row || row.userId !== userId) return res.status(404).json({ message: "Not found" });
         res.json(row);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22304,7 +22268,7 @@ async function registerWearableAndBillingRoutes(
         const updated = await storage.resolvePainReport(id);
         res.json(updated);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
 
@@ -22317,7 +22281,7 @@ async function registerWearableAndBillingRoutes(
         const rows = await storage.getPainReports(String(req.params.clientId), 30);
         res.json(rows);
       } catch (e: any) {
-        res.status(500).json({ message: e.message });
+        sendRouteError(req, res, e);
       }
     });
   }
@@ -22353,7 +22317,7 @@ async function registerWearableAndBillingRoutes(
         source: emphasis ? "platform_ai" : null,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22368,7 +22332,7 @@ async function registerWearableAndBillingRoutes(
       const result = await computeReadinessForUser(String(req.params.clientId));
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22402,7 +22366,7 @@ async function registerWearableAndBillingRoutes(
       });
       res.json({ ...result, readiness });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22420,7 +22384,7 @@ async function registerWearableAndBillingRoutes(
       const prefs = await storage.listMetricPreferences(userId);
       res.json({ preferences: prefs });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22444,7 +22408,7 @@ async function registerWearableAndBillingRoutes(
       const pref = await storage.setMetricPreference({ userId, metric, provider });
       res.json(pref);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22524,7 +22488,7 @@ async function registerWearableAndBillingRoutes(
       }
       res.json({ conflicts });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22592,7 +22556,7 @@ async function registerWearableAndBillingRoutes(
       }
       res.json({ failing });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22682,7 +22646,7 @@ async function registerWearableAndBillingRoutes(
         hasStripeCustomer: !!coach?.stripeCustomerId,
       });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22702,7 +22666,7 @@ async function registerWearableAndBillingRoutes(
       const result = await stripeSvc.createCheckoutSession(userId, tierId, interval, origin);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22713,7 +22677,7 @@ async function registerWearableAndBillingRoutes(
       const result = await stripeSvc.createBillingPortalSession(userId, origin);
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -22855,7 +22819,7 @@ async function registerWearableAndBillingRoutes(
       // Platinum tier.
       res.json({ ...data, tax, isPaid });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -22970,7 +22934,7 @@ async function registerWearableAndBillingRoutes(
       });
       res.json({ affiliate: a });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23000,7 +22964,7 @@ async function registerWearableAndBillingRoutes(
       }
       res.json({ entries: r.entries, cursor, more: r.capped });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23018,7 +22982,7 @@ async function registerWearableAndBillingRoutes(
       const rows = await aff.getAffiliateTimeseries(a.id, days);
       res.json({ rows, days });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23035,7 +22999,7 @@ async function registerWearableAndBillingRoutes(
       const rows = await aff.getAffiliateCampaigns(a.id);
       res.json({ rows });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23056,7 +23020,7 @@ async function registerWearableAndBillingRoutes(
       const creatives = aff.buildAffiliateCreatives(a?.code ?? "");
       res.json({ creatives, brand: aff.VOLT_BRAND_KIT });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23100,7 +23064,7 @@ async function registerWearableAndBillingRoutes(
       }
       res.json({ rows, total });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23134,7 +23098,7 @@ async function registerWearableAndBillingRoutes(
       if (!result.ok) return res.status(400).json({ error: result.reason });
       res.json({ ok: true, tax: aff.getAffiliateTaxStatus(result.affiliate) });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23181,7 +23145,7 @@ async function registerWearableAndBillingRoutes(
       if (safeCookieSid) res.clearCookie("volt_ref_sid", { path: "/" });
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23220,7 +23184,7 @@ async function registerWearableAndBillingRoutes(
       if (!link.url) return res.status(503).json({ error: link.message || "Stripe Connect unavailable" });
       res.json({ url: link.url });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23235,7 +23199,7 @@ async function registerWearableAndBillingRoutes(
       const fresh = await storage.getAffiliateByUserId(userId);
       res.json({ affiliate: fresh });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23250,7 +23214,7 @@ async function registerWearableAndBillingRoutes(
       const enriched = list.map(a => ({ ...a, tax: aff.getAffiliateTaxStatus(a) }));
       res.json({ affiliates: enriched });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23264,7 +23228,7 @@ async function registerWearableAndBillingRoutes(
       const insights = await aff.getAdminInsights(windowDays);
       res.json(insights);
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23275,7 +23239,7 @@ async function registerWearableAndBillingRoutes(
       const result = await aff.runMonthlyPayouts();
       res.json(result);
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23290,7 +23254,7 @@ async function registerWearableAndBillingRoutes(
       if (!updated) return res.status(404).json({ error: "Not found" });
       res.json({ affiliate: updated });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23310,7 +23274,7 @@ async function registerWearableAndBillingRoutes(
       const row = await aff.recordManualAdjustment({ affiliateId, amountCents, note, status });
       res.json({ event: row });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23330,7 +23294,7 @@ async function registerWearableAndBillingRoutes(
       res.setHeader("Content-Disposition", `attachment; filename="affiliate-payouts-${new Date().toISOString().slice(0,10)}.csv"`);
       res.send(header + csv);
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23349,7 +23313,7 @@ async function registerWearableAndBillingRoutes(
       await aff.attributeUserToCode({ userId, code });
       res.json({ valid: true, code: a.code, discountPct: 20, discountMonths: 3 });
     } catch (e: any) {
-      res.status(500).json({ error: e.message });
+      sendRouteError(req, res, e, undefined, { key: "error" });
     }
   });
 
@@ -23373,7 +23337,7 @@ async function registerWearableAndBillingRoutes(
         : null;
       res.json({ contract, adherence });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -23386,7 +23350,7 @@ async function registerWearableAndBillingRoutes(
       const history = all.filter(c => ["succeeded", "failed", "cancelled"].includes(c.status));
       res.json({ contracts: history });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -23465,7 +23429,7 @@ async function registerWearableAndBillingRoutes(
       }
       res.json({ url: result.url, contractId: contract.id });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -23527,7 +23491,7 @@ async function registerWearableAndBillingRoutes(
       }
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -23563,7 +23527,7 @@ async function registerWearableAndBillingRoutes(
       }
       return res.json({ status: contract.status, paymentStatus: session.payment_status });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -23592,7 +23556,7 @@ async function registerWearableAndBillingRoutes(
         .reduce((s, c) => s + c.stakeCents, 0);
       res.json({ contracts: enriched, forfeitsToCoachCents });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -23621,7 +23585,7 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       const memory = await storage.getCoachingMemory(userId);
       res.json(memory);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.put("/api/coaching-memory/:key", isAuthenticated, async (req, res) => {
@@ -23639,7 +23603,7 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       await storage.deleteCoachingMemoryKey(userId, String(req.params.key));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Auto-refresh memory context (called before AI interactions)
@@ -23650,7 +23614,7 @@ async function registerWearableAndBillingRoutes(
       await refreshCoachingMemory(userId);
       const memory = await storage.getCoachingMemory(userId);
       res.json(memory);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -23661,7 +23625,7 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       const achievements = await storage.getUserAchievements(userId);
       res.json(achievements);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Check and grant any newly earned achievements (called after key events)
@@ -23671,7 +23635,7 @@ async function registerWearableAndBillingRoutes(
       const { checkAndGrantAchievements } = await import("./achievement-engine");
       const newlyGranted = await checkAndGrantAchievements(userId, storage);
       res.json({ granted: newlyGranted });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -23683,7 +23647,7 @@ async function registerWearableAndBillingRoutes(
       const limit = req.query.limit ? Math.min(90, parseInt(String(req.query.limit), 10) || 30) : 30;
       const logs = await storage.getMentalPerformanceLogs(userId, limit);
       res.json(logs);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/mental-performance", isAuthenticated, async (req, res) => {
@@ -23714,7 +23678,7 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       const goals = await storage.getCompetitionGoals(userId);
       res.json(goals);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/competition-goals", isAuthenticated, async (req, res) => {
@@ -23749,7 +23713,7 @@ async function registerWearableAndBillingRoutes(
         return res.json(plan);
       }
       res.json(goal.generatedPlan);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.delete("/api/competition-goals/:id", isAuthenticated, async (req, res) => {
@@ -23758,7 +23722,7 @@ async function registerWearableAndBillingRoutes(
       const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteCompetitionGoal(id, userId);
       res.json({ ok });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -23769,7 +23733,7 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       const tokens = await storage.getProgressShareTokens(userId);
       res.json(tokens);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/progress-share/tokens", isAuthenticated, async (req, res) => {
@@ -23806,7 +23770,7 @@ async function registerWearableAndBillingRoutes(
       const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteProgressShareToken(id, userId);
       res.json({ ok });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Public (no auth) — anyone with the token can view
@@ -23883,7 +23847,7 @@ async function registerWearableAndBillingRoutes(
         }));
       }
       res.json(result);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -23900,7 +23864,7 @@ async function registerWearableAndBillingRoutes(
         memberCount: (await storage.getCoachGroupMembers(g.id)).length,
       })));
       res.json(withCounts);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/coach/groups", isAuthenticated, async (req, res) => {
@@ -23948,7 +23912,7 @@ async function registerWearableAndBillingRoutes(
       const id = parseInt(String(req.params.id), 10);
       const ok = await storage.deleteCoachGroup(id, coachId);
       res.json({ ok });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.get("/api/coach/groups/:id/members", isAuthenticated, async (req, res) => {
@@ -23959,7 +23923,7 @@ async function registerWearableAndBillingRoutes(
       if (!group) return res.status(404).json({ message: "Not found" });
       const members = await storage.getCoachGroupMembers(id);
       res.json(members);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/coach/groups/:id/members", isAuthenticated, async (req, res) => {
@@ -23987,7 +23951,7 @@ async function registerWearableAndBillingRoutes(
       if (!group) return res.status(404).json({ message: "Not found" });
       const ok = await storage.removeCoachGroupMember(id, String(req.params.clientUserId));
       res.json({ ok });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -23998,7 +23962,7 @@ async function registerWearableAndBillingRoutes(
       const auditId = parseInt(String(req.params.auditId), 10);
       const comments = await storage.getVideoReviewComments(auditId);
       res.json(comments);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/coach/form-audits/:auditId/comments", isAuthenticated, async (req, res) => {
@@ -24023,7 +23987,7 @@ async function registerWearableAndBillingRoutes(
       const commentId = parseInt(String(req.params.commentId), 10);
       const ok = await storage.deleteVideoReviewComment(commentId, coachUserId);
       res.json({ ok });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -24035,7 +23999,7 @@ async function registerWearableAndBillingRoutes(
       const limit = req.query.limit ? Math.min(90, parseInt(String(req.query.limit), 10) || 30) : 30;
       const logs = await storage.getPelvicFloorLogs(userId, limit);
       res.json(logs);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/pelvic-floor", isAuthenticated, async (req, res) => {
@@ -24064,7 +24028,7 @@ async function registerWearableAndBillingRoutes(
       const userId = getUserId(req);
       const checks = await storage.getSupplementWadaChecks(userId);
       res.json(checks);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/supplements/wada-checks", isAuthenticated, async (req, res) => {
@@ -24148,7 +24112,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         console.log("[briefing-email] RESEND_API_KEY not set, skipping send to", email);
       }
       res.json({ sent: !!process.env.RESEND_API_KEY, to: email });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -24182,7 +24146,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
           : null,
         resources: [...partner, ...resources],
       });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -24198,16 +24162,16 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       // Get load-velocity profiles
       const profiles = await storage.getAllLoadVelocityProfilesForUser(userId).catch(() => []);
       res.json({ samples, profiles });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ─── Athletic / field-sport testing battery ──────────────────────────
   // Reference norms + test catalog for the UI.
-  app.get("/api/athletic-tests/norms", isAuthenticated, async (_req, res) => {
+  app.get("/api/athletic-tests/norms", isAuthenticated, async (req, res) => {
     try {
       const { ATHLETIC_TESTS, ATHLETIC_TEST_TYPES } = await import("@shared/athletic-testing");
       res.json({ tests: ATHLETIC_TEST_TYPES.map((t) => ATHLETIC_TESTS[t]) });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // List tests with per-type latest + best + score, and derived power metrics
@@ -24256,7 +24220,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         ageGraded: age != null,
         sport: { active: activeSport, options: Object.values(SPORT_PROFILES).map((p) => ({ key: p.key, label: p.label })) },
       });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/athletic-tests", isAuthenticated, async (req, res) => {
@@ -24291,7 +24255,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         notes: parsed.data.notes ?? null,
       });
       res.json(created);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.delete("/api/athletic-tests/:id", isAuthenticated, async (req, res) => {
@@ -24299,7 +24263,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       const userId = getUserId(req);
       await storage.deleteAthleticTest(userId, Number(String(req.params.id)));
       res.json({ success: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ─── External (GPS) load sessions + acute:chronic ratios ─────────────
@@ -24333,7 +24297,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
           .reduce((sum, s) => sum + Number((s as any)[m.key] ?? 0), 0);
       }
       res.json({ sessions: sessions.slice(0, 15), acute, acwr });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/external-load", isAuthenticated, async (req, res) => {
@@ -24363,7 +24327,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         notes: parsed.data.notes ?? null,
       });
       res.json(created);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.delete("/api/external-load/:id", isAuthenticated, async (req, res) => {
@@ -24371,7 +24335,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       const userId = getUserId(req);
       await storage.deleteExternalLoadSession(userId, Number(String(req.params.id)));
       res.json({ success: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ─── Conversational Coach (unified agent) ────────────────────────────
@@ -24380,7 +24344,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       const userId = getUserId(req);
       const msgs = await storage.getCoachAgentMessages(userId, 50);
       res.json({ messages: msgs });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/coach-agent/message", isAuthenticated, async (req, res) => {
@@ -24400,7 +24364,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       res.json(turn);
     } catch (e: any) {
       if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid message" });
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -24409,7 +24373,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       const userId = getUserId(req);
       await storage.clearCoachAgentThread(userId);
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ── Live voice (realtime full-duplex) ───────────────────────────────
@@ -24490,7 +24454,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       // WebRTC SDP handshake authenticates where the ephemeral token is valid.
       res.json({ session, model, baseUrl: cfg.baseUrl });
     } catch (e: any) {
-      res.status(500).json({ message: e.message });
+      sendRouteError(req, res, e);
     }
   });
 
@@ -24545,7 +24509,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         active: active ?? null,
         suggestion,
       });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.get("/api/rehab/protocols/active", isAuthenticated, async (req, res) => {
@@ -24553,7 +24517,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       const userId = getUserId(req);
       const active = await storage.getActiveRehabProtocol(userId);
       res.json({ active: active ?? null });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/rehab/protocols/start", isAuthenticated, async (req, res) => {
@@ -24567,7 +24531,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         userId, region, phase: "acute", status: "active", painReportId,
       } as any);
       res.json({ active: created });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/rehab/protocols/advance", isAuthenticated, async (req, res) => {
@@ -24588,7 +24552,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         phase: next, lastAdvancedAt: new Date(),
       });
       res.json({ active: updated });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/rehab/protocols/complete", isAuthenticated, async (req, res) => {
@@ -24601,7 +24565,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         status, completedAt: new Date(),
       });
       res.json({ completed: done });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════

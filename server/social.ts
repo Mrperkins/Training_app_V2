@@ -18,6 +18,7 @@ import {
   type SocialFeedEventType,
 } from "@shared/schema";
 import { users } from "@shared/models/auth";
+import { sendRouteError } from "./http-errors";
 
 // ── Schema migration (idempotent) ────────────────────────────────────────────
 export async function ensureSocialSchema(): Promise<void> {
@@ -379,7 +380,7 @@ export function registerSocialRoutes(
         username: row?.social_username ?? null,
         hideStats: !!row?.social_hide_stats,
       });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.patch("/api/social/me", isAuthenticated, async (req, res) => {
@@ -435,7 +436,7 @@ export function registerSocialRoutes(
         return card;
       }));
       res.json(out.filter(Boolean));
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Friends list with their stats (this week).
@@ -469,7 +470,7 @@ export function registerSocialRoutes(
         };
       }));
       res.json(result);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Pending requests (incoming).
@@ -484,7 +485,7 @@ export function registerSocialRoutes(
         createdAt: r.createdAt,
       })));
       res.json(out);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Send request by username, email, or userId.
@@ -543,7 +544,7 @@ export function registerSocialRoutes(
       if (!r || r.addresseeUserId !== userId) return res.status(404).json({ message: "Not found" });
       await db.update(friendships).set({ status: "accepted", respondedAt: sql`now()` }).where(eq(friendships.id, id));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/social/requests/:id/decline", isAuthenticated, async (req, res) => {
@@ -554,7 +555,7 @@ export function registerSocialRoutes(
       if (!r || r.addresseeUserId !== userId) return res.status(404).json({ message: "Not found" });
       await db.delete(friendships).where(eq(friendships.id, id));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Remove friend (either direction).
@@ -567,7 +568,7 @@ export function registerSocialRoutes(
         and(eq(friendships.requesterUserId, other), eq(friendships.addresseeUserId, userId)),
       ));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Block user.
@@ -584,7 +585,7 @@ export function registerSocialRoutes(
         requesterUserId: userId, addresseeUserId: other, status: "blocked",
       });
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/social/unblock/:userId", isAuthenticated, async (req, res) => {
@@ -596,7 +597,7 @@ export function registerSocialRoutes(
         eq(friendships.requesterUserId, userId), eq(friendships.addresseeUserId, other),
       ));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Invite link create / accept.
@@ -622,7 +623,7 @@ export function registerSocialRoutes(
       if (!inv || new Date(inv.expiresAt) < new Date()) return res.json({ valid: false, inviter: null });
       const [u] = await db.select({ firstName: users.firstName }).from(users).where(eq(users.id, inv.inviterUserId)).limit(1);
       res.json({ valid: !!u, inviter: u?.firstName ?? null });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/social/invites/:token/accept", isAuthenticated, async (req, res) => {
@@ -647,7 +648,7 @@ export function registerSocialRoutes(
         set: { status: "accepted", respondedAt: sql`now()` },
       });
       res.json({ ok: true, inviter: await userPublicCard(inv.inviterUserId) });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Groups.
@@ -662,7 +663,7 @@ export function registerSocialRoutes(
       `) as any;
       const list = Array.isArray(rows) ? rows : (rows?.rows ?? []);
       res.json(list);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/social/groups", isAuthenticated, async (req, res) => {
@@ -687,7 +688,7 @@ export function registerSocialRoutes(
       const id = Number(req.params.id);
       await db.delete(groupMemberships).where(and(eq(groupMemberships.groupId, id), eq(groupMemberships.userId, userId)));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.get("/api/social/groups/:id/members", isAuthenticated, async (req, res) => {
@@ -700,7 +701,7 @@ export function registerSocialRoutes(
       const rows = await db.select().from(groupMemberships).where(eq(groupMemberships.groupId, id));
       const out = await Promise.all(rows.map(r => userPublicCard(r.userId)));
       res.json(out);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Leaderboards (group OR all friends if groupId is omitted).
@@ -739,7 +740,7 @@ export function registerSocialRoutes(
         sessions: [...stats].sort((a, b) => (b.sessions ?? 0) - (a.sessions ?? 0)),
         recovery: [...stats].sort((a, b) => (b.recovery ?? -Infinity) - (a.recovery ?? -Infinity)),
       });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Streak challenges.
@@ -778,7 +779,7 @@ export function registerSocialRoutes(
         return { ...c, progress, completed, winner, youJoined };
       }));
       res.json(out);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/social/challenges", isAuthenticated, async (req, res) => {
@@ -827,7 +828,7 @@ export function registerSocialRoutes(
       await db.insert(socialChallengeProgress).values({ challengeId: id, userId, value: 0 })
         .onConflictDoNothing();
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.post("/api/social/challenges/:id/leave", isAuthenticated, async (req, res) => {
@@ -837,7 +838,7 @@ export function registerSocialRoutes(
       await db.delete(socialChallengeProgress)
         .where(and(eq(socialChallengeProgress.challengeId, id), eq(socialChallengeProgress.userId, userId)));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.delete("/api/social/challenges/:id", isAuthenticated, async (req, res) => {
@@ -848,7 +849,7 @@ export function registerSocialRoutes(
       if (!c || c.createdByUserId !== userId) return res.status(403).json({ message: "Forbidden" });
       await db.delete(socialChallenges).where(eq(socialChallenges.id, id));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Feed (caller + friends, newest first).
@@ -886,7 +887,7 @@ export function registerSocialRoutes(
         };
       }));
       res.json(out);
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   // Share post-workout summary card to the feed (opt-in per share).
@@ -963,7 +964,7 @@ export function registerSocialRoutes(
       await db.insert(feedReactions).values({ eventId: id, userId, kind: "clap" })
         .onConflictDoNothing();
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 
   app.delete("/api/social/feed/:id/react", isAuthenticated, async (req, res) => {
@@ -974,6 +975,6 @@ export function registerSocialRoutes(
         eq(feedReactions.eventId, id), eq(feedReactions.userId, userId), eq(feedReactions.kind, "clap"),
       ));
       res.json({ ok: true });
-    } catch (e: any) { res.status(500).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e); }
   });
 }

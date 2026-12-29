@@ -29,6 +29,10 @@ import { tierAfterCoachPlanChange, type AccessLevel } from "@shared/white-label"
 import { eq, sql, and } from "drizzle-orm";
 import type Stripe from "stripe";
 
+import { stripeFailure } from "./http-errors";
+export { stripeFailure };
+
+
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** What a customer reads when a payment key or price is missing. The log says which. */
@@ -166,7 +170,7 @@ export async function createCheckoutSession(
     return { configured: true, url: session.url || undefined };
   } catch (e: any) {
     log(`stripe: checkout error: ${e.message}`, "stripe");
-    return { configured: false, message: e.message };
+    return { configured: false, message: stripeFailure(e) };
   }
 }
 
@@ -247,7 +251,7 @@ export async function createBillingPortalSession(coachUserId: string, origin: st
     });
     return { configured: true, url: portal.url };
   } catch (e: any) {
-    return { configured: false, message: e.message };
+    return { configured: false, message: stripeFailure(e) };
   }
 }
 
@@ -306,7 +310,7 @@ export async function createSessionPaymentCheckout(opts: {
     return { configured: true, url: session.url || undefined, checkoutSessionId: session.id };
   } catch (e: any) {
     log(`stripe: session payment checkout error: ${e.message}`, "stripe");
-    return { configured: false, reason: "stripe_error", message: e.message };
+    return { configured: false, reason: "stripe_error", message: stripeFailure(e) };
   }
 }
 
@@ -1145,7 +1149,7 @@ export async function createAthleteCheckoutSession(
     return { configured: true, url: session.url || undefined };
   } catch (e: any) {
     log(`stripe: athlete checkout error: ${e.message}`, "stripe");
-    return { configured: false, message: e.message };
+    return { configured: false, message: stripeFailure(e) };
   }
 }
 
@@ -1232,7 +1236,7 @@ export async function createCommitmentContractCheckout(args: {
     return { configured: true, url: session.url || undefined, checkoutSessionId: session.id };
   } catch (e: any) {
     log(`stripe: commitment checkout error: ${e.message}`, "stripe");
-    return { configured: false, message: e.message, reason: "stripe_error" };
+    return { configured: false, message: stripeFailure(e), reason: "stripe_error" };
   }
 }
 
@@ -1285,7 +1289,7 @@ export async function createAiCreditCheckout(args: {
     return { configured: true, url: session.url || undefined, checkoutSessionId: session.id } as CheckoutResult;
   } catch (e: any) {
     log(`stripe: ai credit checkout error: ${e.message}`, "stripe");
-    return { configured: false, message: e.message, reason: "stripe_error" } as CheckoutResult;
+    return { configured: false, message: stripeFailure(e), reason: "stripe_error" } as CheckoutResult;
   }
 }
 
@@ -1375,7 +1379,7 @@ export async function createAthleteBillingPortalSession(userId: string, origin: 
     });
     return { configured: true, url: portal.url };
   } catch (e: any) {
-    return { configured: false, message: e.message };
+    return { configured: false, message: stripeFailure(e) };
   }
 }
 
@@ -1396,7 +1400,7 @@ export async function pauseAthleteSubscription(userId: string, months: 1 | 2 | 3
         pause_collection: { behavior: "void", resumes_at: Math.floor(pausedUntil.getTime() / 1000) },
       });
     } catch (e: any) {
-      return { ok: false, message: e.message };
+      return { ok: false, message: stripeFailure(e) };
     }
   }
   await storage.updateAthleteBilling(userId, {
@@ -1415,7 +1419,7 @@ export async function resumeAthleteSubscription(userId: string): Promise<{ ok: b
       // invoicing immediately. Stripe's TS types accept `Stripe.Emptyable`.
       await stripe.subscriptions.update(subId, { pause_collection: null });
     } catch (e: any) {
-      return { ok: false, message: e.message };
+      return { ok: false, message: stripeFailure(e) };
     }
   }
   await storage.updateAthleteBilling(userId, {
@@ -1454,7 +1458,7 @@ export async function applyAthleteRetentionDiscount(userId: string): Promise<{ o
     });
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, message: e.message };
+    return { ok: false, message: stripeFailure(e) };
   }
 }
 
@@ -1671,7 +1675,7 @@ export async function createCoachAppCheckout(opts: {
     });
     return { url: session.url ?? undefined, checkoutSessionId: session.id, configured: true };
   } catch (e: any) {
-    return { configured: true, message: e.message };
+    return { configured: true, message: stripeFailure(e) };
   }
 }
 
@@ -1801,7 +1805,7 @@ export async function createCreatorCheckout(opts: {
     });
     return { url: session.url ?? undefined, checkoutSessionId: session.id, configured: true };
   } catch (e: any) {
-    return { configured: true, message: e.message };
+    return { configured: true, message: stripeFailure(e) };
   }
 }
 
