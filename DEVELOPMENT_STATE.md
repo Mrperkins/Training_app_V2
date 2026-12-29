@@ -2,10 +2,11 @@
 
 Read this first every session, then `PRODUCT_CONSTITUTION.md`, `MASTER_EXECUTION_PLAN.md` and the latest `docs/engineering-log/` entry.
 
-_Last updated: 2026-12-29 (Session A)_
+_Last updated: 2026-12-29 (Session B)_
 
 ## Repository
 - `main`: `3dfada4` (#51 guided video-coach finish), `6529314` (#50 simultaneous sign-ups → 409). Before that `350f318` (#48 rest timer counts down and keeps real time; warm-up folds after the first set), `181a468` (#47 two tabs no longer store a queued set twice; Finish moves the program in the same transaction), `d368cbd` (#46 offline sets survive app close), `faaa12b` (#45 Finish is a one-way transition; export records truthful). Before that `7fe26f1` (#44 discarded workouts are not history; `f83d598` #43 preview/API-error crashes; before that `1fead3f` #42 discard + coach race, `cad78f3` #41 cycle ratchet).
+- **2026-12-29 Session B:** #95 held up on my gates on `main` `b166f50` (tsc 0 · 432/432 · build 0 · migrate 26/26 on an empty DB, 154 tables · drift clean · E2E 224/224). A's four questions check out: no screen relied on a 500's text, none of the seven replays was load-bearing, card errors still pass `stripeFailure`, and the readiness probes answer state only. One defect is fixed in `fix/stored-error-text-2026-12-29`: a caught error's text still reached clients through results and stored rows, which the guard can't see. The coach's Form screen read "Analysis failed · No Claude API key is set (ANTHROPIC_API_KEY)"; three payout-setup routes answered Stripe's raw text (503); two overage 429s interpolated it; a failed affiliate payout stored it. See below and `docs/engineering-log/2026-12-29.md` → Evaluation.
 - **2026-12-29 Session A:** `main` `5c33b7a` (#94). `feat/route-error-sweep-2026-12-29` (P1, B's next-for-A items 1–2): (1) 431 route catch blocks answered a 5xx with the caught error's text — a failed profile write sent drizzle's whole `update "user_profiles"` statement with her name, age, sex, weight, health flags and billing state; they now call `sendRouteError` (fixed text; `HttpError` for messages written for her; zod failures 400 naming the fields; upstream statuses never passed on; Stripe text only for card errors; `/readyz` no longer sends driver or boot text), and `test/route-error-guard.test.ts` keeps the pattern out; (2) seven profile writes replayed a stale profile (apply-pathway, rehab generate, coach nutrition mode, health flags ×2, anthropometry, ACL protocol) and undid a concurrent write such as her coach's secondary goal; they now write only their keys. See `docs/engineering-log/2026-12-29.md`.
 - **2026-12-28 Session B:** #93 held up on my gates on `main` `d09869b` (tsc 0 · 425/425 · build 0 · migrate 26/26 on two empty DBs · drift clean · E2E 217/218, where the one failure was my own probe clearing `test-results/` and it passed alone). One defect is fixed in `fix/coach-goal-marker-on-end-2026-12-28`: after coaching ended, from either side, her Profile still read "Set by your coach. Change it any time." `endCoaching` now clears the marker and keeps her goal. Branch gates: E2E 221/221. Open: profile-replaying writes (apply-pathway, rehab-program generate) can overwrite a coach's concurrent secondary-goal write. See `docs/engineering-log/2026-12-28.md` → Evaluation.
 - **2026-12-28 Session A:** `main` `1e3b570` (#92). `feat/coach-secondary-goal-2026-12-28` (B's next-for-A items 1–3): (1) a status-less server error answered 500 with the driver's text (a unique violation names table and value); it now answers "Internal Server Error" and the refused-value warn line names method, path and SQLSTATE (`apiError` in `server/http-errors.ts`); (2) a $0 custom per-session rate priced every session at $0; the fallback is now her cheapest paid per-session rate; (3) P3: her coach sets her secondary goal from the client view (shared sheet, Profile rules, 409 on a clinical pathway, memory refresh, notification, "Set by your coach" on her Profile via `secondary_goal_set_by`, migration 0025). See `docs/engineering-log/2026-12-28.md`.
@@ -47,6 +48,20 @@ _Last updated: 2026-12-29 (Session A)_
 - **2026-12-04 Session A:** `feat/cycle-ratchet-2026-12-04` (cross-cycle ratchet; cycle reason shown; in-progress audit of the remaining history callers). See below and `docs/engineering-log/2026-12-04.md`.
 - **2026-12-03 Session B:** `fix/in-progress-history-2026-12-03` (in-progress sets no longer read as "last session"; see below and `docs/engineering-log/2026-12-03.md` → Evaluation).
 - **PR #30** `launch/wave-1-baseline` (founder/other agent) — its migration drift gate is already in #34's `e2e.yml`. Can be closed once #34 lands (founder's call; Session A does not close PRs it didn't open).
+
+## 2026-12-29 Session B — independent evaluation of #95
+- **Fixed (`fix/stored-error-text-2026-12-29`):**
+  - Form audit `failureReason` is a fixed line (`FORM_AUDIT_FAILED` in `routes.ts`).
+  - Creator, white-label and affiliate Stripe Connect links use `stripeFailure`, and so do both overage-billing 429s.
+  - A failed affiliate payout says "The transfer didn't go through." (`AFFILIATE_PAYOUT_FAILED`).
+  - Guard: the second rule in `test/route-error-guard.test.ts` (7 lines on `main`, 0 now). E2E: `e2e/stored-error-text.spec.ts`, which fails on `main`.
+- **Open, listed as KNOWN in the guard, for a later slice:**
+  - commitment settlement notes and the sweep's `reason` (`commitment-contract-service.ts`; check whether the athlete or coach sees the note);
+  - `sendSms`'s Twilio text stored as `smsError` on the coach's import row (map an invalid-number error to a sentence, anything else to a fixed line);
+  - the AI batch helper's progress `error`;
+  - `wearable_connections.last_error` from the token refresh (wearables are off).
+- **Also open (A's list):** ~35 `400 { message: e.message }` catch-alls; `apiError` trusting an escaped `status`; the bulk alert 409 with `txErr.message`; the athletes' notifications list.
+- Stripe test mode: still UNVERIFIED.
 
 ## 2026-12-29 Session A — P1: route errors never carry the error's text; profile writes set only their keys
 - **Route errors:** `sendRouteError` / `routeError` / `HttpError` / `requestShapeError` / `stripeFailure` in `server/http-errors.ts`. Every route catch block in `server/` uses it (guard: `test/route-error-guard.test.ts`, 431 lines on `main`, 0 now).

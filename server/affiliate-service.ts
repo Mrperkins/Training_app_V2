@@ -38,6 +38,10 @@ import {
 } from "@shared/schema";
 import crypto from "crypto";
 import type Stripe from "stripe";
+import { stripeFailure } from "./http-errors";
+
+/** What a failed payout row says to the affiliate (the error is logged). */
+export const AFFILIATE_PAYOUT_FAILED = "The transfer didn't go through.";
 
 // Normalize db.execute result across drivers ({rows} vs T[]).
 async function execRows<T>(
@@ -963,7 +967,10 @@ export async function createConnectOnboardingLink(opts: {
     });
     return { url: link.url, configured: true };
   } catch (e: any) {
-    return { url: null, configured: false, message: e.message };
+    // Answered to the affiliate as a 503. Stripe's text (an account id, a
+    // masked key) and a driver error from the affiliate lookup stay in the
+    // log (2026-12-29 B).
+    return { url: null, configured: false, message: stripeFailure(e) };
   }
 }
 export async function syncConnectStatus(affiliateId: number): Promise<void> {
@@ -1065,7 +1072,9 @@ export async function runMonthlyPayouts(): Promise<PayoutSweepResult> {
         status: "failed",
         periodStart,
         periodEnd,
-        failureReason: e.message?.slice(0, 500),
+        // Shown to the affiliate on their payouts list. Stripe's transfer
+        // error (platform balance, account ids) stays in the log (2026-12-29 B).
+        failureReason: AFFILIATE_PAYOUT_FAILED,
       });
       log(`affiliate: payout failed for ${a.id}: ${e.message}`, "affiliate");
     }
