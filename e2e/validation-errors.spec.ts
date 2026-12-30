@@ -19,7 +19,7 @@
  */
 import { test, expect, type Browser } from "@playwright/test";
 import pg from "pg";
-import { evidence, register, uniqueEmail } from "./support";
+import { athleteWithProgram, evidence, json, register, uniqueEmail } from "./support";
 import { textPdf } from "../test/fixtures/pdf";
 
 const SERVER_TEXT = /ANTHROPIC|API key|Claude|SQLSTATE|P0001|duplicate key|constraint|mental_performance_logs|rae@example/i;
@@ -157,4 +157,36 @@ test("a driver error in a former 400 catch-all answers a fixed 500, and nothing 
   const ok = await a.page.request.post("/api/mental-performance", { data: { logDate: "2026-12-30", confidence: 4, focus: 3 } });
   expect(ok.status(), await ok.text()).toBe(200);
   await a.close();
+});
+
+test("two shares of one finished session at once both answer the drop that won; no stray day is left", async ({ page }) => {
+  // On `main` the loser hit `creator_drops_log_idx` and answered 400 with the driver's text;
+  // with the catch-all swept it would have been a 500. The session is shared either way.
+  const { program, day1 } = await athleteWithProgram(page);
+  const slug = `verr-${Date.now().toString(36)}`;
+  const setup = await page.request.put("/api/creators/me", { data: { displayName: "Rae Lifts", slug, programId: program.id, autoPublish: false } });
+  expect(setup.ok(), await setup.text()).toBeTruthy();
+  const active = await json<{ id: number }>(page.request, "/api/active-program");
+  const [pe] = await json<Array<{ id: number; exerciseId: number }>>(page.request, `/api/program-workouts/${day1.id}/exercises`);
+  const log = await (await page.request.post("/api/workout-logs", { data: { userProgramId: active.id, programWorkoutId: day1.id } })).json() as { id: number };
+  expect((await page.request.post("/api/set-logs", { data: { workoutLogId: log.id, programExerciseId: pe.id, exerciseId: pe.exerciseId, setNumber: 1, reps: 8, weight: 40, completed: true } })).ok()).toBeTruthy();
+  expect((await page.request.patch(`/api/workout-logs/${log.id}`, { data: { isFinished: true } })).ok()).toBeTruthy();
+
+  const shares = await Promise.all(Array.from({ length: 6 }, () => page.request.post("/api/creators/me/drops", { data: { workoutLogId: log.id } })));
+  const bodies = await Promise.all(shares.map(async (r) => ({ status: r.status(), body: await r.text() })));
+  for (const b of bodies) expect(b, JSON.stringify(bodies)).toMatchObject({ status: 200 });
+  const ids = new Set(bodies.map((b) => JSON.parse(b.body).id as number));
+  expect(ids.size, JSON.stringify(bodies)).toBe(1);
+
+  const db = localDb();
+  await db.connect();
+  try {
+    const drops = await db.query(`SELECT program_workout_id FROM creator_drops WHERE workout_log_id = $1`, [log.id]);
+    expect(drops.rows).toHaveLength(1);
+    const days = await db.query(
+      `SELECT count(*)::int AS n FROM program_workouts WHERE program_id = (SELECT program_id FROM program_workouts WHERE id = $1)`,
+      [drops.rows[0].program_workout_id],
+    );
+    expect(days.rows[0].n).toBe(1);
+  } finally { await db.end(); }
 });

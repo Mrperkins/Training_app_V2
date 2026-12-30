@@ -266,10 +266,24 @@ export async function publishDrop(c: Creator, workoutLogId: number, opts: { titl
       restTime: null, notes: null,
     } as any);
   }
-  const [drop] = await db.insert(creatorDrops).values({
-    creatorId: c.id, workoutLogId, programWorkoutId: pw.id, title, note: opts.note?.trim() || null,
-    durationMin: log.duration ?? null, exercises: snapshot,
-  }).returning();
+  let drop: typeof creatorDrops.$inferSelect;
+  try {
+    [drop] = await db.insert(creatorDrops).values({
+      creatorId: c.id, workoutLogId, programWorkoutId: pw.id, title, note: opts.note?.trim() || null,
+      durationMin: log.duration ?? null, exercises: snapshot,
+    }).returning();
+  } catch (e: any) {
+    // Finish auto-publishes; a share by hand at the same moment loses the race
+    // on `creator_drops_log_idx`. It answered 400 with the driver's text until
+    // 2026-12-29 and would now be a 500 (2026-12-30): the session is shared
+    // either way, so answer the drop that won and drop this attempt's day.
+    if ((e?.code ?? e?.cause?.code) !== "23505") throw e;
+    await db.delete(programExercises).where(eq(programExercises.programWorkoutId, pw.id));
+    await db.delete(programWorkouts).where(eq(programWorkouts.id, pw.id));
+    const [won] = await db.select().from(creatorDrops).where(eq(creatorDrops.workoutLogId, workoutLogId)).limit(1);
+    if (!won) throw e;
+    return won;
+  }
   // Fans who trained along live get credit for this session.
   const [liveRow] = await db.select().from(creatorLiveSessions).where(eq(creatorLiveSessions.workoutLogId, workoutLogId)).limit(1);
   if (liveRow) {
