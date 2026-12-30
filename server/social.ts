@@ -414,7 +414,7 @@ export function registerSocialRoutes(
         await db.execute(sql`UPDATE user_profiles SET social_hide_stats = ${body.hideStats} WHERE user_id = ${userId}`);
       }
       res.json({ ok: true });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't save your social settings."); }
   });
 
   // Search by username (prefix). Excludes self and blocked users.
@@ -532,7 +532,7 @@ export function registerSocialRoutes(
         requesterUserId: userId, addresseeUserId: targetId, status: "pending",
       });
       res.json({ ok: true, status: "pending" });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't send the request."); }
   });
 
   // Accept / decline a pending request.
@@ -612,7 +612,7 @@ export function registerSocialRoutes(
       }).returning();
       const origin = `${req.protocol}://${req.get("host")}`;
       res.json({ token, url: `${origin}/friends/invite/${token}`, expiresAt: row.expiresAt });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't create the invite."); }
   });
 
   // Who sent an invite, for the page a signed-out person sees. A first name is
@@ -679,7 +679,7 @@ export function registerSocialRoutes(
       await db.insert(groupMemberships).values(members.map(uid => ({ groupId: g.id, userId: uid })))
         .onConflictDoNothing();
       res.json(g);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't create the group."); }
   });
 
   app.post("/api/social/groups/:id/leave", isAuthenticated, async (req, res) => {
@@ -812,7 +812,7 @@ export function registerSocialRoutes(
         payload: { challengeId: c.id, name: body.name, type: body.type, target: body.target, groupId: body.groupId },
       });
       res.json(c);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't create the challenge."); }
   });
 
   // Join / leave a challenge — opt-in participation.
@@ -954,7 +954,7 @@ export function registerSocialRoutes(
         },
       }).returning();
       res.json(event);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't share the workout."); }
   });
 
   app.post("/api/social/feed/:id/react", isAuthenticated, async (req, res) => {

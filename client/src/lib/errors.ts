@@ -5,13 +5,28 @@
  */
 const GENERIC = "Something went wrong. Please try again.";
 
+function issueSentence(message: string, field: unknown): string {
+  const name = typeof field === "string" && field ? field.replace(/([A-Z])/g, " $1").replace(/_/g, " ").toLowerCase() : null;
+  if (/^required$/i.test(message)) return name ? `Please fill in ${name}.` : "Please fill in the missing field.";
+  return name ? `Check ${name}: ${message.charAt(0).toLowerCase()}${message.slice(1)}` : message;
+}
+
 function fromIssues(value: unknown): string | null {
   if (!Array.isArray(value) || !value.length || typeof value[0]?.message !== "string") return null;
   const { message, path } = value[0] as { message: string; path?: unknown[] };
-  const field = Array.isArray(path) ? path.filter((p) => typeof p === "string").pop() : null;
-  const name = typeof field === "string" ? field.replace(/([A-Z])/g, " $1").replace(/_/g, " ").toLowerCase() : null;
-  if (/^required$/i.test(message)) return name ? `Please fill in ${name}.` : "Please fill in the missing field.";
-  return name ? `Check ${name}: ${message.charAt(0).toLowerCase()}${message.slice(1)}` : message;
+  return issueSentence(message, Array.isArray(path) ? path.filter((p) => typeof p === "string").pop() : null);
+}
+
+/**
+ * The server's own shape for a request that failed its schema (2026-12-29,
+ * `requestShapeError`): "Invalid request (logDate: Required; mood: …)". The
+ * first field is put the same way as a zod issue list.
+ */
+function fromShape(text: string): string | null {
+  const m = /^Invalid request \(([^:;()]+): ([^;]+?)(?:;.*)?\)$/.exec(text);
+  if (!m) return null;
+  const field = m[1].split(".").filter((p) => !/^\d+$/.test(p)).pop();
+  return issueSentence(m[2].trim(), field === "body" ? null : field);
 }
 
 export function friendlyError(input: unknown): string {
@@ -29,6 +44,8 @@ export function friendlyError(input: unknown): string {
       text = typeof j?.message === "string" ? j.message : typeof j?.error === "string" ? j.error : "";
     } catch { text = ""; }
   }
+  const shaped = fromShape(text);
+  if (shaped) return shaped;
   // HTML error pages and other machine output.
   if (!text || /^</.test(text) || /^[[{]/.test(text)) text = "";
   if (status === 401 && (!text || /unauthorized/i.test(text))) return "You've been signed out. Sign in again to carry on.";

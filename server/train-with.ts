@@ -954,7 +954,7 @@ export function registerTrainWithRoutes(app: Express, isAuthenticated: any, getU
       const drop = await publishDrop(c, body.workoutLogId, body);
       if (body.note && !drop.note) await db.update(creatorDrops).set({ note: body.note }).where(eq(creatorDrops.id, drop.id));
       res.json({ ok: true, id: drop.id });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't publish the drop."); }
   });
 
   app.patch("/api/creators/me/drops/:id", isAuthenticated, async (req, res) => {

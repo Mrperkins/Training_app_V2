@@ -140,8 +140,8 @@ function dispatch(action: Action) {
 
 type Toast = Omit<ToasterToast, "id">
 
-/** Server errors arrive as `409: {"message":…}`; show the sentence inside. */
-const readable = (v: Toast["description"]) => (typeof v === "string" && /^(\d{3}:|[[{]|TypeError: |Failed to fetch|NetworkError|Load failed)/.test(v) ? friendlyError(v) : v);
+/** Server errors arrive as `409: {"message":…}`, or as the server's schema line ("Invalid request (logDate: Required)"); show the sentence inside. */
+const readable = (v: Toast["description"]) => (typeof v === "string" && /^(\d{3}:|[[{]|TypeError: |Failed to fetch|NetworkError|Load failed|Invalid request \()/.test(v) ? friendlyError(v) : v);
 
 function toast({ ...props }: Toast) {
   props.description = readable(props.description);

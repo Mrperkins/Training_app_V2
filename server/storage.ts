@@ -11,6 +11,7 @@ import { deficitBlockedByPathway } from "@shared/prenatal-nutrition";
 import { canReadProgram, isChannelSessions, isLibraryProgram } from "@shared/program-access";
 import { LIVE_FOLLOW_STATUSES } from "@shared/train-with";
 import { sessionPriceFrom } from "@shared/coach-session-price";
+import { HttpError } from "./http-errors";
 import { eq, and, desc, asc, inArray, notInArray, isNotNull, isNull, sql, or, gte, lte, like, ilike } from "drizzle-orm";
 import {
   exercises, programs, programWorkouts, programExercises,
@@ -3180,7 +3181,7 @@ export class DatabaseStorage implements IStorage {
       const owned = await tx.select({ id: coachAlerts.id }).from(coachAlerts)
         .where(and(eq(coachAlerts.coachUserId, coachUserId), inArray(coachAlerts.id, ids)));
       if (owned.length !== ids.length) {
-        throw new Error("One or more alerts not found for this coach");
+        throw new HttpError(409, "One or more alerts not found for this coach");
       }
       const now = new Date();
       const setPayload =
@@ -3192,7 +3193,7 @@ export class DatabaseStorage implements IStorage {
         .where(and(eq(coachAlerts.coachUserId, coachUserId), inArray(coachAlerts.id, ids)))
         .returning();
       if (updated.length !== ids.length) {
-        throw new Error("Bulk update affected unexpected row count");
+        throw new HttpError(409, "Those alerts changed while you were updating them. Refresh and try again.");
       }
       return updated;
     });
@@ -4131,9 +4132,9 @@ export class DatabaseStorage implements IStorage {
       .from(planProposals)
       .where(eq(planProposals.id, opts.id))
       .for("update");
-    if (!locked) throw new Error(`Proposal ${opts.id} not found`);
-    if (locked.userId !== opts.userId) throw new Error(`Proposal ${opts.id} not owned by user`);
-    if (locked.status !== "pending") throw new Error(`Proposal ${opts.id} already ${locked.status}`);
+    if (!locked) throw new HttpError(404, "That proposal wasn't found.");
+    if (locked.userId !== opts.userId) throw new HttpError(404, "That proposal wasn't found.");
+    if (locked.status !== "pending") throw new HttpError(409, `That proposal was already ${locked.status}.`);
 
     const changes: ProposalChange[] = Array.isArray(locked.changes)
       ? (locked.changes as ProposalChange[]) : [];
@@ -4170,7 +4171,7 @@ export class DatabaseStorage implements IStorage {
           .where(and(eq(userSupplements.id, apply.supplementId), eq(userSupplements.userId, opts.userId)))
           .returning({ id: userSupplements.id });
         if (updatedRows.length === 0) {
-          throw new Error(`set_supplement_override: target supplement ${apply.supplementId} not found`);
+          throw new HttpError(409, "A supplement in that proposal is no longer on the list. Refresh and try again.");
         }
       } else if (apply.kind === "add_supplement") {
         await tx.insert(userSupplements).values({

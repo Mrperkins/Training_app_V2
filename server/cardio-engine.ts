@@ -4,6 +4,8 @@
  * Cardio prescription engine. Computes Zone-2 / VO2max / interval targets from current HR + history.
  */
 
+import { HttpError } from "./http-errors";
+
 function clamp(x: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, x));
 }
@@ -655,7 +657,7 @@ export function listTests() {
 }
 export function runTest(testId: string, payload: Record<string, unknown>) {
   const test = TESTS[testId];
-  if (!test) throw new Error(`Unknown test: ${testId}`);
+  if (!test) throw new HttpError(400, "Unknown test.");
   const estimatedVo2 = test.estimate(payload);
   return {
     testId,

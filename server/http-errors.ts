@@ -48,13 +48,54 @@ export function clientDataError(err: unknown): { status: 400; message: string } 
 }
 
 /**
+ * The status an escaped error may answer with (2026-12-30). Only an error
+ * written for the client carries one: an `HttpError`, or an error that marks
+ * itself `expose: true` (body-parser's 400 for bad JSON and 413 for a body too
+ * large, which come from `http-errors`). Until 2026-12-30 any `status` or
+ * `statusCode` was trusted, so a provider SDK's error that escaped a route
+ * (Anthropic's 401 "invalid x-api-key", Stripe's 402, WHOOP's 401) answered
+ * with the provider's status and its text.
+ */
+function trustedStatus(err: any): number | null {
+  if (!err || typeof err !== "object") return null;
+  const status = err.status ?? err.statusCode;
+  if (!Number.isInteger(status) || status < 400 || status > 599) return null;
+  return err instanceof HttpError || err.expose === true ? status : null;
+}
+
+/**
+ * A file multer refused before the route ran (2026-12-30). A lab report over
+ * 15 MB answered 500 "Internal Server Error" ("Something went wrong on our
+ * side"), as if the server had failed. Multer's errors carry no status.
+ */
+const UPLOAD_ERRORS: Record<string, { status: number; message: string }> = {
+  LIMIT_FILE_SIZE: { status: 413, message: "That file is too large. Upload a smaller copy (a photo or a PDF of the pages you need)." },
+  LIMIT_FILE_COUNT: { status: 400, message: "Upload one file at a time." },
+  LIMIT_UNEXPECTED_FILE: { status: 400, message: "Upload one file at a time." },
+  LIMIT_PART_COUNT: { status: 400, message: "That upload has too many parts." },
+  LIMIT_FIELD_KEY: { status: 400, message: "That upload has a field we don't take." },
+  LIMIT_FIELD_VALUE: { status: 400, message: "A field in that upload is too long." },
+  LIMIT_FIELD_COUNT: { status: 400, message: "That upload has too many fields." },
+};
+
+export function uploadError(err: unknown): { status: number; message: string } | null {
+  const e = err as { name?: unknown; code?: unknown } | null;
+  if (!e || typeof e.code !== "string") return null;
+  // The production bundle minifies MulterError's class name, so its codes are read.
+  if (Object.prototype.hasOwnProperty.call(UPLOAD_ERRORS, e.code)) return UPLOAD_ERRORS[e.code];
+  return e.name === "MulterError" ? { status: 400, message: "That upload couldn't be read." } : null;
+}
+
+/**
  * What the API answers, and what it logs, for an error a route threw.
  *
  *   - A value PostgreSQL refused: 400 with a fixed message; one warn line with
  *     the method, the path (no query string) and the SQLSTATE, so the route
  *     can be found without the SQL or the value (Session B on #91).
- *   - An error that set its own status (an `HttpError`, a body-parser 413):
- *     that status and its message, which the route wrote for the client.
+ *   - A file multer refused: 413 or 400 with a fixed line (`uploadError`).
+ *   - An error written for the client (an `HttpError`, a body-parser 413):
+ *     that status and its message (`trustedStatus`). Any other error's
+ *     `status` is ignored.
  *   - Anything else is the server's fault: 500 "Internal Server Error". Its
  *     message is logged, never sent. Until 2026-12-28 it was sent, so a
  *     unique violation (23505) answered with the driver's text, which can
@@ -65,17 +106,23 @@ export function apiError(
   req: { method: string; originalUrl?: string; url?: string },
 ): { status: number; message: string; level: "warn" | "error"; log: string } {
   const path = String(req.originalUrl ?? req.url ?? "").split("?")[0];
-  const explicit = err?.status || err?.statusCode;
+  const upload = uploadError(err);
+  if (upload) return { ...upload, level: "warn", log: `Upload refused: ${req.method} ${path} ${err.code}` };
+  const explicit = trustedStatus(err);
   const shape = !explicit ? requestShapeError(err) : null;
   if (shape) return { ...shape, level: "warn", log: `Invalid request: ${req.method} ${path}` };
   const refused = !explicit ? clientDataError(err) : null;
   if (refused) {
     return { ...refused, level: "warn", log: `Refused value: ${req.method} ${path} SQLSTATE ${sqlState(err)} (${refused.message})` };
   }
-  if (explicit && Number.isInteger(explicit) && explicit >= 400 && explicit <= 599) {
+  if (explicit) {
     return {
       status: explicit,
-      message: (typeof err.message === "string" && err.message) || (explicit >= 500 ? "Internal Server Error" : "Request failed"),
+      // An `HttpError`'s text was written for the client. Another exposed
+      // error's 5xx text is not sent; the log keeps it.
+      message: explicit >= 500 && !(err instanceof HttpError)
+        ? "Internal Server Error"
+        : (typeof err.message === "string" && err.message) || (explicit >= 500 ? "Internal Server Error" : "Request failed"),
       level: explicit >= 500 ? "error" : "warn",
       log: `${req.method} ${path} ${explicit}`,
     };

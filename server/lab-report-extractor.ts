@@ -6,18 +6,9 @@
 
 import { askClaude, claudeConfigured } from "./claude";
 import type { LabReportType } from "@shared/schema";
+import { HttpError } from "./http-errors";
+import { pdfText } from "./pdf-text";
 
-// pdf-parse has no proper ESM default export. Lazy-load it via dynamic import()
-// so the same code works under tsx/ESM in dev and esbuild's CJS bundle in prod.
-type PdfParseFn = (buf: Buffer) => Promise<{ text: string }>;
-let _pdfParse: PdfParseFn | null = null;
-async function pdfParse(buf: Buffer): Promise<{ text: string }> {
-  if (!_pdfParse) {
-    const mod: any = await import("pdf-parse");
-    _pdfParse = (mod.default ?? mod) as PdfParseFn;
-  }
-  return _pdfParse(buf);
-}
 
 // Prefer the Replit-managed AI integration credentials when present (their
 // gateway proxies through `AI_INTEGRATIONS_ANTHROPIC_BASE_URL`); fall back to
@@ -183,8 +174,7 @@ async function extractTextOnly(buf: Buffer, mime: string, filename: string): Pro
   const lower = (filename || "").toLowerCase();
   if (PDF_MIMES.has(mime) || lower.endsWith(".pdf")) {
     try {
-      const r = await pdfParse(buf);
-      return r.text || "";
+      return await pdfText(buf);
     } catch {
       return "";
     }
@@ -207,7 +197,7 @@ export async function extractLabReport(opts: {
 }): Promise<ExtractionResult> {
   const { buf, mimeType, filename, type } = opts;
   if (!isSupportedLabMime(mimeType, filename)) {
-    throw new Error("Unsupported file type. Please upload a PDF or image (PNG/JPG).");
+    throw new HttpError(400, "Unsupported file type. Please upload a PDF or image (PNG/JPG).");
   }
 
   const schema = TYPE_SCHEMAS[type];
@@ -228,7 +218,7 @@ export async function extractLabReport(opts: {
   if (isPdf) {
     rawText = await extractTextOnly(buf, mimeType, filename);
     if (!rawText.trim()) {
-      throw new Error("Could not read any text from the PDF. Try uploading a clearer scan or a photo of the report.");
+      throw new HttpError(400, "Could not read any text from the PDF. Try uploading a clearer scan or a photo of the report.");
     }
     const truncated = rawText.length > 60000 ? rawText.slice(0, 60000) : rawText;
     userContent = [{
@@ -264,7 +254,7 @@ export async function extractLabReport(opts: {
 
   const block = response.content.find((c) => c.type === "text");
   if (!block || block.type !== "text") {
-    throw new Error("AI returned no text. Please try again.");
+    throw new HttpError(502, "AI returned no text. Please try again.");
   }
   const raw = block.text.trim();
   let jsonText = raw;
@@ -275,7 +265,7 @@ export async function extractLabReport(opts: {
   try {
     values = JSON.parse(jsonText);
   } catch {
-    throw new Error("AI did not return valid JSON. Please try a clearer scan or enter values manually.");
+    throw new HttpError(502, "AI did not return valid JSON. Please try a clearer scan or enter values manually.");
   }
 
   // Coerce known field set — any extra fields are dropped, missing fields
