@@ -110,6 +110,12 @@ async function kgStrengthAthlete(page: Page, name: string) {
 /** A coach with `athlete` on the roster. */
 async function coachFor(athlete: Page, coach: Page, beforeAccept?: () => Promise<void>) {
   await register(coach, { email: uniqueEmail("airtcoach"), firstName: "Cole", intent: "coach" });
+  // Sign-up lands her on the dashboard, which loads (and on a client joining,
+  // reloads) the briefing in the background. Those loads ask the stand-in with
+  // whatever responder is set at that moment, so they raced the briefing test's
+  // outage and stored "Stand-in reply." as the day's briefing (CI on #97). The
+  // API calls below don't need the page; specs that do, navigate it themselves.
+  await coach.goto("about:blank");
   expect((await coach.request.patch("/api/coach/profile", { data: { businessName: "Cole Strength Co", displayName: "Coach Cole" } })).ok()).toBeTruthy();
   expect((await coach.request.patch("/api/coach/onboarding-complete")).ok()).toBeTruthy();
   const { token } = await (await coach.request.post("/api/coach/invite")).json() as { token: string };
