@@ -144,3 +144,53 @@ test("a buddy invite survives sign-up and setup", async ({ page, browser }) => {
   expect(buddies.map((b) => b.name)).toEqual([expect.stringContaining("Fin")]);
   await ctx.close();
 });
+
+/*
+ * Session B, 2027-01-01 (CI on #97 `feb747b`: the buddy page was on screen,
+ * still "Connecting you…", then gone). Setup saves, refetches her profile and
+ * moves her to "/" 600 ms later. App took her to the saved invite 300 ms after
+ * the refetch landed, so when that refetch was quicker than 300 ms (CI's
+ * runner) setup's own move came second and took her off the invite. The
+ * profile read after setup is answered at once here, so the order is fixed.
+ */
+test("a buddy invite stays on screen when setup's profile read comes back at once", async ({ page, browser }) => {
+  await athleteWithProgram(page);
+  const { token } = await (await page.request.post("/api/buddies/invite")).json() as { token: string };
+  const ctx = await browser.newContext();
+  const friend = await ctx.newPage();
+  await friend.goto(`/buddies/join/${token}`);
+  await friend.getByTestId("button-invite-continue").click();
+  await friend.getByTestId("button-mode-register").click();
+  await friend.getByTestId("button-intent-athlete").click();
+  await friend.getByTestId("input-first-name").fill("Fay");
+  await friend.getByTestId("input-email").fill(uniqueEmail("fay"));
+  await friend.locator("input[type=password]").fill(PASSWORD);
+  await friend.getByTestId("checkbox-terms").check();
+  await friend.getByTestId("button-submit-auth").click();
+  await friend.waitForURL(/\/profile$/, { timeout: 30_000 });
+  // Setup's last write is the preferences PATCH; read the saved profile then,
+  // and answer the app's own refetch with it without waiting on the server.
+  let saved: string | null = null;
+  await friend.route("**/api/me/preferences", async (route) => {
+    const res = await route.fetch();
+    if (route.request().method() === "PATCH") saved = await (await friend.request.get("/api/profile")).text();
+    await route.fulfill({ response: res });
+  });
+  await friend.route("**/api/profile", async (route) => {
+    if (route.request().method() === "GET" && saved) return route.fulfill({ status: 200, contentType: "application/json", body: saved });
+    return route.fallback();
+  });
+  await completeAthleteOnboarding(friend, { name: "Fay", goal: "strength", equipment: ["full-gym"] });
+  await expect(friend.getByTestId("page-buddy-join")).toContainText("battle buddies", { timeout: 20_000 });
+  // Setup's move to "/" is due 600 ms after it saved: she must still be here after it.
+  await friend.waitForTimeout(1_500);
+  await expect(friend).toHaveURL(new RegExp(`/buddies/join/${token}$`));
+  await expect(friend.getByTestId("page-buddy-join")).toContainText("battle buddies");
+  await evidence(friend, "invite-02-kept-after-setup-390");
+  await friend.setViewportSize({ width: 320, height: 568 });
+  expect(await friend.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await evidence(friend, "invite-03-kept-after-setup-320");
+  const { buddies } = await json<{ buddies: Array<{ name: string }> }>(page.request, "/api/buddies");
+  expect(buddies.map((b) => b.name)).toEqual([expect.stringContaining("Fay")]);
+  await ctx.close();
+});

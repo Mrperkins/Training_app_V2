@@ -982,16 +982,21 @@ function AppLayout() {
   const setupDone = !!user && !roleLoading && (roleData?.role !== "athlete" || athleteProfile?.onboardingCompleted === true);
   useEffect(() => {
     if (!setupDone) return;
+    // Setup ends by going somewhere itself ("/", 600 ms after it saves); go
+    // after it. Until 2027-01-01 this waited 300 ms from the profile refetch,
+    // so a refetch quicker than 300 ms lost the race and setup's own move took
+    // her off the invite (Session B, CI on #97). Setup lives on /profile, so
+    // wait until she has left it.
+    if (location === "/profile") return;
     let next: string | null = null;
     try { next = localStorage.getItem(NEXT_KEY); } catch { /* optional */ }
     if (!next || !next.startsWith("/") || next.startsWith("//")) return;
-    // Setup ends by going somewhere itself; go after it.
     const t = setTimeout(() => {
       try { localStorage.removeItem(NEXT_KEY); } catch { /* optional */ }
       navigate(next!);
     }, 300);
     return () => clearTimeout(t);
-  }, [setupDone]);
+  }, [setupDone, location]);
 
   // Read the affiliate launch feature flag once at the layout level. When
   // the flag is OFF, every public-facing affiliate surface (marketing

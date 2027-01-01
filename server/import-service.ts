@@ -260,8 +260,29 @@ export async function sendSms(to: string, body: string): Promise<SendResult> {
     const msg = await msgClient.messages.create({ to, from, body });
     return { ok: true, preview: false, sid: msg.sid };
   } catch (e) {
-    return { ok: false, preview: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, preview: false, error: smsFailure(e) };
   }
+}
+
+/**
+ * What the coach's import row stores when a text fails (2026-12-30). Twilio's
+ * own text was stored and shown on the coach's migration screen; it can name
+ * the account, the sending number and the number that failed ("The 'To'
+ * number +1555… is not a valid phone number"). A known Twilio code becomes a
+ * sentence she can act on; anything else is a fixed line. The error is logged.
+ */
+const SMS_FAILURES: Record<number, string> = {
+  21211: "That number isn't a valid phone number.",
+  21217: "That number isn't a valid phone number.",
+  21614: "That number can't receive texts (it isn't a mobile number).",
+  21610: "This number has opted out of texts (it replied STOP).",
+  21408: "Texts can't be sent to that number's country yet.",
+  21612: "Texts can't be sent to that number's carrier or country.",
+};
+export function smsFailure(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  console.error(`[import:sms] send failed: ${typeof code === "number" ? code : "error"} ${e instanceof Error ? e.message : String(e)}`);
+  return (typeof code === "number" && SMS_FAILURES[code]) || "The text couldn't be sent. Try again later.";
 }
 export function renderSmsTemplate(template: string, vars: { firstName: string; brandName: string; url: string }): string {
   return template

@@ -4406,7 +4406,7 @@ export async function registerRoutes(
       } catch (txErr: any) {
         // Rollback already happened inside the transaction; surface a single
         // error so the UI can show one toast instead of N partial-failure ones.
-        return res.status(409).json({ message: txErr?.message || "Bulk update failed" });
+        return sendRouteError(req, res, txErr, "Bulk update failed");
       }
     } catch (e: any) {
       sendRouteError(req, res, e);
@@ -5259,7 +5259,7 @@ export async function registerRoutes(
       await storage.upsertUserProfile({ userId, inboxSnoozedCategories: current });
       res.json({ snoozed: current as InboxSnoozedCategories });
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      sendRouteError(req, res, e, "Couldn't snooze that category.");
     }
   });
 
@@ -7804,7 +7804,7 @@ export async function registerRoutes(
 
       res.json(result);
     } catch (err: any) {
-      res.status(400).json({ message: err.message });
+      sendRouteError(req, res, err, "Couldn't save that test.");
     }
   });
 
@@ -8802,7 +8802,7 @@ export async function registerRoutes(
       ).catch(err => console.error("[achievements] progress-photo:", err));
       res.json(photo);
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      sendRouteError(req, res, e, "Couldn't save the photo.");
     }
   });
 
@@ -8871,7 +8871,7 @@ export async function registerRoutes(
       const snapshot = await storage.createRecompSnapshot({ ...data, userId });
       res.json(snapshot);
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      sendRouteError(req, res, e, "Couldn't save the snapshot.");
     }
   });
 
@@ -9349,8 +9349,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         const program = await extractProgramFromText(text);
         res.json({ program });
       } catch (e: any) {
-        console.error("Document import error:", e);
-        res.status(400).json({ message: e?.message || "Failed to extract program from document." });
+        sendRouteError(req, res, e, "We couldn't read that document right now. Try again in a minute, or paste the program as text.");
       }
     });
   }
@@ -12176,7 +12175,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       // would otherwise execute when a downstream viewer renders the file.
       const sniffedMime = sniffLabFileMime(opts.file.buffer);
       if (!sniffedMime) {
-        throw new Error("Unsupported file type. Please upload a PDF or image (PNG/JPG/WebP/GIF).");
+        throw new HttpError(400, "Unsupported file type. Please upload a PDF or image (PNG/JPG/WebP/GIF).");
       }
       const safeFileName = opts.file.originalname.replace(/[\r\n\x00-\x1f]/g, "").slice(0, 255) || "lab-report";
       const result = await extractLabReport({
@@ -12420,7 +12419,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
           v.hsCrpMgL, v.hemoglobinGDl,
           v.apoBMgDl, v.ldlMgDl, v.hdlMgDl, v.triglyceridesMgDl, v.lpAMgDl,
         ].some((x) => x != null);
-        if (!hasAny) throw new Error("Enter at least one lab value before saving.");
+        if (!hasAny) throw new HttpError(400, "Enter at least one lab value before saving.");
         // Resolve the alerting coach — when a coach uploaded the panel we
         // alert that coach directly; for athlete self-uploads we look up
         // the athlete's assigned coach so the new panel still surfaces in
@@ -12567,8 +12566,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         });
         res.status(201).json(created);
       } catch (e: any) {
-        console.error("Lab upload error:", e);
-        res.status(400).json({ message: e?.message || "Failed to extract lab report." });
+        sendRouteError(req, res, e, "We couldn't read that report right now. Try again in a minute, or enter the values by hand.");
       }
     });
 
@@ -12605,8 +12603,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         }
         res.json(out);
       } catch (e: any) {
-        console.error("Lab confirm error:", e);
-        res.status(400).json({ message: e?.message || "Failed to confirm lab report." });
+        sendRouteError(req, res, e, "Couldn't save the lab values. Try again.");
       }
     });
 
@@ -12662,8 +12659,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         });
         res.status(201).json(created);
       } catch (e: any) {
-        console.error("Coach lab upload error:", e);
-        res.status(400).json({ message: e?.message || "Failed to extract lab report." });
+        sendRouteError(req, res, e, "We couldn't read that report right now. Try again in a minute, or enter the values by hand.");
       }
     });
 
@@ -12701,8 +12697,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         }
         res.json(out);
       } catch (e: any) {
-        console.error("Coach lab confirm error:", e);
-        res.status(400).json({ message: e?.message || "Failed to confirm lab report." });
+        sendRouteError(req, res, e, "Couldn't save the lab values. Try again.");
       }
     });
 
@@ -13743,8 +13738,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       );
       res.json(updated);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to resolve proposals";
-      res.status(400).json({ message });
+      sendRouteError(req, res, err, "Failed to resolve proposals");
     }
   });
 
@@ -13767,8 +13761,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       });
       res.json(updated);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to resolve proposal";
-      res.status(400).json({ message });
+      sendRouteError(req, res, err, "Failed to resolve proposal");
     }
   });
 
@@ -13803,8 +13796,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       });
       res.json(updated);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to resolve proposal";
-      res.status(400).json({ message });
+      sendRouteError(req, res, err, "Failed to resolve proposal");
     }
   });
 
@@ -19061,8 +19053,7 @@ Return ONLY valid JSON with this exact structure:
       const ids = await pickAudienceClientIds(coachId, audience, { pathway, clientIds });
       res.json({ count: ids.length, clientIds: ids });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Preview failed";
-      res.status(400).json({ message: msg });
+      sendRouteError(req, res, e, "Preview failed");
     }
   });
 
@@ -19974,8 +19965,7 @@ Rules:
       const row = await storage.upsertCueOverride(parsed);
       res.json(row);
     } catch (e: any) {
-      console.error("[cues] user upsert failed:", e?.message ?? e);
-      res.status(400).json({ message: e?.message ?? "Failed to save cue override" });
+      sendRouteError(req, res, e, "Failed to save cue override");
     }
   });
 
@@ -20018,8 +20008,7 @@ Rules:
       const row = await storage.upsertCueOverride(parsed);
       res.json(row);
     } catch (e: any) {
-      console.error("[cues] coach upsert failed:", e?.message ?? e);
-      res.status(400).json({ message: e?.message ?? "Failed to save coach cue override" });
+      sendRouteError(req, res, e, "Failed to save coach cue override");
     }
   });
 
@@ -20107,8 +20096,7 @@ Rules:
       const row = await storage.upsertCueVoicePrefs(userId, patch);
       res.json(row);
     } catch (e: any) {
-      console.error("[voice-prefs] patch failed:", e?.message ?? e);
-      res.status(400).json({ message: e?.message ?? "Failed" });
+      sendRouteError(req, res, e, "Couldn't save voice settings.");
     }
   });
 
@@ -21636,7 +21624,7 @@ async function registerWearableAndBillingRoutes(
       });
       res.json({ trackingOptIn: nextTracking, coachShareOptIn: nextShare });
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      sendRouteError(req, res, e, "Couldn't save your cycle settings.");
     }
   });
 
@@ -21659,7 +21647,7 @@ async function registerWearableAndBillingRoutes(
       const row = await storage.upsertMenstrualCycleLog(parsed);
       res.status(201).json(row);
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      sendRouteError(req, res, e, "Couldn't save the cycle log.");
     }
   });
 
@@ -23601,7 +23589,7 @@ async function registerWearableAndBillingRoutes(
       const { value } = z.object({ value: z.string().max(2000) }).parse(req.body);
       const row = await storage.upsertCoachingMemory(userId, key, value);
       res.json(row);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't save that note."); }
   });
 
   app.delete("/api/coaching-memory/:key", isAuthenticated, async (req, res) => {
@@ -23673,7 +23661,7 @@ async function registerWearableAndBillingRoutes(
         checkAndGrantAchievements(userId, storage)
       ).catch(err => console.error("[achievements] mental-performance:", err));
       res.json(log);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't save the log."); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -23703,7 +23691,7 @@ async function registerWearableAndBillingRoutes(
       const goal = await storage.createCompetitionGoal({ ...data, userId });
       await storage.updateCompetitionGoal(goal.id, userId, { generatedPlan: plan as any });
       res.json({ ...goal, generatedPlan: plan });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't save the competition goal."); }
   });
 
   app.get("/api/competition-goals/:id/plan", isAuthenticated, async (req, res) => {
@@ -23767,7 +23755,7 @@ async function registerWearableAndBillingRoutes(
         expiresAt: data.expiresAt ? new Date(data.expiresAt) : undefined,
       });
       res.json(row);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't create the share link."); }
   });
 
   app.delete("/api/progress-share/tokens/:id", isAuthenticated, async (req, res) => {
@@ -23881,7 +23869,7 @@ async function registerWearableAndBillingRoutes(
       const data = z.object({ name: z.string().min(1).max(100), description: z.string().max(500).optional() }).parse(req.body);
       const group = await storage.createCoachGroup({ coachUserId: coachId, ...data });
       res.json(group);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't create the group."); }
   });
 
   app.patch("/api/coach/groups/:id", isAuthenticated, async (req, res) => {
@@ -23909,7 +23897,7 @@ async function registerWearableAndBillingRoutes(
         }));
       }
       res.json(updated);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't update the group."); }
   });
 
   app.delete("/api/coach/groups/:id", isAuthenticated, async (req, res) => {
@@ -23946,7 +23934,7 @@ async function registerWearableAndBillingRoutes(
       if (!rel) return res.status(403).json({ message: "Not your client" });
       const member = await storage.addCoachGroupMember({ groupId: id, clientUserId, loadModifierPct });
       res.json(member);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't add the member."); }
   });
 
   app.delete("/api/coach/groups/:id/members/:clientUserId", isAuthenticated, async (req, res) => {
@@ -23984,7 +23972,7 @@ async function registerWearableAndBillingRoutes(
       const data = schema.parse(req.body);
       const comment = await storage.createVideoReviewComment({ ...data, auditId, coachUserId });
       res.json(comment);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't save the comment."); }
   });
 
   app.delete("/api/coach/form-audits/:auditId/comments/:commentId", isAuthenticated, async (req, res) => {
@@ -24023,7 +24011,7 @@ async function registerWearableAndBillingRoutes(
       const data = schema.parse(req.body);
       const log = await storage.createPelvicFloorLog({ ...data, notes: data.notes ?? null, userId });
       res.json(log);
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't save the log."); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -24085,7 +24073,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         notes: notes ? `${notes}${source === "ai_assisted" ? " (AI-assisted)" : ""}` : notes,
       });
       res.json({ ...row, source, classCode: screen.classCode, scope: screen.scope });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't save the check."); }
   });
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -24618,7 +24606,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
           ? `Adapted for ${minutesAvailable} minutes — focusing on ${exercises.length} key exercises`
           : `${minutesAvailable}-minute express session: focus on 2-3 compound movements at 85% intensity`,
       });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't adapt the session."); }
   });
 
   // ── Web Push Subscription endpoints ────────────────────────────────────────
@@ -24646,7 +24634,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
           set: { userId, p256dh: data.p256dh, auth: data.auth },
         });
       res.json({ ok: true });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't turn on notifications."); }
   });
 
   app.delete("/api/push/subscribe", isAuthenticated, async (req, res) => {
@@ -24657,7 +24645,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
       await db.delete(pushSubscriptions)
         .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
       res.json({ ok: true });
-    } catch (e: any) { res.status(400).json({ message: e.message }); }
+    } catch (e: any) { sendRouteError(req, res, e, "Couldn't turn off notifications."); }
   });
 }
 

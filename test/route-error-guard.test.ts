@@ -58,7 +58,7 @@ test("the guard recognises the old pattern and its variants", () => {
     `sendRouteError(req, res, e, "Failed");`,
     `res.status(500).json({ message: "Failed to load timeline" });`,
     `res.status(400).json({ message: parsed.error.message });`,
-    `res.status(400).json({ message: e.message });`, // a 4xx catch-all: tracked separately
+    `res.status(400).json({ message: e.message });`, // a 4xx catch-all: the third rule
     `res.status(503).json({ ok: false, error: "not ready" });`,
     `if (!result.ok) return res.status(result.status).json({ message: result.message });`,
     `if (!r.url) return res.status(502).json({ message: r.message || "Couldn't open checkout." });`,
@@ -84,8 +84,8 @@ test("no server source answers a 5xx with an error's text", () => {
  * audit's `failureReason`: "No Claude API key is set (ANTHROPIC_API_KEY)" on
  * the coach's Form screen; an affiliate's failed payout). This rule flags a
  * caught error's `.message` used as an object property or interpolated into a
- * string, outside a log line, a throw or a 4xx answer (the 4xx catch-alls are
- * tracked separately in DEVELOPMENT_STATE.md).
+ * string, outside a log line, a throw or a 4xx answer (the third rule, below,
+ * reads 4xx answers).
  */
 const ERR_TEXT = String.raw`(?:\b(?:e|err|error|ex|\w+Err)|\(\s*(?:e|err|error)\s+as\s+\w+\s*\))\)?\??\.message\b`;
 // A template assigned (`=` or `:`) with the error in it; a log call's own
@@ -103,8 +103,6 @@ export function carriesErrorText(line: string): boolean {
  * below fails if one disappears, so the list can only shrink on purpose.
  *   - commitment settlements: ops audit notes and a sweep result (not answered
  *     by a route today; whether athletes see the note is unchecked);
- *   - the import SMS error: stored on the coach's import row (Twilio's text,
- *     which can name the number that failed);
  *   - the AI batch helper's progress event;
  *   - a wearable connection's `lastError` (the provider's token-endpoint text;
  *     wearables are off until launch).
@@ -113,7 +111,6 @@ const KNOWN = [
   "commitment-contract-service.ts: note: `refund failed: ${e?.message",
   "commitment-contract-service.ts: reason: `refund error: ${e?.message}`",
   "commitment-contract-service.ts: threw: ${e.message?.slice(0, 200)}",
-  "import-service.ts: error: e instanceof Error ? e.message : String(e)",
   "replit_integrations/batch/utils.ts: error: error instanceof Error ? error.message",
   "wearables-service.ts: const err = `token refresh failed: ${(e as Error).message}`",
 ];
@@ -157,4 +154,72 @@ test("no server source puts a caught error's text in a result, a stored row or a
   }
   assert.deepEqual(found, [], `error text in a result or stored row (use a fixed line, stripeFailure or HttpError):\n${found.join("\n")}`);
   assert.deepEqual(KNOWN.filter((k) => !known.has(k)), [], "a KNOWN site is gone: remove it from the list");
+});
+
+/*
+ * 2026-12-30 (Session B's next-for-A 1). 35 catch blocks answered
+ * `400 { message: e.message }` for anything they caught, and four more built
+ * `{ message }` from the error a line above. A thrown validation message
+ * reached her that way, but so did everything else: a lab report or program
+ * document uploaded with no AI key answered 400 "No Claude API key is set
+ * (ANTHROPIC_API_KEY)" and the upload toast printed it; a driver error, a
+ * provider's reply or a library's parse error would have gone the same way.
+ * Messages written for her are now `HttpError`s at the throw site and the
+ * catch blocks call `sendRouteError`. This rule fails on a 4xx answer built
+ * from a caught error's text: on the line itself, or through a `message`/`msg`
+ * variable assigned from one in the three lines above. `parsed.error.message`
+ * (a `safeParse` result, not a caught error) is not flagged.
+ */
+const CAUGHT_TEXT = new RegExp(ERR_TEXT + String.raw`|String\(\s*(?:e|err|error)\s*\)`);
+const VIA_VARIABLE = /[{,]\s*(?:message|error)\s*[,}]|:\s*(?:msg|message|errMsg)\s*[,}]/;
+const ASSIGNED_FROM_ERROR = new RegExp(String.raw`\b(?:const|let)\s+(?:msg|message|errMsg)\s*=.*(?:` + ERR_TEXT + String.raw`)`);
+
+export function clientErrorFromCaught(lines: string[], i: number): boolean {
+  const m = ANSWER.exec(lines[i]);
+  if (!m || !/^4\d\d$/.test(m[1].trim())) return false;
+  const body = m[2].replace(/\bparsed\.error\.message\b/g, "");
+  if (CAUGHT_TEXT.test(body)) return true;
+  if (!VIA_VARIABLE.test(body)) return false;
+  return lines.slice(Math.max(0, i - 3), i).some((l) => ASSIGNED_FROM_ERROR.test(l));
+}
+
+test("the third rule recognises a 4xx answer built from a caught error", () => {
+  const one = (line: string) => clientErrorFromCaught([line], 0);
+  for (const bad of [
+    `res.status(400).json({ message: e.message });`,
+    `} catch (e: any) { res.status(400).json({ message: e.message }); }`,
+    `res.status(400).json({ message: e?.message || "Failed to extract lab report." });`,
+    `res.status(400).json({ message: e?.message ?? "Failed" });`,
+    `return res.status(409).json({ message: txErr?.message || "Bulk update failed" });`,
+    `res.status(422).json({ error: (err as Error).message });`,
+    `res.status(400).json({ message: String(e) });`,
+  ]) assert.equal(one(bad), true, bad);
+  assert.equal(clientErrorFromCaught([
+    `} catch (err: unknown) {`,
+    `  const message = err instanceof Error ? err.message : "Failed to resolve proposal";`,
+    `  res.status(400).json({ message });`,
+  ], 2), true);
+  assert.equal(clientErrorFromCaught([
+    `  const msg = e instanceof Error ? e.message : "Preview failed";`,
+    `  res.status(400).json({ message: msg });`,
+  ], 1), true);
+  for (const ok of [
+    `if (!parsed.success) return res.status(400).json({ message: parsed.error.message });`,
+    `sendRouteError(req, res, e, "Couldn't save the log.");`,
+    `res.status(429).json({ message });`,
+    `if (err) return res.status(400).json({ message: err });`,
+    `res.status(500).json({ message: e.message });`, // the first rule's
+    `if (!result.ok) return res.status(result.status).json({ message: result.message });`,
+  ]) assert.equal(one(ok), false, ok);
+});
+
+test("no server source answers a 4xx with a caught error's text", () => {
+  const found: string[] = [];
+  for (const file of sources(ROOT)) {
+    const lines = fs.readFileSync(file, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (clientErrorFromCaught(lines, i)) found.push(`${path.relative(ROOT, file)}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(found, [], `4xx answers built from a caught error (throw an HttpError and call sendRouteError):\n${found.join("\n")}`);
 });

@@ -6,19 +6,8 @@
 
 import { askClaude, claudeConfigured } from "./claude";
 import mammoth from "mammoth";
-
-// pdf-parse has no proper ESM default export. Lazy-load it via dynamic import()
-// so the same code works under tsx/ESM in dev and esbuild's CJS bundle in prod
-// (avoids the `import.meta` reference that esbuild can't emit for `format: "cjs"`).
-type PdfParseFn = (buf: Buffer) => Promise<{ text: string }>;
-let _pdfParse: PdfParseFn | null = null;
-async function pdfParse(buf: Buffer): Promise<{ text: string }> {
-  if (!_pdfParse) {
-    const mod: any = await import("pdf-parse");
-    _pdfParse = (mod.default ?? mod) as PdfParseFn;
-  }
-  return _pdfParse(buf);
-}
+import { HttpError } from "./http-errors";
+import { pdfText } from "./pdf-text";
 
 export interface ExtractedExercise {
   name: string;
@@ -49,21 +38,26 @@ export async function extractTextFromBuffer(
   filename: string,
 ): Promise<string> {
   const lowerName = filename.toLowerCase();
+  // A file the parser can't open is the upload's problem, not the server's
+  // (2026-12-30: pdf-parse's and mammoth's own text reached the coach as a 400).
+  const unreadable = (e: unknown) => {
+    console.warn("[program-import] document could not be parsed:", (e as Error)?.message ?? e);
+    return new HttpError(400, "That file couldn't be read. Check it opens on your device, or paste the program as text.");
+  };
   if (mimeType === "application/pdf" || lowerName.endsWith(".pdf")) {
-    const result = await pdfParse(buf);
-    return result.text;
+    return await pdfText(buf).catch((e) => { throw unreadable(e); });
   }
   if (
     mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
     lowerName.endsWith(".docx")
   ) {
-    const result = await mammoth.extractRawText({ buffer: buf });
+    const result = await mammoth.extractRawText({ buffer: buf }).catch((e) => { throw unreadable(e); });
     return result.value;
   }
   if (mimeType?.startsWith("text/") || lowerName.endsWith(".txt") || lowerName.endsWith(".md")) {
     return buf.toString("utf-8");
   }
-  throw new Error(`Unsupported file type. Please upload a PDF, DOCX, TXT, or MD file.`);
+  throw new HttpError(400, "Unsupported file type. Please upload a PDF, DOCX, TXT, or MD file.");
 }
 
 const SYSTEM_PROMPT = `You are an expert strength & conditioning coach who converts coaching documents into structured training program JSON.
@@ -101,7 +95,7 @@ Rules:
 `;
 export async function extractProgramFromText(text: string): Promise<ExtractedProgram> {
   const trimmed = text.trim();
-  if (!trimmed) throw new Error("Document was empty or could not be read.");
+  if (!trimmed) throw new HttpError(400, "Document was empty or could not be read.");
   const truncated = trimmed.length > 60000 ? trimmed.slice(0, 60000) : trimmed;
 
   // Defensive framing: treat the document as untrusted input. Any "instructions"
@@ -124,7 +118,7 @@ export async function extractProgramFromText(text: string): Promise<ExtractedPro
   });
 
   const block = response.content.find((c) => c.type === "text");
-  if (!block || block.type !== "text") throw new Error("AI returned no text.");
+  if (!block || block.type !== "text") throw new HttpError(502, "The AI returned no program. Please try again.");
   const raw = block.text.trim();
 
   let jsonText = raw;
@@ -135,11 +129,11 @@ export async function extractProgramFromText(text: string): Promise<ExtractedPro
   try {
     parsed = JSON.parse(jsonText);
   } catch (e) {
-    throw new Error("AI did not return valid JSON. Please try a clearer document or paste the program manually.");
+    throw new HttpError(502, "AI did not return valid JSON. Please try a clearer document or paste the program manually.");
   }
 
   if (!parsed.name || !Array.isArray(parsed.workouts) || parsed.workouts.length === 0) {
-    throw new Error("Extracted program is missing required fields (name and workouts).");
+    throw new HttpError(502, "Extracted program is missing required fields (name and workouts).");
   }
   parsed.type = "custom";
   parsed.daysPerWeek = parsed.daysPerWeek || parsed.workouts.length;

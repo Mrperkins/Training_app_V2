@@ -40,14 +40,48 @@ test("a server fault with no status answers a fixed message, not the driver's te
   assert.equal(apiError(new Error("Cannot read properties of undefined"), req).message, "Internal Server Error");
 });
 
-test("an error that set its own status keeps its status and message", () => {
+test("an error written for the client keeps its status and message (body-parser's are `expose`d)", () => {
   assert.deepEqual(
-    (({ status, message }) => ({ status, message }))(apiError(Object.assign(new Error("request entity too large"), { status: 413 }), req)),
+    (({ status, message }) => ({ status, message }))(apiError(Object.assign(new Error("request entity too large"), { status: 413, expose: true, type: "entity.too.large" }), req)),
     { status: 413, message: "request entity too large" },
   );
-  assert.equal(apiError(Object.assign(new Error("Not set up"), { statusCode: 503 }), req).message, "Not set up");
+  assert.equal(apiError(Object.assign(new Error("Unexpected token } in JSON"), { status: 400, expose: true }), req).status, 400);
   // A 4xx with a status is not a refused value even if a SQLSTATE is attached.
-  assert.equal(apiError(Object.assign(new Error("Bad"), { status: 422, code: "22003" }), req).status, 422);
+  assert.equal(apiError(Object.assign(new Error("Bad"), { status: 422, expose: true, code: "22003" }), req).status, 422);
+});
+
+test("an escaped error's own status is not trusted unless it was written for the client (Session B's next-for-A 1, 2026-12-30)", async () => {
+  const { HttpError } = await import("../server/http-errors.ts");
+  // A provider SDK's error that escapes a route: Anthropic's 401, Stripe's 402, a config 503.
+  for (const e of [
+    Object.assign(new Error("401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}"), { status: 401 }),
+    Object.assign(new Error("Your card has insufficient funds; acct_1Q2w3E"), { statusCode: 402 }),
+    Object.assign(new Error("Not set up: STRIPE_SECRET_KEY"), { statusCode: 503 }),
+  ]) {
+    const out = apiError(e, req);
+    assert.equal(out.status, 500, e.message);
+    assert.equal(out.message, "Internal Server Error");
+    assert.equal(out.level, "error");
+  }
+  // An HttpError is trusted, a 5xx one included (its text was written for her).
+  assert.deepEqual((({ status, message }) => ({ status, message }))(apiError(new HttpError(409, "That session isn't finished yet."), req)), { status: 409, message: "That session isn't finished yet." });
+  assert.equal(apiError(new HttpError(502, "The AI returned no program. Please try again."), req).message, "The AI returned no program. Please try again.");
+  // An exposed 5xx that isn't an HttpError keeps its status but not its text.
+  assert.deepEqual((({ status, message }) => ({ status, message }))(apiError(Object.assign(new Error("upstream detail"), { status: 503, expose: true }), req)), { status: 503, message: "Internal Server Error" });
+});
+
+test("a file multer refused is the upload's error, with a fixed line (2026-12-30: a 16 MB lab report answered 500)", async () => {
+  const multer = (await import("multer")).default as any;
+  const big = apiError(new multer.MulterError("LIMIT_FILE_SIZE", "file"), req);
+  assert.equal(big.status, 413);
+  assert.match(big.message, /too large/);
+  assert.equal(big.level, "warn");
+  assert.equal(big.log, "Upload refused: PATCH /api/workout-logs/7 LIMIT_FILE_SIZE");
+  assert.equal(apiError(new multer.MulterError("LIMIT_UNEXPECTED_FILE", "photo"), req).status, 400);
+  assert.equal(apiError(new multer.MulterError("LIMIT_SOMETHING_NEW"), req).message, "That upload couldn't be read.");
+  // The production bundle minifies the class name; the code is what is read.
+  assert.equal(apiError(Object.assign(new Error("File too large"), { name: "Jwe", code: "LIMIT_FILE_SIZE", field: "file" }), req).status, 413);
+  assert.equal(apiError(Object.assign(new Error("x"), { code: "ECONNRESET" }), req).status, 500);
 });
 
 // ── Route catch blocks (2026-12-29) ─────────────────────────────────────
