@@ -44,6 +44,8 @@ test("the model can raise a WADA risk but never lower it or call a product clean
     "Zenith Focus Blend": { riskLevel: "clean", notes: "Certified by NSF." },
     "Aurora Sleep Stack": { riskLevel: "banned", notes: "Contains something." },
     "Nova Pump Matrix": { riskLevel: "caution", notes: "Stimulant blend with limited batch testing." },
+    "Vital Whey, Informed Sport": { riskLevel: "clean", notes: "Widely certified, safe for competition." },
+    "Orbit Shred Caps": { riskLevel: "High-Risk", notes: "Thermogenic blend often found contaminated." },
   };
   standIn.responder = (r) => {
     const prompt = promptText(r);
@@ -81,6 +83,20 @@ test("the model can raise a WADA risk but never lower it or call a product clean
   expect(nova.riskLevel).toBe("caution");
   expect(nova.source).toBe("ai_assisted");
   expect(nova.notes).toBe("Stimulant blend with limited batch testing. (AI-assisted)");
+
+  // Session B (2027-01-02): a model's "clean" is never the note under a CLEAN
+  // badge, even when the screen found a certification; the screen's note stays.
+  const whey = await check("Vital Whey, Informed Sport");
+  expect(whey.riskLevel).toBe("clean");
+  expect(whey.source).toBe("deterministic");
+  expect(whey.notes ?? "").toContain("informed sport");
+  expect(whey.notes ?? "").not.toContain("safe for competition");
+  expect(whey.notes ?? "").not.toContain("AI-assisted");
+
+  // A raise in another spelling is still a raise.
+  const orbit = await check("Orbit Shred Caps");
+  expect(orbit.riskLevel).toBe("high_risk");
+  expect(orbit.source).toBe("ai_assisted");
 
   // A definitive match never reaches the model.
   standIn.requests = [];

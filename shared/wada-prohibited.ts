@@ -186,9 +186,15 @@ export function resolveWadaRisk(input: {
     // read the certificate), but never below a risk the screen found.
     risk = input.stated;
   }
-  const model = typeof input.model === "string" ? input.model.trim().toLowerCase() : null;
+  // "High Risk" and "high-risk" are read as "high_risk"; anything else
+  // outside the five values is ignored.
+  const model = typeof input.model === "string" ? input.model.trim().toLowerCase().replace(/[\s-]+/g, "_") : null;
   if (!isWadaRisk(model)) return { risk, modelUsed: false };
-  if (model !== "clean" && rank(model) > rank(risk)) risk = model;
+  // A model's "clean" is never used, not even when it agrees (2027-01-02
+  // Session B): its note would replace the screen's and read "(AI-assisted)"
+  // under a CLEAN badge, an AI read calling the product clean.
+  if (model === "clean") return { risk, modelUsed: false };
+  if (rank(model) > rank(risk)) risk = model;
   // Its note is kept only when it agrees with the stored risk: a note saying
   // "widely certified, low risk" must not sit under a "high_risk" badge.
   return { risk, modelUsed: model === risk };
