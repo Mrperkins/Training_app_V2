@@ -162,7 +162,8 @@ export function checkWadaSubstance(name: string): WadaCheckResult {
  * the model may raise it, never lower it. "clean" comes only from the screen
  * (a third-party certification named in the product) or from her own entry,
  * so a model can't call an unrecognised product clean: "unknown" ranks above
- * "clean" because an unchecked product is not a low-risk one.
+ * "clean" because an unchecked product is not a low-risk one. The founder
+ * settled this on 2027-01-02: an AI read never calls a product clean.
  */
 export const WADA_RISKS: readonly WadaRisk[] = ["clean", "unknown", "caution", "high_risk", "prohibited"];
 

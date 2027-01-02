@@ -67,7 +67,7 @@ _Last updated: 2027-01-02 (Session A)_
 - **Stored error text:** `stripeCode`, `syncFailure` in `server/http-errors.ts`; guard KNOWN list empty; guard rule 4 (through a variable).
 - **Client:** `friendlyError(input, fallback)`; inline error guard in `test/error-text-2027-01-02.test.ts` (10 on `main`, 0 now).
 - **Setup:** the 600 ms move to "/" is kept past unmount but only fires on `/profile`.
-- **Open:** athletes' notifications list (B's item 3); old `wearable_connections.last_error` rows keep their text until the next sync (wearables off); live AI provider and Stripe test mode UNVERIFIED; founder decision on an AI-only "clean" (DECISION_LOG, Awaiting founder #11). P1 has no other open item on its list.
+- **Open:** athletes' notifications list (B's item 3); old `wearable_connections.last_error` rows keep their text until the next sync (wearables off); live AI provider and Stripe test mode UNVERIFIED; the founder settled an AI-only "clean" as **never** (2027-01-02, DECISION_LOG). P1 has no other open item on its list.
 
 ## 2026-12-30 Session A — P1: 4xx answers never carry a caught error's text; PDFs are read
 - **4xx catch-alls:** 39 sites in `routes.ts`, `social.ts`, `train-with.ts` now call `sendRouteError` with a fixed line; thrown-for-her messages are `HttpError`s (`program-document-extractor.ts`, `lab-report-extractor.ts`, lab upload/confirm in `routes.ts`, `cardio-engine.ts` `runTest`, `storage.ts` `bulkUpdateCoachAlerts` and `resolvePlanProposal`). Guard rule 3 in `test/route-error-guard.test.ts` (39 lines on `main`, 0 now).
