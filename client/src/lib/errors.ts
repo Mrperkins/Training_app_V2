@@ -29,9 +29,10 @@ function fromShape(text: string): string | null {
   return issueSentence(m[2].trim(), field === "body" ? null : field);
 }
 
-export function friendlyError(input: unknown): string {
+/** `fallback` replaces the generic sentence when the error has no usable text. */
+export function friendlyError(input: unknown, fallback: string = GENERIC): string {
   const raw = (input instanceof Error ? input.message : typeof input === "string" ? input : "").trim();
-  if (!raw) return GENERIC;
+  if (!raw) return fallback;
   if (/^(TypeError: )?(Failed to fetch|NetworkError|Load failed)/i.test(raw)) return "You're offline or the connection dropped. Check it and try again.";
   const m = /^(\d{3}):\s*([\s\S]*)$/.exec(raw);
   const status = m ? Number(m[1]) : null;
@@ -51,5 +52,5 @@ export function friendlyError(input: unknown): string {
   if (status === 401 && (!text || /unauthorized/i.test(text))) return "You've been signed out. Sign in again to carry on.";
   if (status === 429 && !text) return "That's a lot of requests at once. Wait a minute and try again.";
   if (status && status >= 500 && (!text || /[_]{2}|\bSELECT\b|\bcolumn\b|undefined|null value|ECONN|Internal Server Error|Bad Gateway/i.test(text))) return "Something went wrong on our side. Please try again in a minute.";
-  return text || GENERIC;
+  return text || fallback;
 }

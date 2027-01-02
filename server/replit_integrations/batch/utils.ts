@@ -177,11 +177,10 @@ export async function batchProcessWithSSE<T, R>(
     } catch (error) {
       errors++;
       results.push(undefined as R); // Placeholder for failed items
-      sendEvent({
-        type: "progress",
-        index,
-        error: error instanceof Error ? error.message : "Processing failed",
-      });
+      // The event goes to the client: a fixed line, never the processor's or
+      // the provider's text (2027-01-02). The error is logged in full.
+      console.error(`[batch] item ${index} failed:`, error);
+      sendEvent({ type: "progress", index, error: "Processing failed" });
     }
   }
 

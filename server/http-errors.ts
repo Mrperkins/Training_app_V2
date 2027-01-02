@@ -40,6 +40,17 @@ export function requestShapeError(err: unknown): { status: 400; message: string 
   return { status: 400, message: parts.length ? `Invalid request (${parts.join("; ")})` : "Invalid request" };
 }
 
+/**
+ * The 400 message for a `safeParse` failure (2027-01-02). About 70 routes
+ * answered `{ message: parsed.error.message }`, which is zod's JSON dump of
+ * every issue: the schema's enum options, the value she sent, zod's codes,
+ * across ~15 lines. It is now the same one line `requestShapeError` gives a
+ * thrown `.parse()`: "Invalid request (mood: Invalid enum value. …)".
+ */
+export function invalidRequest(zodError: unknown): string {
+  return requestShapeError(zodError)?.message ?? "Invalid request";
+}
+
 /** `{ status: 400, message }` for a value PostgreSQL refused; otherwise null. */
 export function clientDataError(err: unknown): { status: 400; message: string } | null {
   const code = sqlState(err);
@@ -222,4 +233,32 @@ export function stripeFailure(e: any): string {
   if (e?.type === "StripeCardError" && typeof e.message === "string") return e.message;
   console.error(`[stripe] call failed: ${e?.type ?? "error"} ${e?.code ?? ""} ${e?.message ?? e}`.trim());
   return "The payment provider couldn't complete that. Try again in a minute.";
+}
+
+/**
+ * A Stripe error's type and code for an audit note (2027-01-02). The notes
+ * stored Stripe's message, which can name accounts and request details; no
+ * route reads settlement rows today (ops reads them in the database), but a
+ * stored row is one screen away from her. The message goes to the log only.
+ */
+export function stripeCode(e: any): string {
+  const clean = (v: unknown) => (typeof v === "string" && /^[a-z_]{1,60}$/i.test(v) ? v : null);
+  return [clean(e?.type), clean(e?.code)].filter(Boolean).join("/") || "unknown error";
+}
+
+/**
+ * What a failed sync stores as the connection's `lastError` (2027-01-02).
+ * Settings shows it to her ("Sync failing — …") and the coach's command
+ * centre to her coach. It stored the thrown text: the provider's token
+ * endpoint reply (`whoop token endpoint 400: {"error":"invalid_grant",…}`),
+ * a fetch URL or a library's message. It is now a sentence; the error is
+ * logged by the caller.
+ */
+export function syncFailure(name: string, e: unknown, stage: "refresh" | "fetch" | "backfill"): string {
+  const status = (e as { status?: unknown } | null)?.status;
+  if (status === 401 || status === 403) return `${name} access has expired or was removed. Reconnect ${name} to resume syncing.`;
+  if (stage === "refresh") return `Couldn't renew ${name} access. If this keeps happening, reconnect ${name}.`;
+  if (status === 429) return `${name} is limiting requests right now. We'll try again at the next sync.`;
+  if (stage === "backfill") return `Couldn't import your ${name} history. Try reconnecting ${name}.`;
+  return `Couldn't reach ${name}. We'll try again at the next sync.`;
 }

@@ -148,3 +148,47 @@ export function checkWadaSubstance(name: string): WadaCheckResult {
     definitive: false,
   };
 }
+
+/**
+ * The risk a WADA check stores (2027-01-02). The route asked the model to
+ * refine the offline screen for names the screen can't settle, then stored
+ * whatever `riskLevel` the model returned: an unchecked string ("banned",
+ * "Prohibited") or a lower risk than the screen found. A name containing a
+ * high-risk ingredient the screen flagged ("DMHA pre-workout") was stored
+ * "clean" if the model said so.
+ *
+ * Deterministic engines decide; models interpret (AI_AUTONOMY_POLICY.md §1).
+ * The stored risk is the highest of the screen's and the athlete's own value;
+ * the model may raise it, never lower it. "clean" comes only from the screen
+ * (a third-party certification named in the product) or from her own entry,
+ * so a model can't call an unrecognised product clean: "unknown" ranks above
+ * "clean" because an unchecked product is not a low-risk one.
+ */
+export const WADA_RISKS: readonly WadaRisk[] = ["clean", "unknown", "caution", "high_risk", "prohibited"];
+
+export function isWadaRisk(v: unknown): v is WadaRisk {
+  return typeof v === "string" && (WADA_RISKS as readonly string[]).includes(v);
+}
+
+export function resolveWadaRisk(input: {
+  screen: WadaCheckResult;
+  stated?: WadaRisk;
+  model?: unknown;
+}): { risk: WadaRisk; modelUsed: boolean } {
+  const rank = (r: WadaRisk) => WADA_RISKS.indexOf(r);
+  const { screen } = input;
+  if (screen.definitive) return { risk: screen.risk, modelUsed: false };
+  // The screen's seed ("unknown" when it found nothing) and her own value.
+  let risk: WadaRisk = screen.risk;
+  if (input.stated && input.stated !== "unknown" && (screen.risk === "unknown" || rank(input.stated) > rank(screen.risk))) {
+    // She may record a lower risk than "unknown" for her own product (she
+    // read the certificate), but never below a risk the screen found.
+    risk = input.stated;
+  }
+  const model = typeof input.model === "string" ? input.model.trim().toLowerCase() : null;
+  if (!isWadaRisk(model)) return { risk, modelUsed: false };
+  if (model !== "clean" && rank(model) > rank(risk)) risk = model;
+  // Its note is kept only when it agrees with the stored risk: a note saying
+  // "widely certified, low risk" must not sit under a "high_risk" badge.
+  return { risk, modelUsed: model === risk };
+}

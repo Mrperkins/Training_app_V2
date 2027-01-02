@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
+import { friendlyError } from "@/lib/errors";
 
 const useInView = (threshold = 0.1) => {
   const ref = useRef<HTMLDivElement>(null);
@@ -86,7 +87,7 @@ export default function AffiliateProgramPage() {
       // which would bounce the new affiliate back to the landing page.
       setTimeout(() => { window.location.href = "/affiliate"; }, 700);
     } catch (e: any) {
-      setAffError(e?.message || "Sign-up failed. Please try again.");
+      setAffError(friendlyError(e, "Sign-up failed. Please try again."));
       setAffBusy(false);
     }
   };

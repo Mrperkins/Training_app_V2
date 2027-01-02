@@ -5,6 +5,7 @@
 // transitions ended contracts into succeeded/failed.
 
 import { storage } from "./storage";
+import { stripeCode } from "./http-errors";
 import { log } from "./index";
 import type { CommitmentContract } from "@shared/schema";
 import { getCommitmentCharity } from "@shared/commitment-charities";
@@ -264,9 +265,10 @@ export async function settleCommitmentContract(contractId: number): Promise<{
         workoutsAdherencePct: adherence.workoutsAdherencePct,
         macrosAdherencePct: adherence.macrosAdherencePct,
         amountCents: 0,
-        note: `refund failed: ${e?.message || "unknown"}`,
+        note: `refund failed (${stripeCode(e)}); the full error is in the server log. The next sweep retries.`,
       });
-      return { settled: false, status: "skipped", reason: `refund error: ${e?.message}` };
+      log(`commitment: refund failed contract=${contract.id} ${e?.type ?? ""} ${e?.code ?? ""} ${e?.message ?? e}`, "commitment");
+      return { settled: false, status: "skipped", reason: `refund error (${stripeCode(e)})` };
     }
 
     const settlement = await storage.createCommitmentContractSettlement({
@@ -338,7 +340,8 @@ export async function settleCommitmentContract(contractId: number): Promise<{
         // Non-fatal: log error and fall back to manual disbursement
         // note rather than leaving the contract in an unsettled state.
         destinationLabel = "Coach (transfer failed — manual disbursement pending)";
-        note = `Stripe transfer to coach ${contract.coachUserId} threw: ${e.message?.slice(0, 200)}. Settle manually.`;
+        note = `Stripe transfer to coach ${contract.coachUserId} failed (${stripeCode(e)}); the full error is in the server log. Settle manually.`;
+        log(`commitment: transfer failed contract=${contract.id} ${e?.type ?? ""} ${e?.code ?? ""} ${e?.message ?? e}`, "commitment");
       }
     }
   } else {

@@ -27,6 +27,7 @@ import type { Exercise, VideoAudit } from "@shared/schema";
 import { RepTracker, computeAngles, detectOrientation, trackedSide, resolveExercise, type Lm, type SetSummary } from "@shared/form-engine";
 import { createPoseLandmarker } from "@/lib/mediapipe";
 import { FormResults, measuredFeedback, localDateKey, type FormFeedback } from "@/components/form-results";
+import { friendlyError } from "@/lib/errors";
 
 type Phase = "select" | "processing" | "uploading" | "reviewing" | "done" | "error";
 
@@ -110,7 +111,7 @@ export default function FormAuditUpload() {
     },
     onError: (e: Error) => {
       setPhase("error");
-      setErrorMsg(e.message || "Failed to upload");
+      setErrorMsg(friendlyError(e, "Failed to upload"));
     },
   });
 
@@ -275,7 +276,7 @@ export default function FormAuditUpload() {
     } catch (err: any) {
       console.error(err);
       setPhase("error");
-      setErrorMsg(err?.message || "Pose analysis failed. Try a different video.");
+      setErrorMsg(friendlyError(err, "Pose analysis failed. Try a different video."));
     }
   }, [file, exerciseName, reps, weight, note, submitMutation, toast, hasCoach]);
 
