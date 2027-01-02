@@ -28,6 +28,7 @@ import { SKINS, type SkinId } from "@/lib/skins";
 import { EquipmentScanner } from "@/components/equipment-scanner";
 import { ONBOARDING_EQUIPMENT_LABELS, labelsFromTokens, tokensFromLabels } from "@shared/equipment";
 import { applySkin } from "@/lib/theme";
+import { friendlyError } from "@/lib/errors";
 
 // ── Types ─────────────────────────────────────────────────────────────
 export interface VoltOnboardingProfile {
@@ -1130,10 +1131,15 @@ export default function VoltOnboarding({ existingProfile }: Props) {
       toast({ title: "Profile ready", description: `Welcome. Your look: ${skinLabel}.` });
       // Defer navigation slightly so the user sees the final checklist tick
       // turn green before the dashboard mounts.
-      setTimeout(() => setLocation("/"), 600);
+      // The move must outlive this component: the profile refetch above
+      // unmounts setup (Profile shows the dashboard once onboarding is
+      // complete), so clearing it on unmount would leave her on /profile. It
+      // moves her only if she is still there, so a page she reached in the
+      // meantime (an invite App opened) is kept (2027-01-02).
+      setTimeout(() => { if (/\/profile\/?$/.test(window.location.pathname)) setLocation("/"); }, 600);
     },
     onError: (err: Error) => {
-      setSaveError(err.message);
+      setSaveError(friendlyError(err));
       setPhase("error");
     },
   });

@@ -32,6 +32,7 @@ import { resolveUiMode } from "@shared/ui-mode";
 import { C, Ic, Dots, tint } from "@/lib/volt";
 import { track } from "@/lib/monitor";
 import { lazyPage } from "@/lib/lazy-page";
+import { friendlyError } from "@/lib/errors";
 
 // Each page is its own download: a visitor reading the landing page used to
 // fetch the whole app (3.8 MB) first.
@@ -164,7 +165,7 @@ function FriendsInviteAccept() {
         setMessage(`You're now friends with ${j.inviter?.name ?? "your inviter"}.`);
         setStatus("ok");
       } catch (e: any) {
-        setMessage(e?.message || "Something went wrong");
+        setMessage(friendlyError(e, "Something went wrong"));
         setStatus("error");
       }
     })();

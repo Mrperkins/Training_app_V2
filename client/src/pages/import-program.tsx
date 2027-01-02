@@ -27,6 +27,7 @@ import {
   Calendar,
   Sparkles,
 } from "lucide-react";
+import { friendlyError } from "@/lib/errors";
 
 interface ImportExercise {
   name: string;
@@ -178,7 +179,7 @@ export default function ImportProgram() {
       });
     },
     onError: (e: Error) => {
-      setParseError(e.message);
+      setParseError(friendlyError(e));
       toast({ title: "Could not read document", description: e.message, variant: "destructive" });
     },
   });
@@ -224,7 +225,7 @@ export default function ImportProgram() {
       }
       setParsedProgram(parsed as ImportProgram);
     } catch (e: any) {
-      setParseError(e.message);
+      setParseError(friendlyError(e));
     }
   }
 
@@ -263,7 +264,7 @@ export default function ImportProgram() {
         setParsedProgram(program);
         setJsonText(JSON.stringify(program, null, 2));
       } catch (err: any) {
-        setParseError(err.message);
+        setParseError(friendlyError(err));
       }
     };
     reader.readAsText(file);

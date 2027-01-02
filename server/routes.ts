@@ -44,7 +44,7 @@ import { sql, and, eq, isNull } from "drizzle-orm";
 import { coachSessions } from "@shared/schema";
 import { buildSingleSessionIcs, buildSessionsFeedIcs } from "./calendar-ics";
 import { z } from "zod";
-import { HttpError, sendRouteError, stripeFailure } from "./http-errors";
+import { HttpError, invalidRequest, sendRouteError, stripeFailure } from "./http-errors";
 import {
   listModalities, listTests, runTest, buildZones, generateVo2Program,
   prescribeCardio, safetyGuardrails, summarizeWeeklyAerobic,
@@ -2978,7 +2978,7 @@ export async function registerRoutes(
   app.post("/api/training-reschedule-overrides", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const parsed = insertTrainingRescheduleOverrideSchema.safeParse({ ...req.body, userId });
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(parsed.data.dateKey)) {
       return res.status(400).json({ message: "dateKey must be YYYY-MM-DD" });
     }
@@ -3013,7 +3013,7 @@ export async function registerRoutes(
 
   app.post("/api/user-programs", isAuthenticated, async (req, res) => {
     const parsed = insertUserProgramSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
 
     // She may start a library program, her own, or one she is already on.
@@ -3079,7 +3079,7 @@ export async function registerRoutes(
 
   app.patch("/api/user-programs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateUserProgramSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
     const id = Number(String(req.params.id));
     if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
@@ -3143,7 +3143,7 @@ export async function registerRoutes(
 
   app.post("/api/workout-logs", isAuthenticated, async (req, res) => {
     const parsed = insertWorkoutLogSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     // Task #299 — owner-resolution + ownership authorization. Two
     // requirements compose here:
     //
@@ -3302,7 +3302,7 @@ export async function registerRoutes(
 
   app.patch("/api/workout-logs/:id", isAuthenticated, async (req, res) => {
     const parsed = updateWorkoutLogSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const id = Number(String(req.params.id));
     // IDOR guard — without this, any authenticated user could mutate any
     // log (including the new warmup/cooldown JSONB) by guessing an id.
@@ -3775,7 +3775,7 @@ export async function registerRoutes(
       })).max(12).optional().default([]),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const { question, exercise, sessionContext, availableExercises, history } = parsed.data;
 
     // Loads are stored in pounds; the coach talks to her in her unit. A kg
@@ -3998,7 +3998,7 @@ export async function registerRoutes(
         }),
       });
       const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const { ratingScore, ratingFeedbackText, ratingTags, ratingNote, sessionStats } = parsed.data;
       // Derive enum rating from score for backward compat, or use explicit rating
       const rating: typeof RATING_VALUES[number] = parsed.data.rating ?? SCORE_TO_RATING[ratingScore ?? 7] ?? "okay";
@@ -4222,7 +4222,7 @@ export async function registerRoutes(
         blockTransitions: z.boolean().optional(),
       });
       const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const { clientUserId, subProgramKey, blockTransitions } = parsed.data;
       // Reject no-op payloads (clientUserId only, neither override field
       // present). Without this, the endpoint would happily run the
@@ -4509,7 +4509,7 @@ export async function registerRoutes(
         return res.status(409).json({ message: `Cannot edit suggestion in status '${existing.status}'` });
       }
       const parsed = editSuggestionSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const patch: Partial<ProgressionSuggestion> = { edited: true };
       if (parsed.data.proposedWeight !== undefined) patch.proposedWeight = parsed.data.proposedWeight;
       if (parsed.data.proposedReps !== undefined) patch.proposedReps = parsed.data.proposedReps;
@@ -4612,7 +4612,7 @@ export async function registerRoutes(
         clientUserId: z.string().optional(),
       });
       const parsed = bulkSchema.safeParse(req.body || {});
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const { ids, clientUserId } = parsed.data;
       let targetIds: number[] = Array.isArray(ids)
         ? ids.map((n) => (typeof n === "number" ? n : parseInt(n, 10))).filter(n => Number.isFinite(n))
@@ -4684,7 +4684,7 @@ export async function registerRoutes(
       if (!Number.isFinite(id)) return res.status(400).json({ message: "Invalid id" });
       const parsed = setProgressionModeSchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.issues.some(i => i.path[0] === "clientUserId") ? "Name the client (clientUserId): a mode is set for one athlete" : parsed.error.message });
+        return res.status(400).json({ message: parsed.error.issues.some(i => i.path[0] === "clientUserId") ? "Name the client (clientUserId): a mode is set for one athlete" : invalidRequest(parsed.error) });
       }
       const { clientUserId } = parsed.data;
 
@@ -4814,7 +4814,7 @@ export async function registerRoutes(
     try {
       const userId = getUserId(req);
       const parsed = apreAnchorSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const { programExerciseId, anchorReps, currentWeightLb } = parsed.data;
       const pe = await loadProgramExerciseForUser(userId, programExerciseId);
       if (!pe) return res.status(404).json({ message: "Program exercise not found" });
@@ -4890,7 +4890,7 @@ export async function registerRoutes(
     try {
       const userId = getUserId(req);
       const parsed = apreNextWeekSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const { programExerciseId, set4Reps, currentWeightLb, setNumber } = parsed.data;
       const pe = await loadProgramExerciseForUser(userId, programExerciseId);
       if (!pe) return res.status(404).json({ message: "Program exercise not found" });
@@ -4970,7 +4970,7 @@ export async function registerRoutes(
     try {
       const userId = getUserId(req);
       const parsed = velocitySampleSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const { programExerciseId, weightLb, velocityMps } = parsed.data;
       const pe = await loadProgramExerciseForUser(userId, programExerciseId);
       if (!pe) return res.status(404).json({ message: "Program exercise not found" });
@@ -6226,7 +6226,7 @@ export async function registerRoutes(
 
   app.post("/api/body-composition", isAuthenticated, async (req, res) => {
     const parsed = insertBodyCompositionSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
     const created = await storage.createBodyComposition({ ...parsed.data, userId });
     // A weigh-in is her current weight. Targets, goals and doses read it from
@@ -6289,7 +6289,7 @@ export async function registerRoutes(
 
   app.post("/api/daily-check-ins", isAuthenticated, async (req, res) => {
     const parsed = insertDailyCheckInSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
     const created = await storage.createDailyCheckIn({ ...parsed.data, userId });
     try {
@@ -6385,7 +6385,7 @@ export async function registerRoutes(
       pattern: z.string().max(80).nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
     const next = parsed.data.type
       ? { type: parsed.data.type, pattern: parsed.data.pattern ?? null }
@@ -6402,7 +6402,7 @@ export async function registerRoutes(
       endsAt: z.string().datetime().nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
     if (parsed.data.on) {
       const profile = await storage.getUserProfile(userId);
@@ -6462,7 +6462,7 @@ export async function registerRoutes(
       quality: z.number().int().min(1).max(5).nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const start = new Date(parsed.data.startAt);
     const end = new Date(parsed.data.endAt);
     if (end.getTime() <= start.getTime()) {
@@ -6499,7 +6499,7 @@ export async function registerRoutes(
   app.post("/api/shift/travel", isAuthenticated, async (req, res) => {
     const schema = z.object({ crossedTimezones: z.boolean() });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
     if (parsed.data.crossedTimezones) {
       await db.execute(sql`UPDATE user_profiles SET last_long_haul_travel_at = NOW() WHERE user_id = ${userId}`);
@@ -6619,7 +6619,7 @@ export async function registerRoutes(
       crossedTimezones: z.boolean().nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
     const profile = await storage.getUserProfile(userId);
     const pathway = (profile?.pathway as PathwayKey | null | undefined) ?? null;
@@ -7755,7 +7755,7 @@ export async function registerRoutes(
 
   app.post("/api/cardio/profile", isAuthenticated, async (req, res) => {
     const parsed = insertCardioProfileSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
     const profile = await storage.upsertCardioProfile({ ...parsed.data, userId });
     res.json(profile);
@@ -7768,7 +7768,7 @@ export async function registerRoutes(
 
   app.post("/api/cardio/run-test", isAuthenticated, async (req, res) => {
     const parsed = runTestBodySchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
     const userId = getUserId(req);
 
@@ -7916,7 +7916,7 @@ export async function registerRoutes(
   });
   app.post("/api/cardio/prescribe", isAuthenticated, async (req, res) => {
     const parsed = prescribeBodySchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const callerId = getUserId(req);
     let targetUserId = callerId;
     if (parsed.data.clientUserId && parsed.data.clientUserId !== callerId) {
@@ -8178,7 +8178,7 @@ export async function registerRoutes(
         secondaryGoal: z.enum(TRAINING_GOAL_KEYS).nullable().optional(),
       })
       .safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
     const existingProfile = await storage.getUserProfile(userId);
     // Goal identity follows the latest change (`resolveGoalWrite`): a new
@@ -8324,7 +8324,7 @@ export async function registerRoutes(
       });
       const parsed = bodySchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.message });
+        return res.status(400).json({ message: invalidRequest(parsed.error) });
       }
       const { pathway: nextPathway } = parsed.data;
       const existingProfile = await storage.getUserProfile(userId);
@@ -8579,7 +8579,7 @@ export async function registerRoutes(
       trainingGoal: z.enum(TRAINING_GOAL_KEYS).nullable().optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
     const { sex, age, heightInches, currentWeightLb, activityLevel, goalType, bodyFatPercent, aggressiveness } = parsed.data;
     const weightKg = currentWeightLb * 0.453592;
@@ -9432,7 +9432,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
 
   app.post("/api/nutrition-logs", isAuthenticated, async (req, res) => {
     const parsed = insertNutritionLogSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const userId = getUserId(req);
     const created = await storage.createNutritionLog({ ...parsed.data, userId });
     fireInboxGenerate(userId, "nutrition");
@@ -9534,7 +9534,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         source: z.string().optional(),
       });
       const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const date = parsed.data.date || new Date().toLocaleDateString("en-CA");
       const created = await storage.addHydrationLog({
         userId, logDate: date, amountMl: parsed.data.amountMl, source: parsed.data.source || "manual",
@@ -9585,7 +9585,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     try {
       const schema = z.object({ names: z.array(z.string().min(1)).max(60) });
       const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const { searchFoods } = await import("./food-db-service");
       const unique = [...new Set(parsed.data.names.map((n) => n.trim()).filter(Boolean))];
       const out: Record<string, { p: number; c: number; f: number; cal: number } | null> = {};
@@ -10342,7 +10342,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
         useLbmAnchorProtein: z.boolean().optional(),
       });
       const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
       const existing = await storage.getUserProfile(clientId);
       if (!existing) return res.status(404).json({ message: "Client profile not found" });
@@ -10464,7 +10464,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
     try {
       const userId = getUserId(req);
       const parsed = domingFlagSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const { workoutLogId, exerciseId, exerciseName, notes } = parsed.data;
       // Defense-in-depth — only postpartum-pathway athletes should be able
       // to record a doming/sinking flag at all. The athlete UI already
@@ -10800,7 +10800,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       hint: z.string().max(200).optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const profile = await storage.getUserProfile(userId);
     const pathway = profile?.pathway || "general";
     try {
@@ -10969,7 +10969,7 @@ Use evidence-based exercise selection. Include compound movements first, then is
       silent: z.boolean().optional(),
     }).refine(d => !!d.content || !!d.messages, "content or messages required");
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     // The latest user turn we'll persist (and replay-build off of) — last
     // message in `messages` if provided, else `content`. Validates that
     // the trailing message is from the user when in messages-mode.
@@ -11170,7 +11170,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       source: z.string().optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const saved = await storage.upsertMealPlan(userId, parsed.data.days, parsed.data.source ?? "manual");
     res.json(saved);
   });
@@ -11194,7 +11194,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       source: z.string().optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const saved = await storage.upsertShoppingList(userId, parsed.data);
     res.json(saved);
   });
@@ -11283,7 +11283,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       restrictions: z.array(z.string().max(40)).max(20).default([]),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const updated = await storage.updateDietaryPreferences(userId, parsed.data.prefs, parsed.data.restrictions);
     res.json({
       dietaryPrefs: updated.dietaryPrefs ?? [],
@@ -11913,7 +11913,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       const parsed = biomarkerCreateSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
       const { labDate, sex, freeTestosteroneNgDl, cortisolUgDl, ferritinNgMl, vitaminDNgMl, hsCrpMgL, hemoglobinGDl, notes } = parsed.data;
       // Require at least one numeric field so empty submissions don't pollute
@@ -12580,7 +12580,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         if (report.status === "confirmed") return res.status(400).json({ message: "Already confirmed" });
         const schema = confirmSchemaFor(report.type as LabType);
         const parsed = schema.safeParse(req.body);
-        if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+        if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
         const out = await applyConfirmation({
           report,
           ownerUserId: userId,
@@ -12675,7 +12675,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
         if (report.status === "confirmed") return res.status(400).json({ message: "Already confirmed" });
         const schema = confirmSchemaFor(report.type as LabType);
         const parsed = schema.safeParse(req.body);
-        if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+        if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
         const out = await applyConfirmation({
           report,
           ownerUserId: clientId,
@@ -12827,7 +12827,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     try {
       const userId = getUserId(req);
       const parsed = painCheckinSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
       // Task #269 / #299 — Pathway guard. Originally Rehab-only because the
       // 24h NPRS prompt was a Rehab-pathway feature. Task #299 extends the
@@ -12994,7 +12994,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
     try {
       const userId = getUserId(req);
       const parsed = inSessionPainSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
       // Task #269 — Defensive pathway guard. The in-session NPRS prompt
       // is only rendered for athletes on the Rehab pathway, but a user
@@ -13151,7 +13151,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const userId = req.user?.claims?.sub;
       if (!userId) return res.status(401).json({ message: "Unauthenticated" });
       const parsed = healthFlagsSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       // Only the keys this route changes (it sets nothing else): replaying the
       // whole profile overwrote any write that landed in between (2026-12-29).
       const base: InsertUserProfile = { userId };
@@ -13190,7 +13190,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       const parsed = healthFlagsSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       // Only the keys this route changes (it sets nothing else): replaying the
       // whole profile overwrote any write that landed in between (2026-12-29).
       const base: InsertUserProfile = { userId: clientId };
@@ -13238,7 +13238,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       const parsed = anthropometrySchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       // Only the keys this route changes (it sets nothing else): replaying the
       // whole profile overwrote any write that landed in between (2026-12-29).
       const base: InsertUserProfile = { userId: clientId };
@@ -13295,7 +13295,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       const parsed = aclTestSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       // Require at least one numeric value — empty rows aren't useful.
       if (parsed.data.lsiPercent == null && parsed.data.hqRatioPercent == null) {
         return res.status(400).json({ message: "Enter LSI %, H:Q ratio %, or both." });
@@ -13389,7 +13389,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       const parsed = rehabPathwaySchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
       // Task #269 — Block sub-pathway assignment on athletes whose
       // top-level pathway is set to something other than "rehab" (avoids
@@ -13448,7 +13448,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       const coachId = await authorizeCoachForClient(req, res, clientId);
       if (!coachId) return;
       const parsed = draPhaseActionSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
 
       const profile = await storage.getUserProfile(clientId);
       const fromPhase = profile?.draPhase ?? null;
@@ -13731,7 +13731,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       })).min(1),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     try {
       const updated = await storage.resolvePlanProposalsBatch(
         userId, `user:${userId}`, parsed.data.bundles,
@@ -13751,7 +13751,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       note: z.string().optional().nullable(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     try {
       const updated = await storage.resolvePlanProposal({
         id, userId,
@@ -13786,7 +13786,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       note: z.string().optional().nullable(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     try {
       const updated = await storage.resolvePlanProposal({
         id, userId: clientId,
@@ -13888,7 +13888,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
   app.post("/api/supplements", isAuthenticated, async (req, res) => {
     const userId = getUserId(req);
     const parsed = insertUserSupplementSchema.safeParse({ ...req.body, userId });
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     // Auto-stamp loadingStartDate to today when the row is a creatine /
     // beta-alanine entry that doesn't already have one — that's how the
     // engine knows when the loading window started so it can flip to
@@ -14038,7 +14038,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
       }).optional(),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     const entry = await storage.getSupplementCatalogEntry(parsed.data.catalogKey);
     if (!entry) return res.status(404).json({ message: "Unknown catalog key" });
     const created = await storage.createUserSupplement({
@@ -14509,7 +14509,7 @@ EXPLICIT SHOPPING LIST REQUEST: The athlete is asking for a shopping list. You M
 
   app.post("/api/custom-program", isAuthenticated, async (req, res) => {
     const parsed = customProgramSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+    if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
     try {
       const { name, description, daysPerWeek, totalWeeks, days } = parsed.data;
       const userId = getUserId(req);
@@ -15636,7 +15636,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         defaultBufferMinutes: z.coerce.number().int().min(0).max(180).optional(),
         minLeadHours: z.coerce.number().int().min(0).max(168).optional(),
       }).safeParse(bodyRest);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const profile = await storage.upsertCoachProfile({ ...parsed.data, coachUserId: userId });
       if (parsed.data.sessionRateCents && parsed.data.sessionRateCents > 0) {
         const single = (await storage.listCoachRates(userId)).find((r) => r.isActive && r.kind === "single" && r.cadence === "per_session");
@@ -15690,7 +15690,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         description: z.string().trim().max(280).nullable().optional(),
         priceCents: z.number().int().min(0).max(10_000_00),
       }).safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const row = await storage.createCoachRate({ ...parsed.data, coachUserId: userId });
       await syncSessionRate(userId);
       res.json(row);
@@ -15706,7 +15706,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
         cadence: z.enum(["per_session", "per_pack", "per_month", "one_time"]).optional(),
         priceCents: z.number().int().min(0).max(10_000_00).optional(),
       }).safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const row = await storage.updateCoachRate(id, userId, parsed.data);
       if (!row) return res.status(404).json({ message: "Rate not found" });
       await syncSessionRate(userId);
@@ -15753,7 +15753,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const id = parseInt(String(req.params.id), 10);
       if (isNaN(id)) return res.status(400).json({ message: "Invalid id" });
       const parsed = exercisePathwayTagsSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       // Dedupe to keep the row tidy if a client submits duplicates.
       const tags = parsed.data.contraindicatedFor === null
         ? null
@@ -15791,7 +15791,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       const parsed = promoBodySchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const row = await storage.createCoachPromo({ ...normalizeDates(parsed.data), coachUserId: userId });
       res.json(row);
     } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
@@ -15801,7 +15801,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const userId = await requireCoach(req, res); if (!userId) return;
       const id = parseInt(String(req.params.id), 10);
       const parsed = promoBodySchema.partial().safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const row = await storage.updateCoachPromo(id, userId, normalizeDates(parsed.data));
       if (!row) return res.status(404).json({ message: "Promo not found" });
       res.json(row);
@@ -15845,7 +15845,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       const parsed = discountCodeBodySchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const data = { ...parsed.data, expiresAt: parsed.data.expiresAt ? new Date(parsed.data.expiresAt) : null };
       const row = await storage.createCoachDiscountCode({ ...data, coachUserId: userId });
       res.json(row);
@@ -15859,7 +15859,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const userId = await requireCoach(req, res); if (!userId) return;
       const id = parseInt(String(req.params.id), 10);
       const parsed = discountCodeBaseSchema.partial().safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const data: any = { ...parsed.data };
       if (data.expiresAt !== undefined) data.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
       const row = await storage.updateCoachDiscountCode(id, userId, data);
@@ -15929,7 +15929,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       const parsed = accoladeBodySchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       res.json(await storage.createCoachAccolade({ ...parsed.data, coachUserId: userId }));
     } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
@@ -15938,7 +15938,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const userId = await requireCoach(req, res); if (!userId) return;
       const id = parseInt(String(req.params.id), 10);
       const parsed = accoladeBodySchema.partial().safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const row = await storage.updateCoachAccolade(id, userId, parsed.data);
       if (!row) return res.status(404).json({ message: "Accolade not found" });
       res.json(row);
@@ -15973,7 +15973,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
     try {
       const userId = await requireCoach(req, res); if (!userId) return;
       const parsed = certBodySchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       res.json(await storage.createCoachCertification({ ...parsed.data, coachUserId: userId }));
     } catch (e: unknown) { sendRouteError(req, res, e, "Failed"); }
   });
@@ -15982,7 +15982,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const userId = await requireCoach(req, res); if (!userId) return;
       const id = parseInt(String(req.params.id), 10);
       const parsed = certBodySchema.partial().safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const row = await storage.updateCoachCertification(id, userId, parsed.data);
       if (!row) return res.status(404).json({ message: "Credential not found" });
       res.json(row);
@@ -18597,7 +18597,7 @@ Be technical and specific. Base issues on the measurements above; don't invent p
       const rel = await storage.getCoachClient(coachId, String(req.params.clientId));
       if (!rel) return res.status(403).json({ message: "Client not in your roster" });
       const parsed = insertNutritionLogSchema.safeParse({ ...req.body, userId: String(req.params.clientId), loggedBy: "trainer", source: req.body.source || "manual" });
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const created = await storage.createNutritionLog(parsed.data);
       res.json(created);
     } catch (e) {
@@ -19835,7 +19835,7 @@ Rules:
       if (!leadRateOk(ip)) return res.status(429).json({ message: "Too many requests" });
       const { insertLeadSchema } = await import("@shared/schema");
       const parsed = insertLeadSchema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const existing = await storage.getLeadByEmail(parsed.data.email);
       if (existing) return res.status(200).json({ ok: true, duplicate: true });
       const created = await storage.createLead(parsed.data);
@@ -24037,7 +24037,7 @@ async function registerWearableAndBillingRoutes(
       // Deterministic screen FIRST — a curated offline lookup of known prohibited
       // substances + aliases. Reliable, instant, no model dependency. Only fall
       // back to the LLM when the screen isn't definitive (unknown name).
-      const { checkWadaSubstance } = await import("@shared/wada-prohibited");
+      const { checkWadaSubstance, resolveWadaRisk } = await import("@shared/wada-prohibited");
       const screen = checkWadaSubstance(data.supplementName);
       let riskLevel: typeof data.riskLevel = data.riskLevel;
       let notes = data.notes;
@@ -24046,9 +24046,11 @@ async function registerWearableAndBillingRoutes(
         riskLevel = screen.risk as typeof data.riskLevel;
         notes = screen.notes;
       } else {
-        // Seed from the screen (e.g. high_risk ingredient / clean cert), then let
-        // the LLM refine for unrecognised names.
-        if (screen.risk !== "unknown") { riskLevel = screen.risk as typeof data.riskLevel; notes = screen.notes; }
+        // The screen decides and the model may only raise the risk
+        // (`resolveWadaRisk`). Its note is shown only when it agrees.
+        const base = resolveWadaRisk({ screen, stated: data.riskLevel });
+        riskLevel = base.risk;
+        if (screen.risk !== "unknown") notes = screen.notes;
         const assessment = await askClaude({
           max_tokens: 200,
           messages: [{
@@ -24062,9 +24064,12 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
           try {
             const text = jsonSlice(extractAnthropicText(assessment));
             const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || "{}");
-            if (parsed.riskLevel) riskLevel = parsed.riskLevel;
-            if (parsed.notes) notes = parsed.notes;
-            source = "ai_assisted";
+            const resolved = resolveWadaRisk({ screen, stated: data.riskLevel, model: parsed?.riskLevel });
+            riskLevel = resolved.risk;
+            if (resolved.modelUsed) {
+              if (typeof parsed.notes === "string" && parsed.notes.trim()) notes = parsed.notes.trim().slice(0, 500);
+              source = "ai_assisted";
+            }
           } catch { /* keep screen/user values */ }
         }
       }
@@ -24230,7 +24235,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         notes: z.string().max(300).optional().nullable(),
       });
       const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const def = ATHLETIC_TESTS[parsed.data.testType as keyof typeof ATHLETIC_TESTS];
       // RSI can be entered directly OR derived from jump height + contact time.
       let value = parsed.data.value ?? null;
@@ -24308,7 +24313,7 @@ Base on 2026 WADA Prohibited List. Prohibited substances include anabolic steroi
         notes: z.string().max(300).optional().nullable(),
       });
       const parsed = schema.safeParse(req.body);
-      if (!parsed.success) return res.status(400).json({ message: parsed.error.message });
+      if (!parsed.success) return res.status(400).json({ message: invalidRequest(parsed.error) });
       const created = await storage.addExternalLoadSession({
         userId,
         sessionDate: parsed.data.sessionDate || new Date().toLocaleDateString("en-CA"),

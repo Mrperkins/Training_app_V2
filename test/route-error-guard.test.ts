@@ -91,7 +91,7 @@ const ERR_TEXT = String.raw`(?:\b(?:e|err|error|ex|\w+Err)|\(\s*(?:e|err|error)\
 // A template assigned (`=` or `:`) with the error in it; a log call's own
 // continuation lines start with the backtick and are not assignments.
 const INTERPOLATED = new RegExp(String.raw`[=:]\s*\`[^\`]*\$\{[^}]*` + ERR_TEXT);
-const AS_PROPERTY = new RegExp(String.raw`\b(?:message|error|failureReason|reason|note|smsError|detail)\s*:\s*[^,}]*` + ERR_TEXT);
+const AS_PROPERTY = new RegExp(String.raw`\b(?:message|error|failureReason|reason|note|smsError|detail|lastError)\s*:\s*[^,}]*` + ERR_TEXT);
 const NOT_A_RESULT = /console\.|\blog\(|logger\.|\bthrow\b|\.status\(4\d\d\)|^\s*(\/\/|\*)/;
 
 export function carriesErrorText(line: string): boolean {
@@ -100,20 +100,12 @@ export function carriesErrorText(line: string): boolean {
 
 /**
  * Known sites, each logged in DEVELOPMENT_STATE.md for a later slice. The test
- * below fails if one disappears, so the list can only shrink on purpose.
- *   - commitment settlements: ops audit notes and a sweep result (not answered
- *     by a route today; whether athletes see the note is unchecked);
- *   - the AI batch helper's progress event;
- *   - a wearable connection's `lastError` (the provider's token-endpoint text;
- *     wearables are off until launch).
+ * below fails if one disappears, so the list can only shrink on purpose. It is
+ * empty since 2027-01-02: commitment settlement notes store Stripe's type and
+ * code (`stripeCode`), the AI batch helper's progress event a fixed line, and
+ * a wearable connection's `lastError` a sentence (`syncFailure`).
  */
-const KNOWN = [
-  "commitment-contract-service.ts: note: `refund failed: ${e?.message",
-  "commitment-contract-service.ts: reason: `refund error: ${e?.message}`",
-  "commitment-contract-service.ts: threw: ${e.message?.slice(0, 200)}",
-  "replit_integrations/batch/utils.ts: error: error instanceof Error ? error.message",
-  "wearables-service.ts: const err = `token refresh failed: ${(e as Error).message}`",
-];
+const KNOWN: string[] = [];
 // `HttpError` exists to carry its message to the client.
 const DEFINES_HTTP_ERROR = "http-errors.ts";
 
@@ -222,4 +214,77 @@ test("no server source answers a 4xx with a caught error's text", () => {
     });
   }
   assert.deepEqual(found, [], `4xx answers built from a caught error (throw an HttpError and call sendRouteError):\n${found.join("\n")}`);
+});
+
+/*
+ * 2027-01-02. The second rule reads one line, so a caught error's text that
+ * went through a variable first was missed: a wearable sync stored
+ * `const err = (e as Error).message;` and then `lastError: err` three lines
+ * on, and Settings showed her "Sync failing — " and the provider's reply. This
+ * rule follows a variable assigned from a caught error's text to a property
+ * within the next twelve lines, outside log lines.
+ */
+const ASSIGNED = new RegExp(String.raw`\b(?:const|let)\s+(\w+)\s*=\s*(?:` + ERR_TEXT + String.raw`|\(\s*\w+\s+as\s+\w+\s*\)\??\.message\b)`);
+
+export function storedThroughVariable(lines: string[], i: number): boolean {
+  if (NOT_A_RESULT.test(lines[i])) return false;
+  const m = ASSIGNED.exec(lines[i]);
+  if (!m) return false;
+  const name = m[1];
+  const used = new RegExp(String.raw`(?:\b\w+\s*:\s*${name}\b\s*[,}\n]|[{,]\s*${name}\s*[,}])`);
+  return lines.slice(i + 1, i + 13).some((l) => !NOT_A_RESULT.test(l) && used.test(l + "\n"));
+}
+
+test("the fourth rule follows a caught error's text through a variable", () => {
+  assert.equal(storedThroughVariable([
+    `const err = (e as Error).message;`,
+    "log(`wearables: live fetch failed (${provider}): ${err}`, \"wearables\");",
+    `await storage.upsertWearableConnection({ ...active, lastSyncAt: new Date(), lastError: err });`,
+  ], 0), true);
+  assert.equal(storedThroughVariable([
+    `const err = (retryErr as Error).message;`,
+    `await storage.upsertWearableConnection({ ...active, lastError: err });`,
+  ], 0), true);
+  assert.equal(storedThroughVariable([
+    `const reason = e?.message;`,
+    `return { ok: false, reason };`,
+  ], 0), true);
+  assert.equal(storedThroughVariable([
+    `const err = (e as Error).message;`,
+    "log(`wearables: backfill failed: ${err}`, \"wearables\");",
+    `return 0;`,
+  ], 0), false);
+  assert.equal(storedThroughVariable([
+    `const msg = e.message;`,
+    `console.error("[x]", { msg });`,
+  ], 0), false);
+});
+
+test("no server source stores a caught error's text through a variable", () => {
+  const found: string[] = [];
+  for (const file of sources(ROOT)) {
+    const rel = path.relative(ROOT, file);
+    if (rel === DEFINES_HTTP_ERROR) continue;
+    const lines = fs.readFileSync(file, "utf8").split("\n");
+    lines.forEach((line, i) => {
+      if (storedThroughVariable(lines, i)) found.push(`${rel}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(found, [], `error text stored through a variable (use a fixed line or a helper):\n${found.join("\n")}`);
+});
+
+/*
+ * 2027-01-02. About 70 routes answered a `safeParse` failure with
+ * `parsed.error.message`: zod's JSON dump of every issue (codes, the schema's
+ * enum options, the value sent). They answer `invalidRequest(parsed.error)`,
+ * the one line a thrown `.parse()` already gets.
+ */
+test("no route answers zod's JSON dump", () => {
+  const found: string[] = [];
+  for (const file of sources(ROOT)) {
+    fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+      if (/\.error\.message\b/.test(line) && ANSWER.test(line)) found.push(`${path.relative(ROOT, file)}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(found, [], `a safeParse failure answered with zod's dump (use invalidRequest):\n${found.join("\n")}`);
 });

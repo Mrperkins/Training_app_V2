@@ -8,6 +8,7 @@ import { storage } from "./storage";
 import { log } from "./index";
 import { db } from "./db";
 import { sql } from "drizzle-orm";
+import { syncFailure } from "./http-errors";
 import type { WearableProvider, InsertBiometric, InsertBodyComposition, WearableConnection } from "@shared/schema";
 
 /**
@@ -422,9 +423,8 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
   try {
     active = await ensureFreshToken(conn);
   } catch (e) {
-    const err = `token refresh failed: ${(e as Error).message}`;
-    log(`wearables: ${err}`, "wearables");
-    await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: err });
+    log(`wearables: token refresh failed (${provider}): ${(e as Error).message}`, "wearables");
+    await storage.upsertWearableConnection({ ...conn, lastSyncAt: new Date(), lastError: syncFailure(WEARABLE_PROVIDER_CONFIGS[provider]?.label ?? "the provider", e, "refresh") });
     return 0;
   }
 
@@ -459,15 +459,13 @@ export async function syncConnectionData(userId: string, provider: WearableProvi
         });
         payload = await fetcher(active.accessToken!, since);
       } catch (retryErr) {
-        const err = (retryErr as Error).message;
-        log(`wearables: live fetch retry failed (${provider}): ${err}`, "wearables");
-        await storage.upsertWearableConnection({ ...active, lastSyncAt: new Date(), lastError: err });
+        log(`wearables: live fetch retry failed (${provider}): ${(retryErr as Error).message}`, "wearables");
+        await storage.upsertWearableConnection({ ...active, lastSyncAt: new Date(), lastError: syncFailure(WEARABLE_PROVIDER_CONFIGS[provider]?.label ?? "the provider", retryErr, "fetch") });
         return 0;
       }
     } else {
-      const err = (e as Error).message;
-      log(`wearables: live fetch failed (${provider}): ${err}`, "wearables");
-      await storage.upsertWearableConnection({ ...active, lastSyncAt: new Date(), lastError: err });
+      log(`wearables: live fetch failed (${provider}): ${(e as Error).message}`, "wearables");
+      await storage.upsertWearableConnection({ ...active, lastSyncAt: new Date(), lastError: syncFailure(WEARABLE_PROVIDER_CONFIGS[provider]?.label ?? "the provider", e, "fetch") });
       return 0;
     }
   }
@@ -713,8 +711,7 @@ export async function backfillConnectionWindow(
     log(`wearables: backfilled ${written} day(s) for ${provider}/${userId} (${effectiveWindow}d window)`, "wearables");
     return written;
   } catch (e) {
-    const err = (e as Error).message;
-    log(`wearables: backfill failed (${provider}/${userId}): ${err}`, "wearables");
+    log(`wearables: backfill failed (${provider}/${userId}): ${(e as Error).message}`, "wearables");
     // Drain any in-flight progress writes (mirrors the success path)
     // so a late "running:NN" can't overwrite the "failed" status below.
     finalizing = true;
@@ -722,7 +719,7 @@ export async function backfillConnectionWindow(
     await storage.upsertWearableConnection({
       ...active,
       lastSyncAt: new Date(),
-      lastError: err,
+      lastError: syncFailure(WEARABLE_PROVIDER_CONFIGS[provider]?.label ?? "the provider", e, "backfill"),
       backfillStatus: "failed",
       backfillCompletedAt: new Date(),
     });

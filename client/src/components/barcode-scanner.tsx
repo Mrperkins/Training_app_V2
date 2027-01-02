@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Camera, X, Search, Check } from "lucide-react";
+import { friendlyError } from "@/lib/errors";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -136,7 +137,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
         setFoundFood(food);
         setState("found");
       } catch (e: any) {
-        setErrorMsg(e.message ?? "Failed to look up product.");
+        setErrorMsg(friendlyError(e, "Failed to look up product."));
         setState("error");
       }
     },
@@ -240,7 +241,7 @@ export default function BarcodeScannerModal({ onFoodSelected, onClose }: Barcode
       setFoundFood(food);
       setState("found");
     } catch (e: any) {
-      setErrorMsg(e.message ?? "Failed to look up product.");
+      setErrorMsg(friendlyError(e, "Failed to look up product."));
       setState("error");
     }
   };

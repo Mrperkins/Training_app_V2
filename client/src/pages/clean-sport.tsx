@@ -23,8 +23,8 @@ const RISK_CONFIG = {
   prohibited: { label: "PROHIBITED", color: "#ef4444", bg: "rgba(239,68,68,0.15)", icon: "x-circle", message: "ON WADA PROHIBITED LIST — DO NOT USE" },
   high_risk: { label: "HIGH RISK", color: "#f97316", bg: "rgba(249,115,22,0.15)", icon: "alert-triangle", message: "Known contamination issues — use with extreme caution" },
   caution: { label: "CAUTION", color: "#eab308", bg: "rgba(234,179,8,0.15)", icon: "alert-triangle", message: "Limited testing — verify certification before use" },
-  clean: { label: "CLEAN", color: "#22c55e", bg: "rgba(34,197,94,0.15)", icon: "check-circle", message: "Certified safe for competition" },
-  unknown: { label: "UNKNOWN", color: "#6b7280", bg: "rgba(107,114,128,0.15)", icon: "help-circle", message: "Not yet assessed" },
+  clean: { label: "CLEAN", color: "#22c55e", bg: "rgba(34,197,94,0.15)", icon: "check-circle", message: "A third-party certification is named. Confirm it covers this batch." },
+  unknown: { label: "UNKNOWN", color: "#6b7280", bg: "rgba(107,114,128,0.15)", icon: "help-circle", message: "Not on our list. That doesn't mean it's permitted: check the WADA list and prefer batch-tested products." },
 } as const;
 
 export default function CleanSportPage() {
@@ -78,8 +78,9 @@ export default function CleanSportPage() {
           <p className="text-sm text-foreground/80 leading-relaxed">
             Supplement contamination is responsible for a significant percentage of inadvertent doping
             violations. Before competition, verify every product you take against the
-            <strong className="text-foreground"> 2026 WADA Prohibited List</strong>. This AI-powered checker
-            cross-references known risks, certification data, and contamination reports.
+            <strong className="text-foreground"> 2026 WADA Prohibited List</strong>. This checker screens the name
+            against a list of prohibited substances and high-risk ingredients. An AI read can raise a risk, never
+            lower it, and only a certification named on the product counts as clean.
           </p>
         </div>
 
@@ -88,7 +89,7 @@ export default function CleanSportPage() {
           <p className="text-xs font-semibold mb-3" style={{ color: C.t3 }}>CHECK A SUPPLEMENT</p>
           <div className="flex gap-2">
             <input
-              className="flex-1 rounded-lg px-3 py-2 text-sm text-foreground outline-none"
+              className="flex-1 min-w-0 rounded-lg px-3 py-2 text-sm text-foreground outline-none"
               style={{ background: tint(C.ink, 0.15), border: `1px solid ${tint(C.ink, 0.2)}` }}
               placeholder="e.g. Creatine Monohydrate, DMAA, SARMs…"
               value={supplementName}
@@ -97,7 +98,7 @@ export default function CleanSportPage() {
               data-testid="input-supplement-name"
             />
             <button
-              className="px-4 py-2 rounded-lg text-sm font-semibold text-black disabled:opacity-50"
+              className="flex-shrink-0 whitespace-nowrap px-4 py-2 rounded-lg text-sm font-semibold text-black disabled:opacity-50"
               style={{ background: C.volt }}
               disabled={!supplementName.trim() || checkMut.isPending}
               onClick={() => checkMut.mutate(supplementName.trim())}
@@ -108,7 +109,7 @@ export default function CleanSportPage() {
           </div>
           {checkMut.isPending && (
             <p className="text-xs mt-2" style={{ color: C.t3 }}>
-              Checking against WADA 2026 database…
+              Checking the name against the prohibited list…
             </p>
           )}
         </div>
